@@ -1789,6 +1789,7 @@ fun TvPlayerScreen(
                     }
                     val panel = ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu
                     val held = ev.nativeKeyEvent.repeatCount > 0
+                    val replaying = replayRef.value != null || ts.vod
 
                     when (k) {
                         Key.ChannelUp, Key.MediaNext, Key.PageUp -> { if (!panel) doZap(1, held); true }
@@ -1821,10 +1822,22 @@ fun TvPlayerScreen(
                             PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
                             else -> { doZap(if (upIsNext) 1 else -1, held); true }
                         }
+                        // Replay / older episode: Down shows the seek bar first; Down again on the bar
+                        // changes channel. Live channels zap straight away.
                         Key.DirectionDown -> when (ov) {
                             PlayerOverlay.Browse -> if (browserPanel) false else { browseCategory(1); true }
-                            PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
-                            else -> { doZap(if (upIsNext) -1 else 1, held); true }
+                            PlayerOverlay.Controls ->
+                                if (replaying && ui.focusedControl == ControlFocus.Bar) {
+                                    if (!held) doZap(if (upIsNext) -1 else 1, false)
+                                    true
+                                } else false
+                            PlayerOverlay.Options, PlayerOverlay.Menu -> false
+                            else -> {
+                                if (replaying && !errShown) {
+                                    if (isTv) ui.openControls(ControlFocus.Bar) else ui.showBanner()
+                                } else doZap(if (upIsNext) -1 else 1, held)
+                                true
+                            }
                         }
                         Key.DirectionLeft -> when (ov) {
                             PlayerOverlay.Browse, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
