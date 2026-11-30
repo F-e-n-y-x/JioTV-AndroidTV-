@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.fenyx.jtv.baselineprofile"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
