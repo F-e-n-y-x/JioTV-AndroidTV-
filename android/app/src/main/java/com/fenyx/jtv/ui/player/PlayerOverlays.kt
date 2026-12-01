@@ -98,6 +98,10 @@ private val ControlsPausedHint = listOf(
     R.string.player_key_left_right to R.string.player_hint_rewind_forward, R.string.player_key_hold to R.string.player_hint_faster,
     R.string.player_key_ok to R.string.player_hint_play, R.string.player_key_back to R.string.player_hint_hide,
 )
+private val OttControlsHint = listOf(
+    R.string.player_key_left_right to R.string.player_hint_rewind_forward, R.string.player_key_hold to R.string.player_hint_faster,
+    R.string.player_key_ok to R.string.player_hint_play_pause, R.string.player_key_back to R.string.player_hint_hide,
+)
 private val BrowseHint = listOf(
     R.string.player_key_left_right to R.string.player_hint_browse, R.string.player_key_ok to R.string.player_hint_watch,
     R.string.player_key_up_down to R.string.player_hint_category, R.string.player_key_digits to R.string.player_hint_channel_number,
@@ -144,6 +148,8 @@ internal class OverlayData(
     val buffering: Boolean = false,
     /** TV channel browser: true = two-pane panel (default), false = the old tile strip. */
     val browserPanel: Boolean = true,
+    /** True when playing an OTT/VOD item (replaces Live TV controls with seek/back controls). */
+    val isOtt: Boolean = false,
 )
 
 @Composable
@@ -278,7 +284,7 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val toCentre = Modifier.focusProperties { down = playFr }
-            if (ui.pointerChrome) OverVideoButton(stringResource(R.string.common_back), { act.leave() }, icon = Icons.AutoMirrored.Filled.ArrowBack, modifier = toCentre)
+            if (ui.pointerChrome || d.isOtt) OverVideoButton(stringResource(R.string.common_back), { act.leave() }, icon = Icons.AutoMirrored.Filled.ArrowBack, modifier = toCentre)
             ControlsTitle(d.playing, 18.sp, 520.dp)
             Spacer(Modifier.weight(1f))
             OverVideoButton(stringResource(R.string.player_channels), { act.openChannelList() }, icon = Icons.AutoMirrored.Filled.List, modifier = toCentre)
@@ -294,6 +300,7 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             side = 56.dp, main = 72.dp, gap = 48.dp,
             playFocus = playFr, upFocus = settingsFr,
             downFocus = if (ts.seekable) barFr else if (ts.hasLiveButton) liveFr else null,
+            isOtt = d.isOtt,
             onPlayFocus = { f ->
                 if (f) ui.focusedControl = ControlFocus.Play
                 else if (ui.focusedControl == ControlFocus.Play) ui.focusedControl = ControlFocus.None
@@ -310,7 +317,11 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             )
             Spacer(Modifier.height(10.dp))
             d.playing?.let { EpgStrap(it, d.epg, TvStrap) }
-            BottomHint(hints(if (paused && ts.seekable) ControlsPausedHint else ControlsHint))
+            BottomHint(hints(when {
+                d.isOtt -> OttControlsHint
+                paused && ts.seekable -> ControlsPausedHint
+                else -> ControlsHint
+            }))
         }
     }
 }
@@ -527,6 +538,7 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
                         paused = paused, buffering = d.buffering, actions = act,
                         modifier = Modifier.align(Alignment.Center),
                         gap = if (compact) 40.dp else 56.dp,
+                        isOtt = d.isOtt,
                     )
                     // ── Bottom: seek bar + Live, or the channel rail; then the slim info line ──
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = pad, end = pad, bottom = pad)) {

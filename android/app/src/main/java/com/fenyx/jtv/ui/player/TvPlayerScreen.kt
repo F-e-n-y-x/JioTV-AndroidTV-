@@ -13,10 +13,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.draw.clip
 import com.fenyx.jtv.theme.JtvDark
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Text
+import com.fenyx.jtv.ui.components.textStyle
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
@@ -115,6 +124,8 @@ fun TvPlayerScreen(
     onRemoteScreen: (com.fenyx.jtv.data.RemoteAction) -> Unit = {},
     /** TV: true when this player is on top of backStack, false when obscured (Settings/Guide opened). */
     isActive: Boolean = true,
+    /** Optional OTT/VOD item: resolves via OttRepository, disables Live TV zapping/prefetch. */
+    ottItem: com.fenyx.jtv.data.OttCatalogItem? = null,
 ) {
     val context = LocalContext.current
     // The app theme (the player itself is dark-only); the mini player matches the app.
@@ -166,6 +177,7 @@ fun TvPlayerScreen(
     // zap / tune / "Go live" clears it. Only applies to the channel it was made for.
     var replay by rememberSaveable(stateSaver = CatchupRequestSaver) { mutableStateOf(catchup) }
     var replayEnded by remember { mutableStateOf(false) }
+    var ottEnded by remember { mutableStateOf(false) }
     val activeReplay = replay?.takeIf { it.channelId == currentChannel?.id }
     val replayRef = rememberUpdatedState(activeReplay)
     // Last replay loaded and where it was, so a re-fetch (expired token, error) resumes in place.
@@ -194,6 +206,7 @@ fun TvPlayerScreen(
     val ui = remember { PlayerUi(PlayerOverlay.Banner) }
     // Live timeshift (DVR window) state for the seek bar, the Live button and "Behind live".
     val ts = remember { Timeshift() }
+    SideEffect { ts.ott = ottItem != null }
     // Recorded-schedule channels ("VOD playout", e.g. some Sony Yay feeds): Jio's geturl returns the
     // CURRENT programme's file (SonyLIV, partner=jiotvvod), not a live stream. We start it at the
     // scheduled position and load the next file when it ends. Known from the URL at load, and from
@@ -473,6 +486,12 @@ fun TvPlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 // Catch-up: the replayed programme is over -> "Watch next programme" / "Go live".
                 if (state == Player.STATE_ENDED && replayRef.value != null) replayEnded = true
+                // OTT VOD completed: pause at end and offer Replay / Back without reloading live stream.
+                if (state == Player.STATE_ENDED && ottItem != null) {
+                    ottEnded = true
+                    isBuffering = false
+                    return
+                }
                 // Schedule file finished: Jio now hands out the next programme's file.
                 if (state == Player.STATE_ENDED && vodItem) {
                     android.util.Log.d("TvPlayer", "Schedule file ended: loading the next programme")
@@ -540,6 +559,7 @@ fun TvPlayerScreen(
     // Set while the app is stopped in the background, so error / retry / timer paths don't re-prepare the
     // stopped player there; the return to the foreground loads a fresh stream.
     val background = remember { object { var stopped = false } }
+    var lastOttResolveKey by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(exoPlayer, playingChannel, prefsLoaded, streamRefreshTrigger, activeReplay) {
         if (background.stopped) return@LaunchedEffect
         val ch = playingChannel
@@ -554,6 +574,11 @@ fun TvPlayerScreen(
         // right after it starts. NOTE: `quality` is deliberately NOT a key here — it does not change
         // the stream URL, only track selection, which the separate effect below applies live.
         if (ch != null && prefsLoaded) {
+            val currentOttKey = ottItem?.let { "${it.providerId}:${it.id}:$streamRefreshTrigger" }
+            if (currentOttKey != null) {
+                if (lastOttResolveKey == currentOttKey) return@LaunchedEffect
+                lastOttResolveKey = currentOttKey
+            }
             // Persist the representative (logical) channel for autoplay, not the language sibling, and
             // move it to the front of "Recent". These are DataStore disk writes, so they run in their
             // own child coroutine AFTER prepare() (or once the load has failed) instead of being
@@ -563,6 +588,7 @@ fun TvPlayerScreen(
             val lastId = currentChannel?.id
             val lastGroup = currentGroup
             fun persistLastChannel() = launch {
+                if (ottItem != null) return@launch
                 lastId?.let { settingsManager.setLastChannelId(it) }
                 settingsManager.setLastChannelGroup(lastGroup)
             }
@@ -587,12 +613,25 @@ fun TvPlayerScreen(
             }
             
             val chNumber = ch.channelNumber.toString()
-            android.util.Log.d("TvPlayer", "Fetching stream URL for channel $chNumber")
+            if (ottItem != null) {
+                android.util.Log.d("TvPlayer", "Resolving OTT stream (streamType=${ottItem.streamType.wireValue})")
+            } else {
+                android.util.Log.d("TvPlayer", "Fetching stream URL for channel $chNumber")
+            }
             
-            val result = if (cu != null) {
-                // The channel the guide entry belongs to (not a language sibling): its srno is for it.
-                com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
-            } else com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+            val ottResult = if (ottItem != null) {
+                com.fenyx.jtv.data.OttRepository.resolvePlayback(context, ottItem)
+            } else null
+
+            val result = when {
+                ottResult is com.fenyx.jtv.data.OttResult.Success -> Result.success(ottResult.data.streamData)
+                ottResult is com.fenyx.jtv.data.OttResult.Failure -> Result.failure(Exception("OTT playback error"))
+                cu != null -> {
+                    // The channel the guide entry belongs to (not a language sibling): its srno is for it.
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                }
+                else -> com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+            }
 
             if (result.isSuccess) {
                 val streamData = result.getOrNull()!!
@@ -601,28 +640,41 @@ fun TvPlayerScreen(
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
                 tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
                 streamBase.set(finalUrl.substringBefore('?'))
-                vodItem = cu == null && isScheduleFileUrl(finalUrl)
+                vodItem = ottItem == null && cu == null && isScheduleFileUrl(finalUrl)
                 replayEnded = false
+                ottEnded = false
                 keyHeadersHolder.set(if (streamData.isMpd) emptyMap() else streamData.licenseHeaders)
 
-                android.util.Log.d("TvPlayer", "Loading stream: ${finalUrl.substringBefore('?')} (isMpd: ${streamData.isMpd})")
+                if (ottItem != null) {
+                    val format = if (streamData.isMpd) "DASH" else "HLS"
+                    val hasDrm = !streamData.licenseUrl.isNullOrBlank()
+                    android.util.Log.d("TvPlayer", "Loading OTT stream (format=$format, hasDrm=$hasDrm)")
+                } else {
+                    android.util.Log.d("TvPlayer", "Loading stream: ${finalUrl.substringBefore('?')} (isMpd: ${streamData.isMpd})")
+                }
 
+                val isOttVod = (ottResult as? com.fenyx.jtv.data.OttResult.Success)?.data?.isVod == true
                 val mediaItemBuilder = MediaItem.Builder()
                     .setUri(finalUrl)
                     .setMimeType(if (streamData.isMpd) MimeTypes.APPLICATION_MPD else MimeTypes.APPLICATION_M3U8)
                     // What the MediaSession shows ("now playing"). Live: the channel only, since a show title
                     // set here would go stale at the next programme (no reload). Catch-up: the replayed show.
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().apply {
-                        val name = currentChannel?.name ?: ch.name
-                        if (cu != null) setTitle(cu.title).setArtist(name) else setTitle(name)
+                        val name = ottItem?.title ?: currentChannel?.name ?: ch.name
+                        if (ottItem != null) {
+                            setTitle(name)
+                            ottItem.subtitle?.let { setArtist(it) }
+                        } else if (cu != null) setTitle(cu.title).setArtist(name) else setTitle(name)
                     }.build())
+                if (!isOttVod) {
                     // Play ~20s behind the live edge so brief network/CDN jitter is absorbed by the
                     // buffer instead of starving the player and causing a rebuffer (the "loading").
-                    .setLiveConfiguration(
+                    mediaItemBuilder.setLiveConfiguration(
                         MediaItem.LiveConfiguration.Builder()
                             .setTargetOffsetMs(20000)
                             .build()
                     )
+                }
 
                 val isJwk = streamData.licenseUrl.startsWith("jwk:")
                 if (streamData.isMpd && streamData.licenseUrl.isNotEmpty() && !isJwk) {
@@ -643,6 +695,7 @@ fun TvPlayerScreen(
 
                 httpDataSourceFactory.setDefaultRequestProperties(streamData.headers)
                 ts.reset()
+                ts.ott = ottItem != null
                 ts.replay = cu != null
 
                 val mediaSource = if (isJwk) {
@@ -683,7 +736,32 @@ fun TvPlayerScreen(
                 withContext(kotlinx.coroutines.Dispatchers.Main) { exoPlayer.clearMediaItems() }
                 // Jio refusing the channel, or its stream being gone from the CDN, won't fix itself in
                 // the next few seconds — say so at once instead of retrying 5x and then blaming the login.
-                if (cu != null && fetchEx !is com.fenyx.jtv.data.JioApiClient.SessionExpiredException &&
+                val ottErr = (ottResult as? com.fenyx.jtv.data.OttResult.Failure)?.error
+                if (ottErr != null) {
+                    when (ottErr) {
+                        is com.fenyx.jtv.data.OttError.AuthExpired -> {
+                            isBuffering = false
+                            playbackError = PlayerError(R.string.player_err_sign_in_expired, ErrorAction.Settings, ErrorAction.Retry)
+                        }
+                        is com.fenyx.jtv.data.OttError.SubscriptionDenied -> {
+                            isBuffering = false
+                            playbackError = PlayerError(R.string.error_not_in_plan, ErrorAction.Retry)
+                        }
+                        is com.fenyx.jtv.data.OttError.UnsupportedContent,
+                        is com.fenyx.jtv.data.OttError.UnresolvedProvider -> {
+                            isBuffering = false
+                            playbackError = PlayerError(R.string.player_err_not_provided, ErrorAction.Retry)
+                        }
+                        else -> if (retryCount.intValue >= 5) {
+                            isBuffering = false
+                            playbackError = PlayerError(R.string.player_err_did_not_load, ErrorAction.Retry)
+                        } else {
+                            retryCount.intValue++
+                            delay(800L * retryCount.intValue)
+                            streamRefreshTrigger++
+                        }
+                    }
+                } else if (cu != null && fetchEx !is com.fenyx.jtv.data.JioApiClient.SessionExpiredException &&
                     (fetchEx is com.fenyx.jtv.data.JioApiClient.ChannelBlockedException || retryCount.intValue >= 2)) {
                     // Catch-up: Jio won't hand out this show (any more). Say so; live is one press away.
                     isBuffering = false
@@ -777,6 +855,10 @@ fun TvPlayerScreen(
         while (true) {
             val token = tokenHolder.get()
             val expSec = com.fenyx.jtv.data.JioApiClient.extractTokenExpiryEpochSec(token)
+            if (ottItem != null && expSec <= 0L) {
+                android.util.Log.d("TvPlayer", "OTT stream has no expiring token; skipping refresh loop")
+                return@LaunchedEffect
+            }
             val nowSec = com.fenyx.jtv.data.JioClock.nowMs() / 1000
             // Refresh 15s before expiry; if we can't read an expiry, re-check in 60s.
             val waitMs = if (expSec > 0) ((expSec - nowSec - 15) * 1000).coerceIn(5_000, 110_000)
@@ -788,11 +870,20 @@ fun TvPlayerScreen(
             // Same when the player is stopped (background / standby): the return loads a fresh stream.
             if (playbackError != null || exoPlayer.playbackState == Player.STATE_IDLE) continue
             val authData = settingsManager.authDataFlow.first() ?: continue
-            val res = if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
-            ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, ch.channelNumber.toString(), authData, useCache = false
-            )
+            val res = when {
+                ottItem != null -> {
+                    when (val o = com.fenyx.jtv.data.OttRepository.resolvePlayback(context, ottItem)) {
+                        is com.fenyx.jtv.data.OttResult.Success -> Result.success(o.data.streamData)
+                        is com.fenyx.jtv.data.OttResult.Failure -> Result.failure(Exception("OTT refresh error"))
+                    }
+                }
+                cu != null -> com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
+                )
+                else -> com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, ch.channelNumber.toString(), authData, useCache = false
+                )
+            }
             if (res.isSuccess) {
                 val newUrl = res.getOrNull()!!.streamUrl
                 val newToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(newUrl)
@@ -802,11 +893,14 @@ fun TvPlayerScreen(
                 if ((vodItem || cu != null) && newUrl.substringBefore('?') != streamBase.get()) continue
                 if (newToken.isEmpty()) {
                     // This channel's URLs carry no expiring token, so there is nothing to keep fresh.
-                    android.util.Log.d("TvPlayer", "No token on channel ${ch.channelNumber}; stopping refresh loop")
+                    val msg = if (ottItem != null) "OTT stream has no token; stopping refresh loop"
+                              else "No token on channel ${ch.channelNumber}; stopping refresh loop"
+                    android.util.Log.d("TvPlayer", msg)
                     return@LaunchedEffect
                 }
                 tokenHolder.set(newToken)
-                android.util.Log.d("TvPlayer", "Token refreshed for channel ${ch.channelNumber}")
+                val msg = if (ottItem != null) "OTT token refreshed" else "Token refreshed for channel ${ch.channelNumber}"
+                android.util.Log.d("TvPlayer", msg)
             }
         }
     }
@@ -818,6 +912,7 @@ fun TvPlayerScreen(
     // IO and cancelled as soon as the channel changes. JioApiClient keeps at most 6 entries, each until
     // its token is ~20 s from expiry, and never caches recorded-schedule (SonyLIV) files.
     LaunchedEffect(exoPlayer, playingChannel, currentChannels, currentIndex, prefsLoaded, streamRefreshTrigger) {
+        if (ottItem != null) return@LaunchedEffect
         val playing = playingChannel ?: return@LaunchedEffect
         if (!prefsLoaded) return@LaunchedEffect
         while (exoPlayer.playbackState != Player.STATE_READY) delay(250)
@@ -1080,7 +1175,11 @@ fun TvPlayerScreen(
     /** Seek inside the live window; at (or past) the right end it means live. Keeps play/pause as is. */
     fun commitSeek(ms: Long) {
         if (!ts.seekable) return
-        if (ts.vod) {
+        if (ts.ott) {
+            val t = ms.coerceIn(0L, ts.spanMs.coerceAtLeast(0L))
+            exoPlayer.seekTo(t)
+            ts.positionMs = t
+        } else if (ts.vod) {
             val t = ms.coerceIn(0L, (ts.spanMs - 1_000).coerceAtLeast(0L))
             exoPlayer.seekTo(t)
             ts.positionMs = t
@@ -1130,6 +1229,7 @@ fun TvPlayerScreen(
     // ── end catch-up actions ──
 
     fun doGoLive() {
+        if (ottItem != null || ts.ott) return
         if (replay != null) { exitReplay(); return } // catch-up: "Go live"
         if (ts.vod) {
             // Back to schedule: where the broadcast is now.
@@ -1149,6 +1249,7 @@ fun TvPlayerScreen(
 
     /** [held]: from a key repeat; the stream then loads only once the hold ends. */
     fun doZap(delta: Int, held: Boolean = false) {
+        if (ottItem != null) return
         val n = currentChannels.size
         if (n == 0) return
         zapHold.repeat = held
@@ -1386,6 +1487,7 @@ fun TvPlayerScreen(
         override fun retry() = doRetry()
         override fun fullScreen(on: Boolean) = setFullScreen(on)
         override fun seekTo(ms: Long) = commitSeek(ms)
+        override fun seekBy(deltaMs: Long) = commitSeek(ts.positionMs + deltaMs)
         override fun goLive() = doGoLive()
         override fun watchFromStart(p: com.fenyx.jtv.data.EpgProgram) = doWatchFromStart(p)
     }
@@ -1531,6 +1633,7 @@ fun TvPlayerScreen(
         timeshift = ts,
         buffering = isBuffering && playbackError == null,
         browserPanel = browserPanel,
+        isOtt = ottItem != null,
     )
 
     // Keep focus somewhere sensible: on the error's first button (TV), else on the player itself, so
@@ -1667,13 +1770,14 @@ fun TvPlayerScreen(
                     if (isTv && !entering && !errShown && (k == Key.DirectionLeft || k == Key.DirectionRight)) {
                         val onBar = controlsUp && ui.focusedControl == ControlFocus.Bar
                         val scrubHere = ts.scrubMs != null || onBar || when {
+                            ottItem != null -> clean || (controlsUp && ui.focusedControl == ControlFocus.Play)
                             controlsUp -> userPaused && ui.focusedControl == ControlFocus.Play
                             clean -> userPaused
                             else -> false
                         }
                         if (scrubHere && ts.seekable) {
                             if (clean && down) ui.openControls(ControlFocus.Bar)
-                            if (ts.scrubKey(ev, yieldAtLive = onBar, commit = ::commitSeek)) return@onPreviewKeyEvent true
+                            if (ts.scrubKey(ev, yieldAtLive = onBar && ottItem == null, commit = ::commitSeek)) return@onPreviewKeyEvent true
                         }
                     }
 
@@ -1819,21 +1923,21 @@ fun TvPlayerScreen(
                             // Strip: Up/Down switch category. Panel: its own columns take the arrows.
                             PlayerOverlay.Browse -> if (browserPanel) false else { browseCategory(-1); true }
                             PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
-                            else -> { doZap(if (upIsNext) 1 else -1, held); true }
+                            else -> if (ottItem != null) { ui.openControls(ControlFocus.Play); true } else { doZap(if (upIsNext) 1 else -1, held); true }
                         }
                         Key.DirectionDown -> when (ov) {
                             PlayerOverlay.Browse -> if (browserPanel) false else { browseCategory(1); true }
                             PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
-                            else -> { doZap(if (upIsNext) -1 else 1, held); true }
+                            else -> if (ottItem != null) { ui.openControls(ControlFocus.Play); true } else { doZap(if (upIsNext) -1 else 1, held); true }
                         }
                         Key.DirectionLeft -> when (ov) {
                             PlayerOverlay.Browse, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
                             PlayerOverlay.Options -> { backLadder(); true }
-                            else -> if (errShown) false else { openBrowse(); true }
+                            else -> if (ottItem != null || errShown) false else { openBrowse(); true }
                         }
                         Key.DirectionRight -> when (ov) {
                             PlayerOverlay.Browse, PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
-                            else -> if (errShown) false else { ui.openOptions(); true }
+                            else -> if (ottItem != null || errShown) false else { ui.openOptions(); true }
                         }
                         else -> false
                     }
@@ -1842,7 +1946,7 @@ fun TvPlayerScreen(
             // The ONE video surface: always the first child, in every mode (full, portrait page, mini),
             // so it is never recreated; only its box changes (layout phase). Everything else draws over it.
             VideoSurface(exoPlayer, resizeMode, Modifier.videoBox(videoMode).pipSourceRect(activity, enabled = !isTv && !inPip), currentChannel,
-                keepScreenOn = !userPaused && playbackError == null && !replayEnded)
+                keepScreenOn = !userPaused && playbackError == null && !replayEnded && !ottEnded)
 
             val name = currentChannel?.name
             val buffering = isBuffering && playbackError == null
@@ -1918,6 +2022,53 @@ fun TvPlayerScreen(
 
             // ── Catch-up: the replayed programme ended ──
             val endedReplay = activeReplay
+            if (ottEnded && ottItem != null && !mini && playbackError == null) {
+                val errBox = if (tabletPage) Modifier.videoBox(videoMode) else Modifier.matchParentSize()
+                Box(errBox.background(Color.Black.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
+                    Column(
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Jtv.colors.s1)
+                            .padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("Playback completed", style = textStyle(18.sp, FontWeight.Bold), color = Jtv.colors.tx)
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            com.fenyx.jtv.ui.components.JtvClickable(
+                                onClick = {
+                                    ottEnded = false
+                                    exoPlayer.seekTo(0)
+                                    exoPlayer.playWhenReady = true
+                                },
+                                container = Jtv.colors.s2,
+                                focusedContainer = Jtv.colors.inv,
+                                modifier = Modifier.height(40.dp),
+                            ) { focused ->
+                                Text(
+                                    "Replay",
+                                    style = textStyle(14.sp, FontWeight.SemiBold),
+                                    color = if (focused) Jtv.colors.invTx else Jtv.colors.tx,
+                                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
+                                )
+                            }
+                            com.fenyx.jtv.ui.components.JtvClickable(
+                                onClick = onBack,
+                                container = Jtv.colors.s2,
+                                focusedContainer = Jtv.colors.inv,
+                                modifier = Modifier.height(40.dp),
+                            ) { focused ->
+                                Text(
+                                    "Back",
+                                    style = textStyle(14.sp, FontWeight.SemiBold),
+                                    color = if (focused) Jtv.colors.invTx else Jtv.colors.tx,
+                                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (replayEndShown && endedReplay != null) {
                 val errBox = if (tabletPage) Modifier.videoBox(videoMode) else Modifier.matchParentSize()
                 val next = remember(endedReplay) {

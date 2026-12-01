@@ -52,6 +52,8 @@
     <string name="player_pause">रोकें</string>
     <string name="player_previous_channel">पिछला चैनल</string>
     <string name="player_next_channel">अगला चैनल</string>
+    <string name="player_rewind_10s">10 सेकंड पीछे</string>
+    <string name="player_forward_10s">10 सेकंड आगे</string>
     <string name="player_channels">चैनल</string>
     <string name="player_hide_channels">चैनल छिपाएँ</string>
     <string name="player_minimise">प्लेयर छोटा करें</string>
@@ -81,6 +83,7 @@
     <string name="player_hint_rewind_forward">पीछे / आगे</string>
     <string name="player_hint_faster">तेज़</string>
     <string name="player_hint_play">चलाएँ</string>
+    <string name="player_hint_play_pause">चलाएँ/रोकें</string>
     <string name="player_hint_browse">देखें</string>
     <string name="player_hint_watch">चलाएँ</string>
     <string name="player_hint_category">कैटेगरी</string>

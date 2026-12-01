@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import coil.compose.AsyncImage
 import com.fenyx.jtv.data.Channel
+import com.fenyx.jtv.data.OttCatalogItem
+import com.fenyx.jtv.data.OttRepository
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.components.ChannelPlate
@@ -51,17 +54,27 @@ import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.MainViewModel
+import com.fenyx.jtv.ui.ott.OttViewModel
+
+enum class SearchCategory(val label: String) {
+    ALL("All"),
+    CHANNELS("Channels"),
+    MOVIES("Movies"),
+    SHOWS("Shows"),
+}
 
 /**
- * Simple, D-pad-friendly channel search over the (collapsed) channel list. Focus lands on the input
+ * Simple, D-pad-friendly channel & cached OTT search. Focus lands on the input
  * so the leanback IME opens immediately; results filter live by name so the user rarely types a full
- * word. Selecting a result opens it in the player against the full channel list.
+ * word. Selecting a channel opens it in the player; selecting an OTT item opens its details.
  */
 @Composable
 fun SearchScreen(
     viewModel: MainViewModel,
     onChannelClick: (Int, String?) -> Unit,
     onTab: ((com.fenyx.jtv.ui.main.PhoneTab) -> Unit)? = null,
+    ottViewModel: OttViewModel? = null,
+    onOttClick: ((OttCatalogItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val c = Jtv.colors
@@ -111,6 +124,7 @@ fun SearchScreen(
     }
 
     var query by rememberSaveable { mutableStateOf("") }
+    var searchCategory by rememberSaveable { mutableStateOf(SearchCategory.ALL) }
     val results = remember(query, activeChannels) {
         val q = query.trim()
         if (q.isEmpty()) emptyList()
@@ -120,6 +134,30 @@ fun SearchScreen(
             ch.name.contains(q, ignoreCase = true) ||
                 viewModel.variantsFor(ch.id).any { it.channel.name.contains(q, ignoreCase = true) }
         }.distinctBy { it.id }.take(150)
+    }
+
+    var ottSearchResult by remember { mutableStateOf<OttRepository.OttSearchResult?>(null) }
+    LaunchedEffect(query, ottViewModel) {
+        val q = query.trim()
+        if (ottViewModel == null || q.count { !it.isWhitespace() } < 3) {
+            ottSearchResult = null
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(850)
+        ottSearchResult = ottViewModel.searchCached(q)
+    }
+
+    val channelResults = remember(results, searchCategory) {
+        if (searchCategory == SearchCategory.ALL || searchCategory == SearchCategory.CHANNELS) results else emptyList()
+    }
+    val ottMatches = remember(ottSearchResult, searchCategory) {
+        val all = ottSearchResult?.matches.orEmpty()
+        when (searchCategory) {
+            SearchCategory.ALL -> all
+            SearchCategory.CHANNELS -> emptyList()
+            SearchCategory.MOVIES -> all.filter { it.isMovie }
+            SearchCategory.SHOWS -> all.filter { it.isShow }
+        }
     }
 
     // "Shows": current/next programme titles from the guide already loaded (EPG mode only), debounced
@@ -136,29 +174,9 @@ fun SearchScreen(
             matchShows(query, scopeById, epgData, System.currentTimeMillis())
         }
     }
-
-    // Voice search: the system speech recogniser, Indian English with Hindi (primary when the app is in Hindi).
-    val speakPrompt = stringResource(R.string.search_speak_prompt)
-    val voiceIntent = remember(speakPrompt) {
-        val hi = java.util.Locale.getDefault().language == "hi"
-        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, if (hi) "hi-IN" else "en-IN")
-            // RecognizerIntent.EXTRA_EXTRA_ADDITIONAL_LANGUAGES (API 33); older recognisers ignore it.
-            .putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf(if (hi) "en-IN" else "hi-IN"))
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, speakPrompt)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+    val epgShows = remember(shows, searchCategory) {
+        if (searchCategory == SearchCategory.ALL || searchCategory == SearchCategory.SHOWS) shows else emptyList()
     }
-    val canSpeak = remember(voiceIntent) {
-        runCatching { context.packageManager.queryIntentActivities(voiceIntent, 0).isNotEmpty() }.getOrDefault(false)
-    }
-    val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { r ->
-        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            ?.takeIf { it.isNotBlank() }?.let { query = it }
-    }
-    fun speak() { runCatching { voiceLauncher.launch(voiceIntent) } }
 
     val fieldFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
@@ -186,12 +204,12 @@ fun SearchScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            // The remote's Search / mic key while on this screen: start voice search (or go to the field).
+            // The remote's Search key while on this screen: focus the search input field.
             .onPreviewKeyEvent { e ->
                 val code = e.nativeKeyEvent.keyCode
                 if (code != android.view.KeyEvent.KEYCODE_SEARCH && code != android.view.KeyEvent.KEYCODE_VOICE_ASSIST) return@onPreviewKeyEvent false
                 if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
-                    if (canSpeak) speak() else runCatching { fieldFocus.requestFocus() }
+                    runCatching { fieldFocus.requestFocus() }
                 }
                 true
             }
@@ -247,20 +265,12 @@ fun SearchScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
                         keyboard?.hide()
-                        if (results.isNotEmpty() || shows.isNotEmpty()) runCatching { firstResultFocus.requestFocus() }
+                        if (channelResults.isNotEmpty() || ottMatches.isNotEmpty() || epgShows.isNotEmpty()) {
+                            runCatching { firstResultFocus.requestFocus() }
+                        }
                     })
                 )
             }
-        }
-        if (canSpeak) {
-            Spacer(Modifier.width(10.dp))
-            JtvButton(
-                text = stringResource(R.string.search_speak),
-                onClick = { speak() },
-                icon = ImageVector.vectorResource(R.drawable.ic_mic),
-                fontSize = if (isPhone) 16.sp else 18.sp,
-                minHeight = if (isTv) 60.dp else 56.dp,
-            )
         }
         }
 
@@ -315,25 +325,57 @@ fun SearchScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        // ─── Category filter: All | Channels | Movies | Shows ───
+        Row(
+            modifier = Modifier.padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SearchCategory.entries.forEach { cat ->
+                val selected = searchCategory == cat
+                JtvClickable(
+                    onClick = { searchCategory = cat },
+                    shape = RoundedCornerShape(16.dp),
+                    container = Color.Transparent,
+                    focusedContainer = Color.Transparent,
+                ) { focused ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) c.acc else if (focused) c.s2 else c.s1)
+                            .border(1.dp, if (focused) c.invTx else Color.Transparent, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            cat.label,
+                            style = textStyle(13.sp, if (selected) FontWeight.Bold else FontWeight.Normal),
+                            color = if (selected) c.invTx else if (focused) c.tx else c.t2
+                        )
+                    }
+                }
+            }
+        }
 
-        // One list, in the owner's order: search results, then Recently watched, then Favourites.
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // One list, in the owner's order: channels, OTT matches, EPG shows, then Recently watched, then Favourites.
         val q = query.trim()
-        if (q.isNotEmpty() && results.isEmpty() && shows.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
+        if (q.isNotEmpty() && channelResults.isEmpty() && ottMatches.isEmpty() && epgShows.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
             CenterNote(stringResource(R.string.search_no_match, q), Modifier.weight(1f))
         } else if (q.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
             CenterNote(stringResource(R.string.search_type_hint), Modifier.weight(1f))
         } else {
             // The row the keyboard's "Search" key jumps to: the first row of the first section shown.
             val firstKey = when {
-                q.isNotEmpty() && results.isNotEmpty() -> "r:${results[0].id}"
-                q.isNotEmpty() && shows.isNotEmpty() -> showKey(shows[0])
+                q.isNotEmpty() && channelResults.isNotEmpty() -> "r:${channelResults[0].id}"
+                q.isNotEmpty() && ottMatches.isNotEmpty() -> "ott:${ottMatches[0].item.providerId}:${ottMatches[0].item.id}"
+                q.isNotEmpty() && epgShows.isNotEmpty() -> showKey(epgShows[0])
                 recents.isNotEmpty() -> "w:${recents[0].id}"
                 else -> favourites.firstOrNull()?.let { "f:${it.id}" }
             }
             // Start every new query (and the empty state) at the top so section titles are visible.
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            LaunchedEffect(q, recents.size, favourites.size) { listState.scrollToItem(0) }
+            LaunchedEffect(q, searchCategory, recents.size, favourites.size) { listState.scrollToItem(0) }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
@@ -358,16 +400,44 @@ fun SearchScreen(
                 }
                 var first = true
                 if (q.isNotEmpty()) {
-                    if (results.isEmpty() && shows.isEmpty()) item(key = "none", contentType = "note") {
+                    if (channelResults.isEmpty() && ottMatches.isEmpty() && epgShows.isEmpty()) item(key = "none", contentType = "note") {
                         Text(context.getString(R.string.search_no_match, q), style = textStyle(16.sp), color = c.t2, modifier = Modifier.padding(12.dp))
                     }
-                    section("r", context.resources.getQuantityString(R.plurals.search_results, results.size, results.size), results, first)
-                    if (shows.isNotEmpty()) {
+                    section("r", context.resources.getQuantityString(R.plurals.search_results, channelResults.size, channelResults.size), channelResults, first)
+                    if (channelResults.isNotEmpty()) first = false
+
+                    if (ottMatches.isNotEmpty()) {
+                        val resMeta = ottSearchResult
+                        val ottHeader = if (resMeta != null) {
+                            "OTT results (cached catalogues: ${resMeta.searchedProvidersCount}/${resMeta.totalProvidersCount} providers)"
+                        } else {
+                            "OTT results (cached catalogues)"
+                        }
+                        item(key = "h:ott", contentType = "header") {
+                            Text(ottHeader, style = textStyle(14.sp, FontWeight.SemiBold), color = c.t2,
+                                modifier = Modifier.padding(start = 12.dp, top = if (first) 4.dp else 14.dp, bottom = 4.dp))
+                        }
+                        items(
+                            items = ottMatches,
+                            key = { "ott:${it.item.providerId}:${it.item.id}" },
+                            contentType = { "ott-row" },
+                        ) { match ->
+                            val rowKey = "ott:${match.item.providerId}:${match.item.id}"
+                            OttSearchRow(
+                                match = match,
+                                modifier = if (rowKey == firstKey) Modifier.focusRequester(firstResultFocus) else Modifier,
+                                onClick = { onOttClick?.invoke(match.item) },
+                            )
+                        }
+                        first = false
+                    }
+
+                    if (epgShows.isNotEmpty()) {
                         item(key = "h:s", contentType = "header") {
                             Text(stringResource(R.string.search_shows), style = textStyle(14.sp, FontWeight.SemiBold), color = c.t2,
-                                modifier = Modifier.padding(start = 12.dp, top = if (results.isEmpty()) 4.dp else 14.dp, bottom = 4.dp))
+                                modifier = Modifier.padding(start = 12.dp, top = if (first) 4.dp else 14.dp, bottom = 4.dp))
                         }
-                        items(items = shows, key = { showKey(it) }, contentType = { "show-row" }) { hit ->
+                        items(items = epgShows, key = { showKey(it) }, contentType = { "show-row" }) { hit ->
                             ShowRow(
                                 hit = hit,
                                 compact = isPhone,
@@ -376,22 +446,23 @@ fun SearchScreen(
                                 onLongClick = { menuChannel = hit.channel },
                             )
                         }
+                        first = false
                     }
-                    first = results.isEmpty() && shows.isEmpty()
                 }
-                section("w", context.getString(R.string.search_recently_watched), recents, first && recents.isNotEmpty())
-                if (recents.isNotEmpty()) first = false
-                section("f", context.getString(R.string.search_favourites), favourites, first)
+                if (searchCategory == SearchCategory.ALL || searchCategory == SearchCategory.CHANNELS) {
+                    section("w", context.getString(R.string.search_recently_watched), recents, first && recents.isNotEmpty())
+                    if (recents.isNotEmpty()) first = false
+                    section("f", context.getString(R.string.search_favourites), favourites, first)
+                }
             }
         }
 
         if (isTv) {
             Spacer(Modifier.height(6.dp))
-            KeyHint(listOfNotNull(
+            KeyHint(listOf(
                 stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_watch),
                 stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options),
                 stringResource(R.string.nav_key_down) to stringResource(R.string.nav_hint_results),
-                if (canSpeak) stringResource(R.string.search_key_search) to stringResource(R.string.search_hint_speak) else null,
                 stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_close_search),
             ))
         }
@@ -463,6 +534,62 @@ private fun ShowRow(hit: ShowHit, compact: Boolean, modifier: Modifier, onClick:
                     else stringResource(R.string.search_show_next, hit.channel.name, formatTime(hit.program.startMs)),
                     14.sp, color = if (focused) c.invTx.copy(alpha = 0.75f) else c.t2
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OttSearchRow(
+    match: OttRepository.OttSearchMatch,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val c = Jtv.colors
+    val item = match.item
+    val art = item.imageUrl ?: item.landscapeImageUrl
+    JtvClickable(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().height(64.dp),
+        focusedScale = 1.02f,
+    ) { focused ->
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                Modifier
+                    .width(34.dp)
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(c.s2),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!art.isNullOrBlank()) {
+                    AsyncImage(
+                        model = art,
+                        contentDescription = item.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    )
+                } else {
+                    Text(
+                        item.title.take(2).uppercase(),
+                        style = textStyle(12.sp, FontWeight.Bold),
+                        color = if (focused) c.invTx else c.t2,
+                    )
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                JText(item.title, 17.sp, color = if (focused) c.invTx else c.tx, weight = FontWeight.SemiBold)
+                val typeLabel = when (match.contentKind) {
+                    OttRepository.OttContentKind.MOVIE -> "Movie"
+                    OttRepository.OttContentKind.SHOW -> "Show"
+                    OttRepository.OttContentKind.UNKNOWN -> "OTT"
+                }
+                val meta = listOfNotNull(match.providerName, typeLabel, item.releaseYear).joinToString(" · ")
+                JText(meta, 13.sp, color = if (focused) c.invTx.copy(alpha = 0.75f) else c.t2)
             }
         }
     }

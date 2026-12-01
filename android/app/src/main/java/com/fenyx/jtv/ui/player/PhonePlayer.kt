@@ -308,6 +308,7 @@ internal fun PhoneVideo(
                     paused = paused, buffering = buffering, actions = act,
                     modifier = Modifier.align(Alignment.Center),
                     side = 48.dp, main = 56.dp, gap = 28.dp,
+                    isOtt = d.isOtt,
                 )
                 // ── Bottom: seek bar · time behind · Live · full screen ──
                 SeekRow(

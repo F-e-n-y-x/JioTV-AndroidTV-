@@ -73,6 +73,11 @@ object AppUpdateManager {
     }
 
     suspend fun checkForUpdate(context: Context): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+        if (context.packageName != "com.fenyx.jtv" ||
+            (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        ) {
+            return@withContext Result.success(null)
+        }
         var connection: HttpURLConnection? = null
         try {
             // Stable installs only ever see /releases/latest (GitHub excludes pre-releases there), so

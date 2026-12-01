@@ -89,6 +89,8 @@ internal interface PlayerActions {
     fun fullScreen(on: Boolean) {}
     /** Timeshift: seek within the live window (window coordinates; at the right end = live). */
     fun seekTo(ms: Long) {}
+    /** Relative seek by [deltaMs] from the current position (used by OTT rewind/forward buttons). */
+    fun seekBy(deltaMs: Long) {}
     /** Back to the live point, and play. */
     fun goLive() {}
     /** Replay [p], the show on now, from its start (Jio catch-up); live again when it catches up. */

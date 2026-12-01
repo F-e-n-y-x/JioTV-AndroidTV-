@@ -14,3 +14,16 @@ import kotlinx.serialization.Serializable
     val catchup: com.fenyx.jtv.data.CatchupRequest? = null,
 ) : NavKey
 @Serializable data object Guide : NavKey
+@Serializable data object Ott : NavKey
+@Serializable data class OttPlayer(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val description: String? = null,
+    val imageUrl: String? = null,
+    val streamType: String,
+    val providerId: String,
+    val channelId: String? = null,
+    val contentId: String? = null,
+    val subCategoryId: String? = null,
+) : NavKey
