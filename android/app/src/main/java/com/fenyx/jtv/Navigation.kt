@@ -433,6 +433,7 @@ fun MainNavigation() {
                                         channelId = item.channelId,
                                         contentId = item.contentId,
                                         subCategoryId = item.subCategoryId,
+                                        clickElapsedMs = android.os.SystemClock.elapsedRealtime(),
                                     )
                                 )
                             }
@@ -476,6 +477,7 @@ fun MainNavigation() {
                         onSettings = { backStack.add(Settings) },
                         isActive = backStack.lastOrNull() == ottArgs,
                         ottItem = item,
+                        watchClickElapsedMs = ottArgs.clickElapsedMs,
                     )
                 }
                 // TV only (phone/tablet use the PlayerHost below). Unchanged from before the mini player.

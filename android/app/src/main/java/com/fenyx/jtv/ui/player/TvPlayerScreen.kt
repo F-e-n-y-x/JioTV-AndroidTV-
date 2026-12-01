@@ -126,6 +126,8 @@ fun TvPlayerScreen(
     isActive: Boolean = true,
     /** Optional OTT/VOD item: resolves via OttRepository, disables Live TV zapping/prefetch. */
     ottItem: com.fenyx.jtv.data.OttCatalogItem? = null,
+    /** Monotonic timestamp (elapsedRealtime) when the user clicked Watch Now (0 = entry). */
+    watchClickElapsedMs: Long = 0L,
 ) {
     val context = LocalContext.current
     // The app theme (the player itself is dark-only); the mini player matches the app.
@@ -274,6 +276,11 @@ fun TvPlayerScreen(
 
     // Player state
     var isBuffering by remember { mutableStateOf(true) }
+    var lifecycleState by remember { mutableStateOf(com.fenyx.jtv.player.PlaybackLifecycleState.IDLE) }
+    val perf = remember(context) {
+        val isDebuggable = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        com.fenyx.jtv.player.TvPlayerPerf(enabled = isDebuggable)
+    }
     // A load may finish after Home / Settings: it must not start the sound then (read in the load effect).
     val lifecycleOwner = LocalLifecycleOwner.current
     val isActiveState = rememberUpdatedState(isActive)
@@ -404,7 +411,8 @@ fun TvPlayerScreen(
             .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
     }
 
-    LaunchedEffect(exoPlayer, language, quality) {
+    val videoCap = remember(context) { com.fenyx.jtv.player.JioExoPlayerFactory.detectVideoCapCeiling(context) }
+    LaunchedEffect(exoPlayer, language, quality, videoCap) {
         // NOTE: the anti-glitch setAllowVideoNonSeamlessAdaptiveness(false) is applied in
         // JioExoPlayerFactory — it lives on DefaultTrackSelector.Parameters.Builder, not on the base
         // TrackSelectionParameters.Builder that buildUpon() returns here. It persists across these
@@ -426,9 +434,8 @@ fun TvPlayerScreen(
             "low" -> builder.setMaxVideoSize(854, 480)
             "medium" -> builder.setMinVideoSize(1280, 720).setMaxVideoSize(1280, 720)
             "high" -> builder.setMinVideoSize(1920, 1080).setMaxVideoSize(1920, 1080)
-            // "auto": no floor — ABR adapts freely, but it now *starts* high because the bandwidth
-            // meter is seeded optimistically in JioExoPlayerFactory instead of ramping from the floor.
-            else -> builder.setMaxVideoSize(1920, 1080)
+            // "auto": no floor — ABR starts at a mid-tier estimate and adapts within hardware/display ceiling.
+            else -> builder.setMaxVideoSize(videoCap.maxWidth, videoCap.maxHeight)
         }
 
         exoPlayer.trackSelectionParameters = builder.build()
@@ -483,6 +490,9 @@ fun TvPlayerScreen(
                 // A replay is a file too, but not a recorded-schedule channel (catch-up).
                 if (!w.isPlaceholder && !w.isLive && !vodItem && replayRef.value == null) vodItem = true
             }
+            override fun onRenderedFirstFrame() {
+                lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.PLAYING
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 // Catch-up: the replayed programme is over -> "Watch next programme" / "Go live".
                 if (state == Player.STATE_ENDED && replayRef.value != null) replayEnded = true
@@ -490,6 +500,7 @@ fun TvPlayerScreen(
                 if (state == Player.STATE_ENDED && ottItem != null) {
                     ottEnded = true
                     isBuffering = false
+                    perf.onBufferingChanged(false)
                     return
                 }
                 // Schedule file finished: Jio now hands out the next programme's file.
@@ -497,10 +508,22 @@ fun TvPlayerScreen(
                     android.util.Log.d("TvPlayer", "Schedule file ended: loading the next programme")
                     streamRefreshTrigger++
                 }
-                isBuffering = state == Player.STATE_BUFFERING
+                val bufferingNow = state == Player.STATE_BUFFERING
+                isBuffering = bufferingNow
+                perf.onBufferingChanged(bufferingNow)
+                if (bufferingNow) {
+                    lifecycleState = if (lifecycleState == com.fenyx.jtv.player.PlaybackLifecycleState.PLAYING ||
+                        lifecycleState == com.fenyx.jtv.player.PlaybackLifecycleState.REBUFFERING
+                    ) {
+                        com.fenyx.jtv.player.PlaybackLifecycleState.REBUFFERING
+                    } else {
+                        com.fenyx.jtv.player.PlaybackLifecycleState.INITIAL_BUFFERING
+                    }
+                }
                 // Any non-READY state (incl. a stall) means this READY spell wasn't steady.
                 retryReset.job?.cancel()
                 if (state == Player.STATE_READY) {
+                    lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.PLAYING
                     // Playback recovered -> clear any error. Reset the recovery budget only after a minute
                     // of steady playback: resetting on every READY let a play-freeze-reload loop run forever
                     // without ever showing the error.
@@ -539,12 +562,19 @@ fun TvPlayerScreen(
                     // Auto-recovery exhausted: stop the spinner and show an actionable message
                     // instead of an indefinite black screen.
                     isBuffering = false
+                    lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.FAILED
+                    perf.markFailed("player_error:${error.errorCode}")
                     playbackError = PlayerError(R.string.player_err_picture_stopped, ErrorAction.Retry, ErrorAction.NextChannel)
                 }
             }
         }
+        val perfAnalytics = perf.createAnalyticsListener()
         exoPlayer.addListener(listener)
-        onDispose { exoPlayer.removeListener(listener) }
+        exoPlayer.addAnalyticsListener(perfAnalytics)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.removeAnalyticsListener(perfAnalytics)
+        }
     }
 
     LaunchedEffect(playingChannel, quality) {
@@ -601,6 +631,11 @@ fun TvPlayerScreen(
             exoPlayer.clearMediaItems()
             // After stop/clear: their (synchronous) IDLE callback would clear it again.
             isBuffering = true
+            lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.RESOLVING_URL
+            perf.startSession(
+                if (ottItem != null) "ott_${ottItem.streamType.wireValue}" else if (cu != null) "catchup" else "live",
+                watchClickElapsedMs,
+            )
 
             val authData = settingsManager.authDataFlow.first()
             
@@ -619,9 +654,14 @@ fun TvPlayerScreen(
                 android.util.Log.d("TvPlayer", "Fetching stream URL for channel $chNumber")
             }
             
-            val ottResult = if (ottItem != null) {
-                com.fenyx.jtv.data.OttRepository.resolvePlayback(context, ottItem)
-            } else null
+            val ottResult = try {
+                if (ottItem != null) {
+                    com.fenyx.jtv.data.OttRepository.resolvePlayback(context, ottItem)
+                } else null
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                lastOttResolveKey = null
+                throw ce
+            }
 
             val result = when {
                 ottResult is com.fenyx.jtv.data.OttResult.Success -> Result.success(ottResult.data.streamData)
@@ -633,9 +673,15 @@ fun TvPlayerScreen(
                 else -> com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
             }
 
+            perf.markResolveFinished(result.isSuccess)
             if (result.isSuccess) {
                 val streamData = result.getOrNull()!!
                 val finalUrl = streamData.streamUrl
+                lifecycleState = if (streamData.isMpd && streamData.licenseUrl.isNotEmpty()) {
+                    com.fenyx.jtv.player.PlaybackLifecycleState.ACQUIRING_DRM
+                } else {
+                    com.fenyx.jtv.player.PlaybackLifecycleState.PREPARING_MEDIA_SOURCE
+                }
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
                 tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
@@ -719,6 +765,8 @@ fun TvPlayerScreen(
                         .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO).build()
                     exoPlayer.setMediaSource(mediaSource)
                     if (resumeMs > 0) exoPlayer.seekTo(resumeMs) // catch-up: same replay, same place
+                    perf.markPrepareCalled()
+                    lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.INITIAL_BUFFERING
                     exoPlayer.prepare()
                     // Never un-pause the user, nor start sound behind Settings/Guide or in the background.
                     exoPlayer.playWhenReady = !userPaused && isActiveState.value &&
@@ -738,26 +786,36 @@ fun TvPlayerScreen(
                 // the next few seconds — say so at once instead of retrying 5x and then blaming the login.
                 val ottErr = (ottResult as? com.fenyx.jtv.data.OttResult.Failure)?.error
                 if (ottErr != null) {
+                    lastOttResolveKey = null
                     when (ottErr) {
                         is com.fenyx.jtv.data.OttError.AuthExpired -> {
                             isBuffering = false
+                            lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.FAILED
+                            perf.markFailed("ott_auth_expired")
                             playbackError = PlayerError(R.string.player_err_sign_in_expired, ErrorAction.Settings, ErrorAction.Retry)
                         }
                         is com.fenyx.jtv.data.OttError.SubscriptionDenied -> {
                             isBuffering = false
+                            lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.FAILED
+                            perf.markFailed("ott_subscription_denied")
                             playbackError = PlayerError(R.string.error_not_in_plan, ErrorAction.Retry)
                         }
                         is com.fenyx.jtv.data.OttError.UnsupportedContent,
                         is com.fenyx.jtv.data.OttError.UnresolvedProvider -> {
                             isBuffering = false
+                            lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.FAILED
+                            perf.markFailed("ott_unsupported")
                             playbackError = PlayerError(R.string.player_err_not_provided, ErrorAction.Retry)
                         }
-                        else -> if (retryCount.intValue >= 5) {
+                        else -> if (retryCount.intValue >= 1) {
                             isBuffering = false
+                            lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.FAILED
+                            perf.markFailed("ott_retries_exhausted")
                             playbackError = PlayerError(R.string.player_err_did_not_load, ErrorAction.Retry)
                         } else {
                             retryCount.intValue++
-                            delay(800L * retryCount.intValue)
+                            perf.markRetryStart(retryCount.intValue)
+                            delay(600L)
                             streamRefreshTrigger++
                         }
                     }
@@ -818,23 +876,27 @@ fun TvPlayerScreen(
     //   3) finally, surface an actionable error instead of an endless spinner.
     // Reset per channel so every zap gets a fresh recovery budget.
     LaunchedEffect(playingChannel) { kickCount.intValue = 0 }
-    LaunchedEffect(isBuffering, playingChannel, streamRefreshTrigger, audioKick) {
-        if (isBuffering && playingChannel != null && playbackError == null && !userPaused) {
+    LaunchedEffect(isBuffering, lifecycleState, playingChannel, streamRefreshTrigger, audioKick) {
+        if (com.fenyx.jtv.player.shouldWatchdogRun(lifecycleState, isBuffering, playingChannel != null, playbackError != null, userPaused)) {
             delay(6_000)
-            if (isBuffering && playbackError == null && !userPaused) {
+            if (com.fenyx.jtv.player.shouldWatchdogRun(lifecycleState, isBuffering, playingChannel != null, playbackError != null, userPaused)) {
                 when {
                     kickCount.intValue < 3 -> {
                         kickCount.intValue++
+                        perf.markWatchdog("audio_kick_${kickCount.intValue}")
                         android.util.Log.d("TvPlayer", "Buffering watchdog: audio kick ${kickCount.intValue}")
                         audioKick++
                     }
                     retryCount.intValue < 5 -> {
                         retryCount.intValue++
+                        perf.markWatchdog("refetch_${retryCount.intValue}")
                         android.util.Log.d("TvPlayer", "Buffering watchdog: re-fetch ${retryCount.intValue}")
                         streamRefreshTrigger++
                     }
                     else -> {
                         isBuffering = false
+                        lifecycleState = com.fenyx.jtv.player.PlaybackLifecycleState.FAILED
+                        perf.markFailed("watchdog_exhausted")
                         playbackError = PlayerError(R.string.player_err_picture_stopped, ErrorAction.Retry, ErrorAction.NextChannel)
                     }
                 }
@@ -849,7 +911,12 @@ fun TvPlayerScreen(
     // Catch-up: keyed on the replay too, and it asks geturl for the SAME catch-up programme, so a
     // replay's token is only ever refreshed from a replay URL (never swapped for the live stream's).
     // Also keyed on the reload trigger, so a loop that stopped on a tokenless URL restarts after a reload.
-    LaunchedEffect(exoPlayer, playingChannel, activeReplay, streamRefreshTrigger) {
+    LaunchedEffect(exoPlayer, playingChannel, activeReplay, streamRefreshTrigger, lifecycleState) {
+        if (lifecycleState == com.fenyx.jtv.player.PlaybackLifecycleState.IDLE ||
+            lifecycleState == com.fenyx.jtv.player.PlaybackLifecycleState.RESOLVING_URL
+        ) {
+            return@LaunchedEffect
+        }
         val ch = playingChannel ?: return@LaunchedEffect
         val cu = activeReplay
         while (true) {

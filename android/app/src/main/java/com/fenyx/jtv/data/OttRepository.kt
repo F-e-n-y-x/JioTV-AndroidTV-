@@ -103,8 +103,25 @@ object OttRepository {
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<OttResult<Any?>>>()
     private val activeRequestCount = java.util.concurrent.atomic.AtomicInteger(0)
     private val maxConcurrentRequests = java.util.concurrent.atomic.AtomicInteger(0)
+    private val playbackReqSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val httpExecutor: java.util.concurrent.ExecutorService by lazy {
+        java.util.concurrent.Executors.newCachedThreadPool { r ->
+            Thread(r, "OttHttpWorker").apply { isDaemon = true }
+        }
+    }
+
+    private const val RESOLUTION_ATTEMPT_TIMEOUT_MS = 12_000L
 
     internal fun logUiEvent(msg: String) = logDiag(msg)
+
+    private fun safeElapsedMs(): Long =
+        runCatching { android.os.SystemClock.elapsedRealtime() }.getOrDefault(0L)
+
+    private fun logPerf(reqId: String, stage: String, startMs: Long, extra: String = "") {
+        val elapsed = (safeElapsedMs() - startMs).coerceAtLeast(0L)
+        val suffix = if (extra.isNotEmpty()) " $extra" else ""
+        runCatching { android.util.Log.d("TvPlayerPerf", "req=$reqId $stage elapsedMs=$elapsed$suffix") }
+    }
 
     private val defaultTransport = object : HttpTransport {
         override suspend fun get(url: String, headers: Map<String, String>): HttpResponse =
@@ -118,23 +135,24 @@ object OttRepository {
             url: String,
             headers: Map<String, String>,
             bodyToSend: String?,
-        ): HttpResponse = withContext(Dispatchers.IO) {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = 15_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                if (bodyToSend != null) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                }
-            }
-            suspendCancellableCoroutine { cont ->
-                cont.invokeOnCancellation {
-                    runCatching { connection.disconnect() }
-                }
+        ): HttpResponse = suspendCancellableCoroutine { cont ->
+            val activeConn = java.util.concurrent.atomic.AtomicReference<HttpURLConnection?>(null)
+            val future = httpExecutor.submit {
+                var connection: HttpURLConnection? = null
                 try {
+                    connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        requestMethod = method
+                        connectTimeout = 8_000
+                        readTimeout = 12_000
+                        instanceFollowRedirects = false
+                        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+                        if (bodyToSend != null) {
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                        }
+                    }
+                    activeConn.set(connection)
+                    if (!cont.isActive) return@submit
                     if (bodyToSend != null) {
                         connection.outputStream.use { it.write(bodyToSend.toByteArray(Charsets.UTF_8)) }
                     }
@@ -145,13 +163,17 @@ object OttRepository {
                     if (cont.isActive) {
                         cont.resume(HttpResponse(code, body, retryAfter))
                     }
-                } catch (e: IOException) {
+                } catch (t: Throwable) {
                     if (cont.isActive) {
-                        throw e
+                        cont.resumeWith(Result.failure(t))
                     }
                 } finally {
-                    runCatching { connection.disconnect() }
+                    runCatching { connection?.disconnect() }
                 }
+            }
+            cont.invokeOnCancellation {
+                runCatching { activeConn.get()?.disconnect() }
+                future.cancel(true)
             }
         }
     }
@@ -222,14 +244,19 @@ object OttRepository {
     private suspend fun <T> deduplicateInFlight(
         generation: Long,
         opKey: String,
+        reqId: String? = null,
+        startMs: Long = 0L,
         block: suspend () -> OttResult<T>,
     ): OttResult<T> {
         val fullKey = "$generation:$opKey"
         val created = CompletableDeferred<OttResult<Any?>>()
         val existing = inFlightRequests.putIfAbsent(fullKey, created)
+        if (reqId != null) logPerf(reqId, "inflight_lookup", startMs, "hit=${existing != null}")
         if (existing != null) {
+            if (reqId != null) logPerf(reqId, "inflight_waiter", startMs)
             return existing.await() as OttResult<T>
         }
+        if (reqId != null) logPerf(reqId, "inflight_owner", startMs)
         return try {
             val result = block()
             created.complete(result as OttResult<Any?>)
@@ -239,6 +266,7 @@ object OttRepository {
             throw t
         } finally {
             inFlightRequests.remove(fullKey, created)
+            if (reqId != null) logPerf(reqId, "inflight_cleanup", startMs)
         }
     }
 
@@ -1534,50 +1562,93 @@ object OttRepository {
         transport: HttpTransport,
         item: OttCatalogItem,
         nowMillis: Long = System.currentTimeMillis(),
+        timeoutMs: Long = RESOLUTION_ATTEMPT_TIMEOUT_MS,
     ): OttResult<OttPlaybackResult> {
+        val reqId = "ott-${playbackReqSeq.incrementAndGet()}"
+        val startMs = safeElapsedMs()
+        logPerf(reqId, "resolve_enter", startMs, "type=${item.streamType.wireValue}")
+
         if (!item.isDirectlyPlayable) {
+            logPerf(reqId, "resolve_failure", startMs, "error=UnsupportedContent")
             return OttResult.Failure(
                 OttError.UnsupportedContent("This item cannot be played directly because required playback identifiers are missing.")
             )
         }
-        val auth = authCoordinator.currentAuth()
-            ?: return OttResult.Failure(OttError.AuthExpired("Authentication required"))
 
-        val sdfTime = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }
-        val sdfDate = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("UTC")
-        }
-        val nowDate = java.util.Date(nowMillis)
-        val formBody = buildPlaybackFormBody(item, sdfTime.format(nowDate), sdfDate.format(nowDate))
-
-        val res = executeWithAuth(authCoordinator, { a -> buildPlaybackHeaders(a, item) }) { headers ->
-            transport.postForm(PLAYBACK_URL, headers, formBody)
-        }
-
-        return when (res) {
-            is OttResult.Failure -> {
-                val mapped = if (res.error is OttError.UpstreamUnavailable && res.error.httpCode == 403) {
-                    OttError.SubscriptionDenied("Active subscription required for this content", 403)
-                } else {
-                    res.error
+        return try {
+            val timed: OttResult<OttPlaybackResult>? = kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+                logPerf(reqId, "auth_start", startMs)
+                val auth = authCoordinator.currentAuth()
+                logPerf(reqId, "auth_done", startMs, "ok=${auth != null}")
+                if (auth == null) {
+                    logPerf(reqId, "resolve_failure", startMs, "error=AuthExpired")
+                    return@withTimeoutOrNull OttResult.Failure(OttError.AuthExpired("Authentication required"))
                 }
-                logDiag("stage=playback streamType=${item.streamType.wireValue} outcome=error type=${mapped::class.simpleName}")
-                OttResult.Failure(mapped)
-            }
-            is OttResult.Success -> {
-                val parsed = parsePlaybackResponse(res.data.body, auth, item.streamType == OttStreamType.VOD)
-                when (parsed) {
-                    is OttResult.Success -> logDiag(
-                        "stage=playback streamType=${item.streamType.wireValue} outcome=ok format=${parsed.data.formatLabel} hasDrm=${parsed.data.hasDrm}"
-                    )
-                    is OttResult.Failure -> logDiag(
-                        "stage=playback streamType=${item.streamType.wireValue} outcome=parse_error type=${parsed.error::class.simpleName}"
-                    )
+
+                logPerf(reqId, "account_scope_start", startMs)
+                val gen = ensureAccountScope(accountKeyFor(auth))
+                logPerf(reqId, "account_scope_done", startMs, "gen=$gen")
+
+                val opKey = "playback:${item.streamType.wireValue}:${item.id}:${item.channelId}:${item.contentId}"
+                deduplicateInFlight(gen, opKey, reqId = reqId, startMs = startMs) {
+                    val sdfTime = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }
+                    val sdfDate = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }
+                    val nowDate = java.util.Date(nowMillis)
+                    val formBody = buildPlaybackFormBody(item, sdfTime.format(nowDate), sdfDate.format(nowDate))
+
+                    logPerf(reqId, "http_request_start", startMs)
+                    val res = executeWithAuth(authCoordinator, { a -> buildPlaybackHeaders(a, item) }) { headers ->
+                        transport.postForm(PLAYBACK_URL, headers, formBody)
+                    }
+                    when (res) {
+                        is OttResult.Failure -> {
+                            logPerf(reqId, "http_response_received", startMs, "ok=false error=${res.error::class.simpleName}")
+                            val mapped = if (res.error is OttError.UpstreamUnavailable && res.error.httpCode == 403) {
+                                OttError.SubscriptionDenied("Active subscription required for this content", 403)
+                            } else {
+                                res.error
+                            }
+                            logDiag("stage=playback streamType=${item.streamType.wireValue} outcome=error type=${mapped::class.simpleName}")
+                            logPerf(reqId, "resolve_failure", startMs, "error=${mapped::class.simpleName}")
+                            OttResult.Failure(mapped)
+                        }
+                        is OttResult.Success -> {
+                            logPerf(reqId, "http_response_received", startMs, "ok=true code=${res.data.code}")
+                            val parsed = parsePlaybackResponse(res.data.body, auth, item.streamType == OttStreamType.VOD)
+                            logPerf(reqId, "response_parse_done", startMs, "ok=${parsed is OttResult.Success}")
+                            when (parsed) {
+                                is OttResult.Success -> {
+                                    logDiag(
+                                        "stage=playback streamType=${item.streamType.wireValue} outcome=ok format=${parsed.data.formatLabel} hasDrm=${parsed.data.hasDrm}"
+                                    )
+                                    logPerf(reqId, "resolve_success", startMs, "format=${parsed.data.formatLabel} hasDrm=${parsed.data.hasDrm}")
+                                }
+                                is OttResult.Failure -> {
+                                    logDiag(
+                                        "stage=playback streamType=${item.streamType.wireValue} outcome=parse_error type=${parsed.error::class.simpleName}"
+                                    )
+                                    logPerf(reqId, "resolve_failure", startMs, "error=${parsed.error::class.simpleName}")
+                                }
+                            }
+                            parsed
+                        }
+                    }
                 }
-                parsed
             }
+            if (timed == null) {
+                logPerf(reqId, "resolve_timeout", startMs, "timeoutMs=$timeoutMs")
+                logPerf(reqId, "resolve_failure", startMs, "error=Timeout")
+                OttResult.Failure(OttError.NetworkFailure("Playback URL resolution timed out"))
+            } else {
+                timed
+            }
+        } catch (ce: CancellationException) {
+            logPerf(reqId, "resolve_cancelled", startMs)
+            throw ce
         }
     }
 

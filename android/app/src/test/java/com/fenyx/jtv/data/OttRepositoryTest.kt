@@ -599,4 +599,155 @@ class OttRepositoryTest {
         assertTrue(r2 is OttResult.Success)
         assertEquals(1, networkCalls)
     }
+
+    @Test
+    fun resolvePlayback_deduplicatesConcurrentRequestsForSameItem() = runTest {
+        OttRepository.clearAccountCache()
+        var postCalls = 0
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) =
+                OttRepository.HttpResponse(404, "")
+
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                postCalls++
+                kotlinx.coroutines.delay(50)
+                return OttRepository.HttpResponse(
+                    200,
+                    """{"code":200,"result":"https://cdn.example.com/movie/index.mpd","isDrm":false}"""
+                )
+            }
+        }
+        val item = OttCatalogItem(
+            id = "m1",
+            title = "Test Movie",
+            subtitle = null,
+            description = null,
+            imageUrl = null,
+            streamType = OttStreamType.VOD,
+            providerId = "200",
+            channelId = null,
+            contentId = "c1",
+            subCategoryId = "s1",
+        )
+        val coord = fakeAuthCoordinator()
+        val (r1, r2) = kotlinx.coroutines.withTimeout(5_000) {
+            kotlinx.coroutines.coroutineScope {
+                val d1 = async { OttRepository.resolvePlayback(coord, transport, item, nowMillis = 1_000L) }
+                val d2 = async { OttRepository.resolvePlayback(coord, transport, item, nowMillis = 1_000L) }
+                d1.await() to d2.await()
+            }
+        }
+        assertTrue(r1 is OttResult.Success)
+        assertTrue(r2 is OttResult.Success)
+        assertEquals(1, postCalls)
+    }
+
+    @Test
+    fun resolvePlayback_authFailureCompletesAllWaitingCallersAndNetworkFailureCleansUp() = runTest {
+        OttRepository.clearAccountCache()
+        val item = OttCatalogItem(
+            id = "m-auth",
+            title = "Auth Movie",
+            subtitle = null,
+            description = null,
+            imageUrl = null,
+            streamType = OttStreamType.VOD,
+            providerId = "200",
+            channelId = null,
+            contentId = "c-auth",
+            subCategoryId = "s-auth",
+        )
+        val baseCoord = fakeAuthCoordinator()
+        val unauthCoord = object : OttRepository.AuthCoordinator {
+            override suspend fun currentAuth(): JioApiClient.AuthData? = baseCoord.currentAuth()
+            override suspend fun refreshAuth(failedToken: String?): JioApiClient.AuthData? = null
+        }
+        val auth401Transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                kotlinx.coroutines.delay(50)
+                return OttRepository.HttpResponse(401, """{"error":"unauthorized"}""")
+            }
+        }
+        val (a1, a2) = kotlinx.coroutines.withTimeout(5_000) {
+            kotlinx.coroutines.coroutineScope {
+                val d1 = async { OttRepository.resolvePlayback(unauthCoord, auth401Transport, item, nowMillis = 1_000L) }
+                val d2 = async { OttRepository.resolvePlayback(unauthCoord, auth401Transport, item, nowMillis = 1_000L) }
+                d1.await() to d2.await()
+            }
+        }
+        assertTrue(a1 is OttResult.Failure && a1.error is OttError.AuthExpired)
+        assertTrue(a2 is OttResult.Failure && a2.error is OttError.AuthExpired)
+
+        // Network failure cleans up in-flight state so subsequent call succeeds
+        var failFirst = true
+        val flakyTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                if (failFirst) {
+                    failFirst = false
+                    throw java.io.IOException("simulated network drop")
+                }
+                return OttRepository.HttpResponse(200, """{"code":200,"result":"https://cdn.example.com/ok.mpd","isDrm":false}""")
+            }
+        }
+        val coord = fakeAuthCoordinator()
+        val netErr = kotlinx.coroutines.withTimeout(5_000) {
+            OttRepository.resolvePlayback(coord, flakyTransport, item, nowMillis = 1_000L)
+        }
+        assertTrue(netErr is OttResult.Failure && netErr.error is OttError.NetworkFailure)
+        val recovered = kotlinx.coroutines.withTimeout(5_000) {
+            OttRepository.resolvePlayback(coord, flakyTransport, item, nowMillis = 1_000L)
+        }
+        assertTrue(recovered is OttResult.Success)
+    }
+
+    @Test
+    fun resolvePlayback_timeoutAndCancellationDoNotLeaveStaleInFlightEntries() = runTest {
+        OttRepository.clearAccountCache()
+        val item = OttCatalogItem(
+            id = "m-timeout",
+            title = "Timeout Movie",
+            subtitle = null,
+            description = null,
+            imageUrl = null,
+            streamType = OttStreamType.PROVIDER,
+            providerId = "200",
+            channelId = "ch1",
+            contentId = "c-to",
+            subCategoryId = null,
+        )
+        var attempt = 0
+        val slowThenFastTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                attempt++
+                if (attempt <= 2) {
+                    kotlinx.coroutines.delay(5_000)
+                }
+                return OttRepository.HttpResponse(200, """{"code":200,"result":"https://cdn.example.com/fast.mpd","isDrm":false}""")
+            }
+        }
+        val coord = fakeAuthCoordinator()
+
+        // 1. Cancellation cleans up in-flight entry
+        val job = async {
+            OttRepository.resolvePlayback(coord, slowThenFastTransport, item, nowMillis = 1_000L, timeoutMs = 4_000L)
+        }
+        kotlinx.coroutines.delay(30)
+        job.cancel()
+        runCatching { job.await() }
+
+        // 2. Bounded timeout produces terminal NetworkFailure
+        val timedOut = kotlinx.coroutines.withTimeout(5_000) {
+            OttRepository.resolvePlayback(coord, slowThenFastTransport, item, nowMillis = 1_000L, timeoutMs = 100L)
+        }
+        assertTrue(timedOut is OttResult.Failure && timedOut.error is OttError.NetworkFailure)
+
+        // 3. Subsequent request succeeds cleanly
+        val ok = kotlinx.coroutines.withTimeout(5_000) {
+            OttRepository.resolvePlayback(coord, slowThenFastTransport, item, nowMillis = 1_000L, timeoutMs = 2_000L)
+        }
+        assertTrue(ok is OttResult.Success)
+    }
 }
