@@ -102,6 +102,7 @@ object OttRepository {
     }
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<OttResult<Any?>>>()
     private val activeRequestCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val maxConcurrentRequests = java.util.concurrent.atomic.AtomicInteger(0)
 
     internal fun logUiEvent(msg: String) = logDiag(msg)
 
@@ -285,6 +286,15 @@ object OttRepository {
         limit = limit,
     )
 
+    internal fun classifyContentKind(item: OttCatalogItem): OttContentKind {
+        val kindText = (listOfNotNull(item.contentType, item.subtitle) + item.genres).joinToString(" ").lowercase()
+        return when {
+            kindText.contains("show") || kindText.contains("series") || kindText.contains("episode") -> OttContentKind.SHOW
+            kindText.contains("movie") || kindText.contains("film") -> OttContentKind.MOVIE
+            else -> OttContentKind.UNKNOWN
+        }
+    }
+
     internal suspend fun searchCachedCatalog(
         authCoordinator: AuthCoordinator,
         query: String,
@@ -325,13 +335,7 @@ object OttRepository {
                     (item.description?.contains(q, ignoreCase = true) == true) ||
                     pName.contains(q, ignoreCase = true)
                 if (!hit) continue
-                val kindText = (item.genres + listOfNotNull(item.subtitle)).joinToString(" ").lowercase()
-                val contentKind = when {
-                    kindText.contains("show") || kindText.contains("series") || kindText.contains("episode") -> OttContentKind.SHOW
-                    kindText.contains("movie") || kindText.contains("film") || !item.durationText.isNullOrBlank() -> OttContentKind.MOVIE
-                    else -> OttContentKind.UNKNOWN
-                }
-                matches.add(OttSearchMatch(item = item, providerName = pName, contentKind = contentKind))
+                matches.add(OttSearchMatch(item = item, providerName = pName, contentKind = classifyContentKind(item)))
                 if (matches.size >= limit) break
             }
             if (matches.size >= limit) break
@@ -684,8 +688,10 @@ object OttRepository {
 
         return deduplicateInFlight(gen, "catalog:$cacheKey") {
             val active = activeRequestCount.incrementAndGet()
+            maxConcurrentRequests.updateAndGet { prev -> maxOf(prev, active) }
             val startMs = System.currentTimeMillis()
-            logDiag("stage=catalog_start providerId=$cleanId page=$safePage limit=$safeLimit activeRequests=$active")
+            val filterSummary = cleanFilters.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }.ifEmpty { "none" }
+            logDiag("stage=catalog_start providerId=$cleanId page=$safePage limit=$safeLimit filters=[$filterSummary] activeRequests=$active maxConcurrent=${maxConcurrentRequests.get()}")
             try {
                 val firstAttempt = fetchRawCatalogPage(authCoordinator, transport, cleanId, safePage, safeLimit, cleanFilters)
                 if (firstAttempt is OttResult.Failure) {
@@ -717,7 +723,11 @@ object OttRepository {
                 }
                 withContext(Dispatchers.IO) { writeCatalogDisk(cacheDir, accountKey, cacheKey, entry) }
                 val elapsed = System.currentTimeMillis() - startMs
-                logDiag("stage=catalog_done providerId=$cleanId page=$safePage limit=$safeLimit items=${parsedPage.items.size} elapsedMs=$elapsed")
+                val movieCount = parsedPage.items.count { classifyContentKind(it) == OttContentKind.MOVIE }
+                val showCount = parsedPage.items.count { classifyContentKind(it) == OttContentKind.SHOW }
+                val unknownCount = parsedPage.items.size - movieCount - showCount
+                val hasContentTypeMeta = parsedPage.items.any { !it.contentType.isNullOrBlank() }
+                logDiag("stage=catalog_done providerId=$cleanId page=$safePage limit=$safeLimit items=${parsedPage.items.size} kinds=[m=$movieCount,s=$showCount,u=$unknownCount] hasContentTypeMeta=$hasContentTypeMeta elapsedMs=$elapsed")
                 OttResult.Success(parsedPage)
             } catch (e: CancellationException) {
                 logDiag("stage=catalog_cancelled providerId=$cleanId page=$safePage")
@@ -1447,6 +1457,11 @@ object OttRepository {
             raw.optString("maturity_rating", "maturityRating", "age_rating", "censor_rating", "certificate", "rating"),
             metaContent?.optString("maturity_rating", "age_rating", "rating")
         )
+        val rawContentType = firstNonBlank(
+            raw.optString("content_type", "contentType", "asset_type", "type"),
+            metaContent?.optString("content_type", "contentType", "type"),
+            if (firstNonBlank(raw.optString("show_name", "episode_no", "episode_number", "season_no"), metaParent?.optString("show_name")) != null) "show" else null
+        )
 
         return OttCatalogItem(
             id = itemId,
@@ -1465,6 +1480,7 @@ object OttRepository {
             language = rawLanguage,
             genres = parsedGenres,
             contentRating = rawRating,
+            contentType = rawContentType,
         )
     }
 
@@ -2039,6 +2055,7 @@ object OttRepository {
                 language = obj.optString("language"),
                 genres = genres,
                 contentRating = obj.optString("contentRating"),
+                contentType = obj.optString("contentType"),
             )
         }
         return OttCatalogPage(
@@ -2083,6 +2100,7 @@ object OttRepository {
                 first = appendJsonField("durationText", item.durationText, first)
                 first = appendJsonField("language", item.language, first)
                 first = appendJsonField("contentRating", item.contentRating, first)
+                first = appendJsonField("contentType", item.contentType, first)
                 if (item.genres.isNotEmpty()) {
                     if (!first) append(',')
                     appendJsonStr("genres").append(':')

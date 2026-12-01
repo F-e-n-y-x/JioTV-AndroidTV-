@@ -533,9 +533,9 @@ class OttRepositoryTest {
                     url.contains("/provider/200") -> OttRepository.HttpResponse(
                         200,
                         """{"data":[
-                            {"id":"m1","title":"Star Movie","stream_type":"provider","channel_id":"c1","genre":"Action","duration":"120"},
-                            {"id":"m1","title":"Star Movie","stream_type":"provider","channel_id":"c1","genre":"Action","duration":"120"},
-                            {"id":"u1","title":"Star Ambiguous","stream_type":"provider","channel_id":"c3","genre":"Action"}
+                            {"id":"m1","title":"Star Movie","stream_type":"provider","channel_id":"c1","genre":"Action, Movie","duration":"120"},
+                            {"id":"m1","title":"Star Movie","stream_type":"provider","channel_id":"c1","genre":"Action, Movie","duration":"120"},
+                            {"id":"u1","title":"Star Ambiguous","stream_type":"provider","channel_id":"c3","genre":"Action","duration":"95"}
                         ]}"""
                     )
                     else -> OttRepository.HttpResponse(
@@ -557,6 +557,15 @@ class OttRepositoryTest {
             assertEquals(OttRepository.OttContentKind.MOVIE, res.matches.first { it.item.id == "m1" }.contentKind)
             assertEquals(OttRepository.OttContentKind.UNKNOWN, res.matches.first { it.item.id == "u1" }.contentKind)
             assertEquals(OttRepository.OttContentKind.SHOW, res.matches.first { it.item.id == "sh1" }.contentKind)
+
+            // Verify combined category + genre URL params & category-specific cache key isolation
+            val combinedUrl = OttRepository.buildCatalogUrl("200", 0, 15, mapOf("type" to "movies", "genre" to "action"))
+            assertTrue(combinedUrl.contains("genre=action"))
+            assertTrue(combinedUrl.contains("type=movies"))
+            val kAll = OttRepository.buildCatalogCacheKey("200", 0, 30, emptyMap())
+            val kMovies = OttRepository.buildCatalogCacheKey("200", 0, 30, mapOf("type" to "movies"))
+            val kShows = OttRepository.buildCatalogCacheKey("200", 0, 30, mapOf("type" to "shows"))
+            assertTrue(kAll != kMovies && kMovies != kShows && kAll != kShows)
         } finally {
             OttRepository.clearAccountCache()
             tempDir.deleteRecursively()

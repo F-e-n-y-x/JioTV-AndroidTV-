@@ -68,6 +68,7 @@ data class OttCatalogItem(
     val language: String? = null,
     val genres: List<String> = emptyList(),
     val contentRating: String? = null,
+    val contentType: String? = null,
 ) {
     val isDirectlyPlayable: Boolean
         get() = when (streamType) {

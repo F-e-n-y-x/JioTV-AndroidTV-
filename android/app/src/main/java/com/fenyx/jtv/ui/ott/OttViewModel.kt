@@ -77,6 +77,8 @@ data class OttUiState(
     val error: OttError? = null,
     val selectedItem: OttCatalogItem? = null,
     val lastFocusedItemKey: String? = null,
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0,
 )
 
 internal interface OttDataSource {
@@ -126,10 +128,80 @@ internal class OttController(
     private var providersSeq: Long = 0L
     private var requestSeq: Long = 0L
 
+    private data class BrowsingContextKey(
+        val accountKey: String,
+        val providerId: String,
+        val categoryKey: String?,
+    )
+
+    private data class SavedBrowsingState(
+        val filters: List<OttFilterGroup>,
+        val categoryTabs: List<OttCategoryTab>,
+        val selectedCategory: OttCategoryTab?,
+        val selectedFilters: Map<String, String>,
+        val sections: List<OttSection>,
+        val pendingSectionDefs: List<OttSection>,
+        val totalGenreCount: Int,
+        val confirmedEmptyCount: Int,
+        val items: List<OttCatalogItem>,
+        val currentPage: Int,
+        val hasMore: Boolean,
+        val unsupportedCount: Int,
+        val usedFallbackFilter: Boolean,
+        val lastFocusedItemKey: String?,
+        val scrollIndex: Int,
+        val scrollOffset: Int,
+    )
+
     private var pendingSectionDefs: List<OttSection> = emptyList()
+    private var totalGenreDefsCount: Int = 0
+    private var confirmedEmptyGenresCount: Int = 0
     private var rawFiltersProviderId: String? = null
     private var rawFilters: List<OttFilterGroup> = emptyList()
+    private var currentAccountKey: String = "default"
+    private val savedBrowsingStates = object : LinkedHashMap<BrowsingContextKey, SavedBrowsingState>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<BrowsingContextKey, SavedBrowsingState>?): Boolean =
+            size > 6
+    }
     private val sectionSemaphore = Semaphore(1)
+
+    fun setAccountKey(key: String?) {
+        currentAccountKey = key ?: "default"
+    }
+
+    fun updateScrollPosition(index: Int, offset: Int) {
+        _state.update {
+            if (it.scrollIndex == index && it.scrollOffset == offset) it
+            else it.copy(scrollIndex = index.coerceAtLeast(0), scrollOffset = offset.coerceAtLeast(0))
+        }
+    }
+
+    private fun saveActiveBrowsingState() {
+        val st = _state.value
+        val providerId = st.selectedProvider?.contentProviderId ?: return
+        if (st.isLoadingCatalog) return
+        val hasContent = st.sections.isNotEmpty() || st.items.isNotEmpty()
+        if (!hasContent) return
+        val key = BrowsingContextKey(currentAccountKey, providerId, st.selectedCategory?.key)
+        savedBrowsingStates[key] = SavedBrowsingState(
+            filters = st.filters,
+            categoryTabs = st.categoryTabs,
+            selectedCategory = st.selectedCategory,
+            selectedFilters = st.selectedFilters,
+            sections = st.sections,
+            pendingSectionDefs = pendingSectionDefs,
+            totalGenreCount = totalGenreDefsCount,
+            confirmedEmptyCount = confirmedEmptyGenresCount,
+            items = st.items,
+            currentPage = st.currentPage,
+            hasMore = st.hasMore,
+            unsupportedCount = st.unsupportedCount,
+            usedFallbackFilter = st.usedFallbackFilter,
+            lastFocusedItemKey = st.lastFocusedItemKey,
+            scrollIndex = st.scrollIndex,
+            scrollOffset = st.scrollOffset,
+        )
+    }
 
     fun loadProvidersIfNeeded() {
         val st = _state.value
@@ -219,6 +291,7 @@ internal class OttController(
         if (_state.value.selectedProvider?.entitlementId == provider.entitlementId &&
             (_state.value.sections.isNotEmpty() || _state.value.items.isNotEmpty())
         ) return
+        saveActiveBrowsingState()
         OttRepository.logUiEvent("stage=select_provider name='${provider.name}' contentId=${provider.contentProviderId}")
         loadProviderContent(provider, category = null, filters = emptyMap(), useDefaultCategory = true)
     }
@@ -226,6 +299,7 @@ internal class OttController(
     fun selectCategory(category: OttCategoryTab) {
         val provider = _state.value.selectedProvider ?: return
         if (_state.value.selectedCategory == category && _state.value.viewAllSection == null) return
+        saveActiveBrowsingState()
         OttRepository.logUiEvent("stage=select_category label='${category.label}' key=${category.key}")
         loadProviderContent(provider, category = category, filters = _state.value.selectedFilters, useDefaultCategory = false)
     }
@@ -270,9 +344,10 @@ internal class OttController(
                 is OttResult.Success -> {
                     if (seq != requestSeq) return@launch
                     val p = res.data
+                    val filteredItems = filterItemsForCategory(dedupeItems(p.items), _state.value.selectedCategory)
                     _state.update {
                         it.copy(
-                            items = dedupeItems(p.items),
+                            items = filteredItems,
                             unsupportedCount = p.unsupportedCount,
                             currentPage = 0,
                             hasMore = p.hasMore && (p.items.isNotEmpty() || p.unsupportedCount > 0),
@@ -340,7 +415,52 @@ internal class OttController(
         }
 
         val switchingProvider = _state.value.selectedProvider?.contentProviderId != contentId
+        if (!useDefaultCategory && filters == _state.value.selectedFilters) {
+            val restoreKey = BrowsingContextKey(currentAccountKey, contentId, category?.key)
+            val saved = savedBrowsingStates[restoreKey]
+            if (saved != null && saved.selectedFilters == filters) {
+                val validKeys = (saved.sections.flatMap { it.items } + saved.items).mapTo(HashSet()) { itemKey(it) }
+                val restoredFocus = saved.lastFocusedItemKey?.takeIf { it in validKeys }
+                val maxIdx = if (saved.sections.isNotEmpty()) saved.sections.lastIndex else saved.items.lastIndex.coerceAtLeast(0)
+                val safeIndex = saved.scrollIndex.coerceIn(0, maxIdx.coerceAtLeast(0))
+                pendingSectionDefs = saved.pendingSectionDefs
+                totalGenreDefsCount = saved.totalGenreCount
+                confirmedEmptyGenresCount = saved.confirmedEmptyCount
+                _state.update {
+                    it.copy(
+                        selectedProvider = provider,
+                        filters = saved.filters,
+                        categoryTabs = saved.categoryTabs,
+                        selectedCategory = saved.selectedCategory,
+                        selectedFilters = saved.selectedFilters,
+                        sections = saved.sections,
+                        hasMoreSections = saved.pendingSectionDefs.isNotEmpty(),
+                        isLoadingMoreSections = false,
+                        viewAllSection = null,
+                        items = saved.items,
+                        unsupportedCount = saved.unsupportedCount,
+                        currentPage = saved.currentPage,
+                        hasMore = saved.hasMore,
+                        usedFallbackFilter = saved.usedFallbackFilter,
+                        isLoadingCatalog = false,
+                        isLoadingMore = false,
+                        error = null,
+                        selectedItem = null,
+                        lastFocusedItemKey = restoredFocus,
+                        scrollIndex = safeIndex,
+                        scrollOffset = saved.scrollOffset,
+                    )
+                }
+                OttRepository.logUiEvent(
+                    "stage=layout_selected mode=${if (saved.sections.isNotEmpty()) "sections" else "grid"} reason=restored_browsing_state totalGenres=$totalGenreDefsCount loadedSections=${saved.sections.count { it.status == OttSectionStatus.LOADED }} emptySections=$confirmedEmptyGenresCount visibleSections=${saved.sections.size}"
+                )
+                return
+            }
+        }
+
         pendingSectionDefs = emptyList()
+        totalGenreDefsCount = 0
+        confirmedEmptyGenresCount = 0
         _state.update {
             it.copy(
                 selectedProvider = provider,
@@ -359,6 +479,8 @@ internal class OttController(
                 isLoadingMore = false,
                 error = null,
                 selectedItem = null,
+                scrollIndex = 0,
+                scrollOffset = 0,
             )
         }
 
@@ -390,52 +512,85 @@ internal class OttController(
             val effectiveBaseFilters = buildEffectiveFilters(chosenCategory, emptyMap(), filters)
 
             val hasGenreSelected = genreGroup != null && filters.containsKey(genreGroup.filterName)
+            val seenGenreKeys = HashSet<String>()
             val sectionDefs = if (genreGroup != null && !hasGenreSelected) {
-                genreGroup.values.map { v ->
-                    OttSection(
-                        id = "${chosenCategory.key ?: "all"}:${genreGroup.filterName}:${v.key}",
-                        title = v.label,
-                        filterOverrides = mapOf(genreGroup.filterName to v.key),
-                        items = emptyList(),
-                    )
-                }
+                genreGroup.values
+                    .filter { v ->
+                        val k = v.key.trim()
+                        k.isNotEmpty() && !k.equals("all", ignoreCase = true) && seenGenreKeys.add(k.lowercase())
+                    }
+                    .map { v ->
+                        OttSection(
+                            id = "${chosenCategory.key ?: "all"}:${genreGroup.filterName}:${v.key}",
+                            title = v.label,
+                            filterOverrides = mapOf(genreGroup.filterName to v.key),
+                            items = emptyList(),
+                        )
+                    }
             } else emptyList()
+            totalGenreDefsCount = sectionDefs.size
 
+            val fallbackReason = when {
+                genreGroup == null -> "no_genre_filter"
+                hasGenreSelected -> "genre_filter_selected"
+                sectionDefs.isEmpty() -> "empty_genre_values"
+                else -> "none"
+            }
             OttRepository.logUiEvent(
-                "stage=filters_classified providerId=$contentId groups=${loadedFilters.map { "${it.filterName}(${it.values.size})" }} category='${chosenCategory.label}' genreCount=${genreGroup?.values?.size ?: 0} sections=${sectionDefs.size} fallbackGrid=${sectionDefs.isEmpty()}"
+                "stage=filters_classified providerId=$contentId groups=${loadedFilters.map { "${it.filterName}(${it.values.size})" }} category='${chosenCategory.label}' categoryFilter=${chosenCategory.filterName}=${chosenCategory.key} genreCount=${sectionDefs.size} sections=${sectionDefs.size} fallbackReason=$fallbackReason"
             )
 
             if (sectionDefs.isNotEmpty()) {
-                val initialCount = initialSectionsCount.coerceAtMost(sectionDefs.size)
-                val allSectionContainers = sectionDefs.mapIndexed { idx, def ->
-                    def.copy(
-                        status = if (idx < initialCount) OttSectionStatus.LOADING else OttSectionStatus.NOT_LOADED
-                    )
-                }
-                pendingSectionDefs = sectionDefs.drop(initialCount)
-                _state.update {
-                    it.copy(
-                        filters = advancedFilters,
-                        categoryTabs = tabs,
-                        selectedCategory = chosenCategory,
-                        sections = allSectionContainers,
-                        hasMoreSections = pendingSectionDefs.isNotEmpty(),
-                        isLoadingCatalog = false,
-                        error = null,
-                    )
-                }
-                val initialDefs = sectionDefs.take(initialCount)
-                val loadedSections = fetchSectionsBatch(contentId, initialDefs, chosenCategory, filters)
-                if (seq != requestSeq) return@launch
-                if (loadedSections.any { it.status == OttSectionStatus.LOADED || it.status == OttSectionStatus.ERROR }) {
-                    val byId = loadedSections.associateBy { it.id }
-                    _state.update { cur ->
-                        cur.copy(sections = cur.sections.map { byId[it.id] ?: it })
+                val initialProbeMax = if (initialSectionsCount > 1) initialSectionsCount else 5
+                val materialized = ArrayList<OttSection>()
+                var idx = 0
+                var loadedOrErrorCount = 0
+                while (idx < sectionDefs.size && idx < initialProbeMax) {
+                    val def = sectionDefs[idx++]
+                    val result = fetchSectionsBatch(contentId, listOf(def), chosenCategory, filters).firstOrNull()
+                    if (seq != requestSeq) return@launch
+                    if (result != null) {
+                        if (result.status == OttSectionStatus.EMPTY) {
+                            confirmedEmptyGenresCount++
+                        } else {
+                            materialized.add(result)
+                            if (result.status == OttSectionStatus.LOADED || result.status == OttSectionStatus.ERROR) {
+                                loadedOrErrorCount++
+                                if (initialSectionsCount == 1 && loadedOrErrorCount >= 1) break
+                            }
+                        }
                     }
+                }
+                pendingSectionDefs = sectionDefs.drop(idx)
+                if (materialized.isNotEmpty()) {
+                    val displayedSections = if (pendingSectionDefs.isNotEmpty()) {
+                        materialized + pendingSectionDefs.first().copy(status = OttSectionStatus.NOT_LOADED)
+                    } else materialized
+                    _state.update {
+                        it.copy(
+                            filters = advancedFilters,
+                            categoryTabs = tabs,
+                            selectedCategory = chosenCategory,
+                            sections = displayedSections,
+                            hasMoreSections = pendingSectionDefs.isNotEmpty(),
+                            isLoadingCatalog = false,
+                            error = null,
+                        )
+                    }
+                    OttRepository.logUiEvent(
+                        "stage=layout_selected mode=sections reason=genre_sections_available totalGenres=$totalGenreDefsCount loadedSections=${materialized.count { it.status == OttSectionStatus.LOADED }} emptySections=$confirmedEmptyGenresCount visibleSections=${displayedSections.size}"
+                    )
                     return@launch
                 }
                 pendingSectionDefs = emptyList()
                 _state.update { it.copy(sections = emptyList(), hasMoreSections = false, isLoadingCatalog = true) }
+                OttRepository.logUiEvent(
+                    "stage=layout_selected mode=grid reason=initial_genres_empty totalGenres=$totalGenreDefsCount loadedSections=0 emptySections=$confirmedEmptyGenresCount visibleSections=0"
+                )
+            } else {
+                OttRepository.logUiEvent(
+                    "stage=layout_selected mode=grid reason=$fallbackReason totalGenres=0 loadedSections=0 emptySections=0 visibleSections=0"
+                )
             }
 
             // Fallback / direct paginated catalogue when no genre sections apply or sections returned empty.
@@ -488,7 +643,7 @@ internal class OttController(
                             filters = advancedFilters,
                             categoryTabs = tabs,
                             selectedCategory = chosenCategory,
-                            items = p.items,
+                            items = filterItemsForCategory(dedupeItems(p.items), chosenCategory),
                             unsupportedCount = p.unsupportedCount,
                             currentPage = 0,
                             hasMore = p.hasMore && (p.items.isNotEmpty() || p.unsupportedCount > 0),
@@ -505,55 +660,64 @@ internal class OttController(
 
     fun loadMoreSections() {
         val st = _state.value
+        val placeholder = st.sections.lastOrNull { it.status == OttSectionStatus.NOT_LOADED }
+        if (placeholder != null) {
+            ensureSectionLoaded(placeholder.id)
+            return
+        }
         val contentId = st.selectedProvider?.contentProviderId ?: return
         if (st.isLoadingCatalog || st.isLoadingMoreSections || pendingSectionDefs.isEmpty()) return
-        sectionsJob?.cancel()
-        val seq = requestSeq
-        val batch = pendingSectionDefs.take(sectionBatchSize)
-        val remaining = pendingSectionDefs.drop(sectionBatchSize)
-        val batchIds = batch.mapTo(HashSet()) { it.id }
-        _state.update { cur ->
-            cur.copy(
-                isLoadingMoreSections = true,
-                sections = cur.sections.map { s ->
-                    if (s.id in batchIds && s.status == OttSectionStatus.NOT_LOADED) s.copy(status = OttSectionStatus.LOADING) else s
-                },
-            )
-        }
-
-        sectionsJob = scope.launch {
-            val loaded = fetchSectionsBatch(contentId, batch, st.selectedCategory, st.selectedFilters)
-            if (seq != requestSeq) return@launch
-            pendingSectionDefs = remaining
-            val byId = loaded.associateBy { it.id }
-            _state.update { cur ->
-                cur.copy(
-                    sections = cur.sections.map { byId[it.id] ?: it },
-                    hasMoreSections = remaining.isNotEmpty(),
-                    isLoadingMoreSections = false,
-                )
-            }
-        }
+        ensureSectionLoaded(pendingSectionDefs.first().id)
     }
 
     fun ensureSectionLoaded(sectionId: String) {
         val st = _state.value
         val contentId = st.selectedProvider?.contentProviderId ?: return
-        val target = st.sections.firstOrNull { it.id == sectionId } ?: return
+        if (st.isLoadingCatalog || st.isLoadingMoreSections) return
+        val existingIdx = st.sections.indexOfFirst { it.id == sectionId }
+        val target = st.sections.getOrNull(existingIdx) ?: pendingSectionDefs.firstOrNull { it.id == sectionId } ?: return
         if (target.status != OttSectionStatus.NOT_LOADED) return
-        pendingSectionDefs = pendingSectionDefs.filterNot { it.id == sectionId }
         val seq = requestSeq
+
         _state.update { cur ->
-            cur.copy(
-                hasMoreSections = pendingSectionDefs.isNotEmpty(),
-                sections = cur.sections.map { if (it.id == sectionId) it.copy(status = OttSectionStatus.LOADING, error = null) else it },
-            )
+            val updated = if (existingIdx >= 0) {
+                cur.sections.map { if (it.id == sectionId) it.copy(status = OttSectionStatus.LOADING, error = null) else it }
+            } else cur.sections
+            cur.copy(isLoadingMoreSections = true, sections = updated)
         }
-        scope.launch {
-            val loaded = fetchSectionsBatch(contentId, listOf(target), st.selectedCategory, st.selectedFilters).firstOrNull() ?: return@launch
-            if (seq != requestSeq) return@launch
+
+        sectionsJob?.cancel()
+        sectionsJob = scope.launch {
+            val startIdx = pendingSectionDefs.indexOfFirst { it.id == sectionId }.let { if (it >= 0) it else 0 }
+            var idx = startIdx
+            var added: OttSection? = null
+            var probes = 0
+            while (idx < pendingSectionDefs.size && probes < 4) {
+                val cand = pendingSectionDefs[idx++]
+                probes++
+                val res = fetchSectionsBatch(contentId, listOf(cand), st.selectedCategory, st.selectedFilters).firstOrNull()
+                if (seq != requestSeq) return@launch
+                if (res != null) {
+                    if (res.status == OttSectionStatus.EMPTY) {
+                        confirmedEmptyGenresCount++
+                    } else {
+                        added = res
+                        break
+                    }
+                }
+            }
+            pendingSectionDefs = pendingSectionDefs.drop(idx)
             _state.update { cur ->
-                cur.copy(sections = cur.sections.map { if (it.id == sectionId) loaded else it })
+                val base = cur.sections.filterNot { it.id == sectionId || it.status == OttSectionStatus.NOT_LOADED }
+                val withAdded = if (added != null) base + added else base
+                val finalSections = if (pendingSectionDefs.isNotEmpty() && withAdded.size < 24) {
+                    withAdded + pendingSectionDefs.first().copy(status = OttSectionStatus.NOT_LOADED)
+                } else withAdded
+                cur.copy(
+                    sections = finalSections,
+                    hasMoreSections = pendingSectionDefs.isNotEmpty() && withAdded.size < 24,
+                    isLoadingMoreSections = false,
+                )
             }
         }
     }
@@ -609,8 +773,8 @@ internal class OttController(
                             error = failureError ?: OttError.NetworkFailure("Failed to load section"),
                         )
                     }
-                    val deduped = dedupeItems(page.items)
-                    if (deduped.isEmpty()) {
+                    val deduped = filterItemsForCategory(dedupeItems(page.items), category)
+                    if (deduped.isEmpty() && !page.hasMore) {
                         def.copy(items = emptyList(), hasMore = false, status = OttSectionStatus.EMPTY, error = null)
                     } else {
                         def.copy(items = deduped, hasMore = page.hasMore, status = OttSectionStatus.LOADED, error = null)
@@ -642,7 +806,8 @@ internal class OttController(
                     if (seq != requestSeq) return@launch
                     val page = res.data
                     val existingKeys = _state.value.items.mapTo(HashSet()) { itemKey(it) }
-                    val newItems = page.items.filter { existingKeys.add(itemKey(it)) }
+                    val categoryFiltered = filterItemsForCategory(page.items, _state.value.selectedCategory)
+                    val newItems = categoryFiltered.filter { existingKeys.add(itemKey(it)) }
                     val moreAvailable = page.hasMore && newItems.isNotEmpty()
                     _state.update {
                         it.copy(
@@ -695,8 +860,11 @@ internal class OttController(
         providersSeq++
         requestSeq++
         pendingSectionDefs = emptyList()
+        totalGenreDefsCount = 0
+        confirmedEmptyGenresCount = 0
         rawFiltersProviderId = null
         rawFilters = emptyList()
+        savedBrowsingStates.clear()
         dataSource.clearCache()
         _state.value = OttUiState()
     }
@@ -714,7 +882,17 @@ internal class OttController(
             return items.filter { seen.add(itemKey(it)) }
         }
 
-        private fun buildEffectiveFilters(
+        private fun filterItemsForCategory(
+            items: List<OttCatalogItem>,
+            category: OttCategoryTab?,
+        ): List<OttCatalogItem> {
+            val isMoviesOnly = category != null && !category.key.isNullOrBlank() &&
+                category.label.contains("movie", ignoreCase = true)
+            if (!isMoviesOnly) return items
+            return items.filterNot { OttRepository.classifyContentKind(it) == OttRepository.OttContentKind.SHOW }
+        }
+
+        internal fun buildEffectiveFilters(
             category: OttCategoryTab?,
             sectionOverrides: Map<String, String>,
             userFilters: Map<String, String>,
@@ -744,7 +922,9 @@ internal class OttController(
 
         internal fun buildCategoryTabs(categoryGroup: OttFilterGroup?): List<OttCategoryTab> {
             if (categoryGroup == null) return emptyList()
-            val tabs = categoryGroup.values.map { OttCategoryTab(categoryGroup.filterName, it.key, it.label) }
+            val tabs = categoryGroup.values
+                .filterNot { it.key.equals("all", ignoreCase = true) }
+                .map { OttCategoryTab(categoryGroup.filterName, it.key, it.label) }
             return tabs + OttCategoryTab(categoryGroup.filterName, null, "All Content")
         }
 
@@ -811,12 +991,15 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
                     if (!observedFirstAccount) {
                         observedFirstAccount = true
                         lastAccountKey = accountKey
+                        controller.setAccountKey(accountKey)
                         if (accountKey == null) controller.onAccountCleared()
                     } else if (accountKey == null) {
                         lastAccountKey = null
+                        controller.setAccountKey(null)
                         controller.onAccountCleared()
                     } else if (accountKey != lastAccountKey) {
                         lastAccountKey = accountKey
+                        controller.setAccountKey(accountKey)
                         controller.onAccountChanged()
                     }
                 }
@@ -830,6 +1013,7 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     fun selectFilter(filterName: String, key: String?) = controller.selectFilter(filterName, key)
     fun openViewAll(section: OttSection) = controller.openViewAll(section)
     fun closeViewAll() = controller.closeViewAll()
+    fun updateScrollPosition(index: Int, offset: Int) = controller.updateScrollPosition(index, offset)
     fun loadMoreSections() = controller.loadMoreSections()
     fun ensureSectionLoaded(sectionId: String) = controller.ensureSectionLoaded(sectionId)
     fun retrySection(sectionId: String) = controller.retrySection(sectionId)

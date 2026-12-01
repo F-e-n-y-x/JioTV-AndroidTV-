@@ -262,34 +262,99 @@ class OttViewModelTest {
 
         val controller = OttController(source, this, initialSectionsCount = 3)
         controller.loadProviders()
-        runCurrent()
-
-        // While initial batch is in flight, all 4 section containers already exist with stable IDs
-        val midState = controller.state.value
-        assertEquals(4, midState.sections.size)
-        val initialIds = midState.sections.map { it.id }
-        assertEquals(OttSectionStatus.LOADING, midState.sections[0].status)
-        assertEquals(OttSectionStatus.NOT_LOADED, midState.sections[3].status)
-
         advanceUntilIdle()
+
+        // Empty Genre is confirmed empty and hidden; Action is LOADED, Drama is ERROR, plus 1 trailing NOT_LOADED placeholder
         val afterInit = controller.state.value
-        assertEquals(initialIds, afterInit.sections.map { it.id })
+        assertEquals(listOf("Action", "Drama"), afterInit.sections.filter { it.status != OttSectionStatus.NOT_LOADED }.map { it.title })
         assertEquals(OttSectionStatus.LOADED, afterInit.sections[0].status)
-        assertEquals(OttSectionStatus.EMPTY, afterInit.sections[1].status)
-        assertEquals(OttSectionStatus.ERROR, afterInit.sections[2].status)
-        assertEquals(OttSectionStatus.NOT_LOADED, afterInit.sections[3].status)
+        assertEquals(OttSectionStatus.ERROR, afterInit.sections[1].status)
+        assertEquals(OttSectionStatus.NOT_LOADED, afterInit.sections[2].status)
 
         // Retry failed section recovers it without disturbing others
-        controller.retrySection(afterInit.sections[2].id)
+        controller.retrySection(afterInit.sections[1].id)
         advanceUntilIdle()
         val afterRetry = controller.state.value
-        assertEquals(OttSectionStatus.LOADED, afterRetry.sections[2].status)
-        assertEquals(listOf("d1"), afterRetry.sections[2].items.map { it.id })
+        assertEquals(OttSectionStatus.LOADED, afterRetry.sections[1].status)
+        assertEquals(listOf("d1"), afterRetry.sections[1].items.map { it.id })
 
         // Lazy load 4th section on demand
-        controller.ensureSectionLoaded(afterRetry.sections[3].id)
+        controller.ensureSectionLoaded(afterRetry.sections[2].id)
         advanceUntilIdle()
-        assertEquals(OttSectionStatus.LOADED, controller.state.value.sections[3].status)
+        assertEquals(OttSectionStatus.LOADED, controller.state.value.sections[2].status)
+        assertEquals("Sci-Fi", controller.state.value.sections[2].title)
+    }
+
+    @Test
+    fun firstGenreEmpty_probesNextGenreInsteadOfFallbackGrid_andPreservesPerCategoryState() = runTest(testDispatcher) {
+        val p1 = OttProvider("Z1", "200200", "SonyLIV", null, emptyList(), OttEntitlementStatus.CONFIRMED_ACTIVE)
+        val movieAction = item("m-act", "Action Movie").copy(contentType = "Movie", genres = listOf("Action"))
+        val showItem = item("s-1", "Show One").copy(contentType = "Show", genres = listOf("Drama"))
+        var fetchCalls = 0
+
+        val source = object : OttDataSource {
+            override suspend fun fetchProviders() = OttResult.Success(listOf(p1))
+            override suspend fun fetchProviderFilters(contentProviderId: String) = OttResult.Success(
+                listOf(
+                    OttFilterGroup("contentType", listOf(OttFilterValue("Movie", "Movie"), OttFilterValue("Shows", "Shows"))),
+                    OttFilterGroup("genre", listOf(OttFilterValue("alcohol", "Alcohol"), OttFilterValue("action", "Action"), OttFilterValue("hasmore_empty", "MoreEmpty"))),
+                )
+            )
+            override suspend fun fetchCatalogPage(
+                contentProviderId: String,
+                page: Int,
+                limit: Int,
+                selectedFilters: Map<String, String>,
+            ): OttResult<OttCatalogPage> {
+                fetchCalls++
+                return when (selectedFilters["contentType"]) {
+                    "Shows" -> OttResult.Success(OttCatalogPage(contentProviderId, 0, limit, listOf(showItem), 0, false))
+                    else -> when (selectedFilters["genre"]) {
+                        "alcohol" -> OttResult.Success(OttCatalogPage(contentProviderId, 0, limit, emptyList(), 0, hasMore = false))
+                        "hasmore_empty" -> OttResult.Success(OttCatalogPage(contentProviderId, 0, limit, emptyList(), 0, hasMore = true))
+                        else -> OttResult.Success(OttCatalogPage(contentProviderId, 0, limit, listOf(movieAction), 0, false))
+                    }
+                }
+            }
+            override fun clearCache() {}
+        }
+
+        val controller = OttController(source, this)
+        controller.loadProviders()
+        advanceUntilIdle()
+
+        // First genre "Alcohol" was confirmed empty & hidden; controller probed "Action" and kept sections mode (NOT grid fallback)
+        val moviesState = controller.state.value
+        assertEquals("Movie", moviesState.selectedCategory?.key)
+        assertTrue(moviesState.sections.isNotEmpty())
+        assertEquals("Action", moviesState.sections[0].title)
+        assertEquals(OttSectionStatus.LOADED, moviesState.sections[0].status)
+        assertTrue(moviesState.items.isEmpty())
+
+        // Empty page with hasMore=true is NOT hidden as confirmed empty
+        controller.loadMoreSections()
+        advanceUntilIdle()
+        assertTrue(controller.state.value.sections.any { it.title == "MoreEmpty" && it.status == OttSectionStatus.LOADED })
+
+        // Save scroll + focus in Movie category, switch to Shows, then switch back to Movie without extra network calls
+        controller.updateScrollPosition(1, 24)
+        controller.openDetails(movieAction)
+        controller.closeDetails()
+        val callsBeforeSwitch = fetchCalls
+
+        controller.selectCategory(moviesState.categoryTabs.first { it.key == "Shows" })
+        advanceUntilIdle()
+        assertEquals("Shows", controller.state.value.selectedCategory?.key)
+        assertEquals(0, controller.state.value.scrollIndex)
+
+        val callsAfterShows = fetchCalls
+        controller.selectCategory(moviesState.categoryTabs.first { it.key == "Movie" })
+        advanceUntilIdle()
+        assertEquals(callsAfterShows, fetchCalls) // restored from per-category SavedBrowsingState
+        assertEquals(1, controller.state.value.scrollIndex)
+        assertEquals(24, controller.state.value.scrollOffset)
+        assertEquals(OttController.itemKey(movieAction), controller.state.value.lastFocusedItemKey)
+        assertTrue(callsBeforeSwitch < callsAfterShows)
     }
 
     @Test
@@ -330,5 +395,43 @@ class OttViewModelTest {
         assertEquals(OttSectionStatus.NOT_LOADED, controller.state.value.sections[1].status)
         // Background refresh flag cleared cleanly even though loadProviderContent ran in parallel
         assertFalse(controller.state.value.isRefreshingInBackground)
+    }
+
+    @Test
+    fun moviesCategory_filtersOutKnownShows_whenProviderHasNoGenreGroup() = runTest(testDispatcher) {
+        val p1 = OttProvider("Z1", "200", "SonyLIV", null, emptyList(), OttEntitlementStatus.CONFIRMED_ACTIVE)
+        val movie = item("m1", "Movie 1").copy(genres = listOf("Action", "Movie"))
+        val show = item("s1", "Show 1").copy(genres = listOf("TV Shows"))
+        val unknown = item("u1", "Other 1").copy(genres = listOf("Drama"))
+        val seenFilters = mutableListOf<Map<String, String>>()
+
+        val source = object : OttDataSource {
+            override suspend fun fetchProviders() = OttResult.Success(listOf(p1))
+            override suspend fun fetchProviderFilters(contentProviderId: String) = OttResult.Success(
+                listOf(OttFilterGroup("type", listOf(OttFilterValue("movies", "Movies"), OttFilterValue("shows", "Shows"))))
+            )
+            override suspend fun fetchCatalogPage(
+                contentProviderId: String,
+                page: Int,
+                limit: Int,
+                selectedFilters: Map<String, String>,
+            ): OttResult<OttCatalogPage> {
+                seenFilters.add(selectedFilters)
+                return OttResult.Success(OttCatalogPage(contentProviderId, page, limit, listOf(movie, show, unknown), 0, false))
+            }
+            override fun clearCache() {}
+        }
+
+        val controller = OttController(source, this)
+        controller.loadProviders()
+        advanceUntilIdle()
+
+        assertEquals(listOf(mapOf("type" to "movies")), seenFilters)
+        assertEquals(listOf("m1", "u1"), controller.state.value.items.map { it.id })
+
+        controller.selectCategory(controller.state.value.categoryTabs.first { it.key == "shows" })
+        advanceUntilIdle()
+        assertEquals(mapOf("type" to "shows"), seenFilters.last())
+        assertEquals(listOf("m1", "s1", "u1"), controller.state.value.items.map { it.id })
     }
 }

@@ -4,6 +4,7 @@ import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -259,7 +260,12 @@ fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
  * it). The current one has an s2 fill + amber underline; focus is the usual inverted fill.
  */
 @Composable
-fun TvTabs(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
+fun TvTabs(
+    selected: PhoneTab,
+    onSelect: (PhoneTab) -> Unit,
+    modifier: Modifier = Modifier,
+    selectedFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+) {
     val c = Jtv.colors
     Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(
@@ -273,8 +279,11 @@ fun TvTabs(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier 
             JtvClickable(
                 onClick = { if (!sel) onSelect(tab) },
                 // Underline drawn behind (a fillMaxWidth child would stretch the tab across the header).
-                modifier = Modifier.height(40.dp).then(
-                    if (sel) Modifier.drawBehind {
+                modifier = Modifier
+                    .height(40.dp)
+                    .then(if (sel && selectedFocusRequester != null) Modifier.focusRequester(selectedFocusRequester) else Modifier)
+                    .then(
+                        if (sel) Modifier.drawBehind {
                         val w = size.width * 0.7f
                         drawRect(c.acc, topLeft = androidx.compose.ui.geometry.Offset((size.width - w) / 2, size.height - 2.dp.toPx()),
                             size = androidx.compose.ui.geometry.Size(w, 2.dp.toPx()))

@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,8 +45,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +92,8 @@ import com.fenyx.jtv.ui.main.TvTabs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
+private enum class OttFocusSection { TABS, PROVIDER, CATEGORY, FILTERS, CONTENT }
+
 @Composable
 fun OttCatalogScreen(
     onTab: (PhoneTab) -> Unit,
@@ -99,11 +105,40 @@ fun OttCatalogScreen(
     val state by ottViewModel.state.collectAsState()
     val c = Jtv.colors
     val tv = Jtv.isTv
+    val scope = rememberCoroutineScope()
     var activeFilterDialog by remember { mutableStateOf<OttFilterGroup?>(null) }
+    var focusedSection by remember { mutableStateOf(OttFocusSection.TABS) }
+    val ottTabRequester = remember { FocusRequester() }
+    val selectedProviderRequester = remember { FocusRequester() }
+    val selectedCategoryRequester = remember { FocusRequester() }
     val contentFocusRequester = remember { FocusRequester() }
     val restoreItemRequester = remember { FocusRequester() }
-    val sectionsListState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
+    val contextKey = Pair(state.selectedProvider?.contentProviderId, state.selectedCategory?.key)
+    val sectionsListState = remember(contextKey) {
+        androidx.compose.foundation.lazy.LazyListState(state.scrollIndex, state.scrollOffset)
+    }
+    val gridState = remember(contextKey, state.viewAllSection?.id) {
+        androidx.compose.foundation.lazy.grid.LazyGridState(
+            if (state.viewAllSection != null) 0 else state.scrollIndex,
+            if (state.viewAllSection != null) 0 else state.scrollOffset,
+        )
+    }
+
+    LaunchedEffect(sectionsListState, state.sections.isNotEmpty(), state.viewAllSection) {
+        if (state.sections.isNotEmpty() && state.viewAllSection == null) {
+            snapshotFlow { sectionsListState.firstVisibleItemIndex to sectionsListState.firstVisibleItemScrollOffset }
+                .distinctUntilChanged()
+                .collect { (idx, off) -> ottViewModel.updateScrollPosition(idx, off) }
+        }
+    }
+
+    LaunchedEffect(gridState, state.sections.isEmpty(), state.viewAllSection) {
+        if (state.sections.isEmpty() && state.viewAllSection == null) {
+            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                .distinctUntilChanged()
+                .collect { (idx, off) -> ottViewModel.updateScrollPosition(idx, off) }
+        }
+    }
 
     DisposableEffect(Unit) {
         OttRepository.logUiEvent("stage=ott_screen_enter")
@@ -171,6 +206,27 @@ fun OttCatalogScreen(
                 ottViewModel.closeViewAll()
                 runCatching { restoreItemRequester.requestFocus() }
             }
+            tv && focusedSection == OttFocusSection.CONTENT -> {
+                val moved = if (state.categoryTabs.isNotEmpty()) {
+                    runCatching { selectedCategoryRequester.requestFocus() }.isSuccess
+                } else false
+                if (!moved && state.providers.isNotEmpty()) {
+                    if (runCatching { selectedProviderRequester.requestFocus() }.isFailure) {
+                        runCatching { ottTabRequester.requestFocus() }
+                    }
+                } else if (!moved) {
+                    runCatching { ottTabRequester.requestFocus() }
+                }
+            }
+            tv && (focusedSection == OttFocusSection.CATEGORY || focusedSection == OttFocusSection.FILTERS) -> {
+                val moved = if (state.providers.isNotEmpty()) {
+                    runCatching { selectedProviderRequester.requestFocus() }.isSuccess
+                } else false
+                if (!moved) runCatching { ottTabRequester.requestFocus() }
+            }
+            tv && focusedSection == OttFocusSection.PROVIDER -> {
+                if (runCatching { ottTabRequester.requestFocus() }.isFailure) onBack()
+            }
             else -> onBack()
         }
     }
@@ -212,7 +268,13 @@ fun OttCatalogScreen(
                     TvTabs(
                         PhoneTab.Ott,
                         onTab,
-                        Modifier.onFocusChanged { if (it.hasFocus) OttRepository.logUiEvent("stage=focus_section section=tabs") },
+                        Modifier.onFocusChanged {
+                            if (it.hasFocus) {
+                                focusedSection = OttFocusSection.TABS
+                                OttRepository.logUiEvent("stage=focus_section section=tabs")
+                            }
+                        },
+                        selectedFocusRequester = ottTabRequester,
                     )
                 }
             }
@@ -234,6 +296,8 @@ fun OttCatalogScreen(
                 ProviderRow(
                     providers = state.providers,
                     selected = state.selectedProvider,
+                    selectedRequester = selectedProviderRequester,
+                    onSectionFocused = { focusedSection = OttFocusSection.PROVIDER },
                     onSelect = { ottViewModel.selectProvider(it) },
                 )
                 Spacer(Modifier.height(8.dp))
@@ -283,6 +347,8 @@ fun OttCatalogScreen(
                     CategoryTabRow(
                         tabs = state.categoryTabs,
                         selected = state.selectedCategory,
+                        selectedRequester = selectedCategoryRequester,
+                        onSectionFocused = { focusedSection = OttFocusSection.CATEGORY },
                         onSelect = { ottViewModel.selectCategory(it) },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -292,6 +358,7 @@ fun OttCatalogScreen(
                     FilterRow(
                         filters = state.filters,
                         selected = state.selectedFilters,
+                        onSectionFocused = { focusedSection = OttFocusSection.FILTERS },
                         onClickFilter = { activeFilterDialog = it },
                     )
                 }
@@ -350,7 +417,12 @@ fun OttCatalogScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(contentFocusRequester)
-                                .onFocusChanged { if (it.hasFocus) OttRepository.logUiEvent("stage=focus_section section=sections") },
+                                .onFocusChanged {
+                                    if (it.hasFocus) {
+                                        focusedSection = OttFocusSection.CONTENT
+                                        OttRepository.logUiEvent("stage=focus_section section=sections")
+                                    }
+                                },
                             contentPadding = PaddingValues(bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
@@ -386,7 +458,12 @@ fun OttCatalogScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .focusRequester(contentFocusRequester)
-                                .onFocusChanged { if (it.hasFocus) OttRepository.logUiEvent("stage=focus_section section=grid") },
+                                .onFocusChanged {
+                                    if (it.hasFocus) {
+                                        focusedSection = OttFocusSection.CONTENT
+                                        OttRepository.logUiEvent("stage=focus_section section=grid")
+                                    }
+                                },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -458,6 +535,8 @@ fun OttCatalogScreen(
 private fun ProviderRow(
     providers: List<OttProvider>,
     selected: OttProvider?,
+    selectedRequester: FocusRequester,
+    onSectionFocused: () -> Unit,
     onSelect: (OttProvider) -> Unit,
 ) {
     val c = Jtv.colors
@@ -478,7 +557,12 @@ private fun ProviderRow(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { if (it.hasFocus) OttRepository.logUiEvent("stage=focus_section section=providers") },
+            .onFocusChanged {
+                if (it.hasFocus) {
+                    onSectionFocused()
+                    OttRepository.logUiEvent("stage=focus_section section=providers")
+                }
+            },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(ordered, key = { "${it.entitlementId}:${it.contentProviderId ?: "u"}" }) { provider ->
@@ -490,19 +574,24 @@ private fun ProviderRow(
                 OttEntitlementStatus.PURCHASABLE_OR_LEGACY -> "Unconfirmed"
                 OttEntitlementStatus.UNKNOWN -> "Unknown"
             }
+            val interaction = remember { MutableInteractionSource() }
+            val isFocused by interaction.collectIsFocusedAsState()
+            val pillShape = RoundedCornerShape(8.dp)
             JtvClickable(
                 onClick = { onSelect(provider) },
+                shape = pillShape,
                 container = if (isSelected) c.s2 else c.s1,
                 focusedContainer = c.inv,
-                modifier = Modifier.height(42.dp),
+                interactionSource = interaction,
+                modifier = Modifier
+                    .height(42.dp)
+                    .then(if (isSelected) Modifier.focusRequester(selectedRequester) else Modifier)
+                    .then(if (isFocused) Modifier.border(1.5.dp, c.acc, pillShape) else Modifier),
             ) { focused ->
                 val fg = if (focused) c.invTx else if (isSelected) c.acc else c.tx
                 val fg2 = if (focused) c.invTx.copy(alpha = 0.75f) else c.t2
                 Row(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .then(if (focused) Modifier.border(1.5.dp, c.acc, RoundedCornerShape(6.dp)) else Modifier)
-                        .padding(horizontal = 12.dp),
+                    Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (!provider.imageUrl.isNullOrBlank()) {
@@ -536,36 +625,45 @@ private fun ProviderRow(
 private fun CategoryTabRow(
     tabs: List<OttCategoryTab>,
     selected: OttCategoryTab?,
+    selectedRequester: FocusRequester,
+    onSectionFocused: () -> Unit,
     onSelect: (OttCategoryTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = Jtv.colors
     LazyRow(
-        modifier = modifier.onFocusChanged { if (it.hasFocus) OttRepository.logUiEvent("stage=focus_section section=categories") },
+        modifier = modifier.onFocusChanged {
+            if (it.hasFocus) {
+                onSectionFocused()
+                OttRepository.logUiEvent("stage=focus_section section=categories")
+            }
+        },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(tabs, key = { "${it.filterName ?: ""}:${it.key ?: "all"}" }) { tab ->
             val isSelected = selected?.key == tab.key
+            val interaction = remember { MutableInteractionSource() }
+            val isFocused by interaction.collectIsFocusedAsState()
+            val pillShape = RoundedCornerShape(8.dp)
             JtvClickable(
                 onClick = { onSelect(tab) },
+                shape = pillShape,
                 container = if (isSelected) c.s2 else c.s1,
                 focusedContainer = c.inv,
-                modifier = Modifier.height(36.dp),
+                interactionSource = interaction,
+                modifier = Modifier
+                    .height(36.dp)
+                    .then(if (isSelected) Modifier.focusRequester(selectedRequester) else Modifier)
+                    .then(if (isFocused) Modifier.border(1.5.dp, c.acc, pillShape) else Modifier),
             ) { focused ->
                 val fg = if (focused) c.invTx else if (isSelected) c.acc else c.tx
-                Box(
-                    Modifier
-                        .align(Alignment.Center)
-                        .then(if (focused) Modifier.border(1.5.dp, c.acc, RoundedCornerShape(6.dp)) else Modifier)
-                        .padding(horizontal = 14.dp),
-                ) {
-                    Text(
-                        tab.label,
-                        style = textStyle(13.sp, if (isSelected) FontWeight.Bold else FontWeight.Medium),
-                        color = fg,
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    tab.label,
+                    style = textStyle(13.sp, if (isSelected) FontWeight.Bold else FontWeight.Medium),
+                    color = fg,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 14.dp),
+                    maxLines = 1,
+                )
             }
         }
     }
@@ -575,22 +673,35 @@ private fun CategoryTabRow(
 private fun FilterRow(
     filters: List<OttFilterGroup>,
     selected: Map<String, String>,
+    onSectionFocused: () -> Unit,
     onClickFilter: (OttFilterGroup) -> Unit,
 ) {
     val c = Jtv.colors
     LazyRow(
-        modifier = Modifier.onFocusChanged { if (it.hasFocus) OttRepository.logUiEvent("stage=focus_section section=filters") },
+        modifier = Modifier.onFocusChanged {
+            if (it.hasFocus) {
+                onSectionFocused()
+                OttRepository.logUiEvent("stage=focus_section section=filters")
+            }
+        },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(filters, key = { it.filterName }) { group ->
             val selKey = selected[group.filterName]
             val selLabel = group.values.firstOrNull { it.key == selKey }?.label ?: "All"
             val active = selKey != null
+            val interaction = remember { MutableInteractionSource() }
+            val isFocused by interaction.collectIsFocusedAsState()
+            val pillShape = RoundedCornerShape(8.dp)
             JtvClickable(
                 onClick = { onClickFilter(group) },
+                shape = pillShape,
                 container = if (active) c.s2 else c.s1,
                 focusedContainer = c.inv,
-                modifier = Modifier.height(36.dp),
+                interactionSource = interaction,
+                modifier = Modifier
+                    .height(36.dp)
+                    .then(if (isFocused) Modifier.border(1.5.dp, c.acc, pillShape) else Modifier),
             ) { focused ->
                 val fg = if (focused) c.invTx else if (active) c.acc else c.tx
                 Text(
