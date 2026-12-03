@@ -23,6 +23,9 @@ import kotlin.coroutines.resume
  * Native OTT provider discovery and catalogue repository.
  * Reuses JioApiClient's authenticated session and refresh coordination without
  * hardcoding owner providers, device impersonation, or a companion server.
+ *
+ * OTT API endpoints and request shapes were informed by JioTV Go
+ * (https://github.com/jiotv-go/jiotv_go, CC-BY-4.0); all Kotlin code here is original.
  */
 object OttRepository {
 
@@ -118,6 +121,7 @@ object OttRepository {
         runCatching { android.os.SystemClock.elapsedRealtime() }.getOrDefault(0L)
 
     private fun logPerf(reqId: String, stage: String, startMs: Long, extra: String = "") {
+        if (!debugLogging) return
         val elapsed = (safeElapsedMs() - startMs).coerceAtLeast(0L)
         val suffix = if (extra.isNotEmpty()) " $extra" else ""
         runCatching { android.util.Log.d("TvPlayerPerf", "req=$reqId $stage elapsedMs=$elapsed$suffix") }
