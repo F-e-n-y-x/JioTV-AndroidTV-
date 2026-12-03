@@ -147,6 +147,7 @@ fun MainNavigation() {
     val backStack = rememberNavBackStack(Main)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val mainViewModel: MainViewModel = viewModel()
+    val ottViewModel: com.fenyx.jtv.ui.ott.OttViewModel = viewModel()
     // Never pop the root: a double Back on a slow box (the fading-out screen still gets the key) used to
     // empty the stack and crash with "NavDisplay backstack cannot be empty".
     val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
@@ -158,6 +159,7 @@ fun MainNavigation() {
             PhoneTab.Guide -> backStack.add(Guide)
             PhoneTab.Search -> backStack.add(Search)
             PhoneTab.Settings -> backStack.add(Settings)
+            PhoneTab.Ott -> backStack.add(Ott)
         }
     }
 
@@ -216,7 +218,7 @@ fun MainNavigation() {
                     // just show the home screen.
                     lastChannelId == null -> hasAutoPlayed.value = true
                     // Kick off the channel load (served from cache when fresh, so this is fast).
-                    allChannels.isEmpty() && !isLoading && !autoplayFetchRequested.value -> {
+                    allChannels.isEmpty() && !autoplayFetchRequested.value -> {
                         autoplayFetchRequested.value = true
                         mainViewModel.fetchChannels()
                     }
@@ -369,6 +371,7 @@ fun MainNavigation() {
                             backStack.add(Search)
                         },
                         onGuideClick = { backStack.add(Guide) },
+                        onOttClick = { backStack.add(Ott) },
                         viewModel = mainViewModel,
                         modifier = m
                     )
@@ -392,6 +395,11 @@ fun MainNavigation() {
                         viewModel = mainViewModel,
                         onTab = onTab,
                         onChannelClick = { index, group -> openPlayer(index, group) },
+                        ottViewModel = ottViewModel,
+                        onOttClick = { item ->
+                            ottViewModel.openDetails(item)
+                            onTab(PhoneTab.Ott)
+                        },
                         modifier = m
                     )
                   }
@@ -405,6 +413,72 @@ fun MainNavigation() {
                         onTab = onTab
                     )
                   }
+                }
+                entry<Ott> {
+                  TopLevel(PhoneTab.Ott, onTab) { m ->
+                    com.fenyx.jtv.ui.ott.OttCatalogScreen(
+                        onTab = onTab,
+                        onBack = pop,
+                        onPlayItem = { item ->
+                            if (backStack.lastOrNull() !is OttPlayer) {
+                                backStack.add(
+                                    OttPlayer(
+                                        id = item.id,
+                                        title = item.title,
+                                        subtitle = item.subtitle,
+                                        description = item.description,
+                                        imageUrl = item.imageUrl,
+                                        streamType = item.streamType.wireValue,
+                                        providerId = item.providerId,
+                                        channelId = item.channelId,
+                                        contentId = item.contentId,
+                                        subCategoryId = item.subCategoryId,
+                                        clickElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                                    )
+                                )
+                            }
+                        },
+                        modifier = m,
+                        ottViewModel = ottViewModel,
+                    )
+                  }
+                }
+                entry<OttPlayer> { ottArgs ->
+                    val item = com.fenyx.jtv.data.OttCatalogItem(
+                        id = ottArgs.id,
+                        title = ottArgs.title,
+                        subtitle = ottArgs.subtitle,
+                        description = ottArgs.description,
+                        imageUrl = ottArgs.imageUrl,
+                        streamType = com.fenyx.jtv.data.OttStreamType.entries.firstOrNull {
+                            it.wireValue == ottArgs.streamType
+                        } ?: com.fenyx.jtv.data.OttStreamType.UNSUPPORTED,
+                        providerId = ottArgs.providerId,
+                        channelId = ottArgs.channelId,
+                        contentId = ottArgs.contentId,
+                        subCategoryId = ottArgs.subCategoryId,
+                    )
+                    val dummyChannel = com.fenyx.jtv.data.Channel(
+                        id = item.id,
+                        name = item.title,
+                        logoUrl = item.imageUrl ?: "",
+                        group = item.subtitle ?: "OTT",
+                        streamUrl = "",
+                        isDrm = false,
+                        channelNumber = 0,
+                        isCatchup = false,
+                    )
+                    TvPlayerScreen(
+                        channels = listOf(dummyChannel),
+                        initialIndex = 0,
+                        allChannelsByGroup = emptyMap(),
+                        groups = emptyList(),
+                        onBack = pop,
+                        onSettings = { backStack.add(Settings) },
+                        isActive = backStack.lastOrNull() == ottArgs,
+                        ottItem = item,
+                        watchClickElapsedMs = ottArgs.clickElapsedMs,
+                    )
                 }
                 // TV only (phone/tablet use the PlayerHost below). Unchanged from before the mini player.
                 entry<Player> { playerArgs ->

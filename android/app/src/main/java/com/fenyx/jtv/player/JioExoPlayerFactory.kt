@@ -1,7 +1,16 @@
 package com.fenyx.jtv.player
 
+import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.hardware.display.DisplayManager
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.os.Build
+import android.util.Log
+import android.view.Display
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
@@ -14,15 +23,141 @@ import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 
+data class DecoderCapability(
+    val mimeType: String,
+    val name: String,
+    val isHardware: Boolean,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val adaptive: Boolean,
+    val secure: Boolean = false,
+)
+
+data class VideoCapCeiling(
+    val maxDecodeWidth: Int,
+    val maxDecodeHeight: Int,
+    val displayWidth: Int,
+    val displayHeight: Int,
+    val supports4kDecode: Boolean,
+    val supportsSecureDecode: Boolean,
+    val isLowRamDevice: Boolean,
+    val supportedCodecs: Set<String>,
+)
+
 @UnstableApi
 object JioExoPlayerFactory {
 
     /**
-     * Optimistic first-chunk bandwidth estimate (12 Mbps). Jio's top live rendition is ~3 Mbps
-     * (`maxrate=3024000`), so this comfortably clears the highest rung and ABR selects it immediately
-     * instead of ramping from the ~80 kbps floor.
+     * Mid-tier initial bandwidth estimate (1.5 Mbps): starts playback quickly at ~480p/720p
+     * without saturating weak MediaTek TV decoders or slow connections on the top rung,
+     * then adapts upward smoothly as measured throughput and buffer allow.
      */
-    private const val INITIAL_VIDEO_BITRATE_ESTIMATE = 12_000_000L
+    private const val INITIAL_VIDEO_BITRATE_ESTIMATE = 1_500_000L
+    private const val LOW_RAM_BYTES_THRESHOLD = 2_147_483_648L // 2 GiB
+
+    @Volatile
+    private var cachedCeiling: VideoCapCeiling? = null
+
+    internal fun computeVideoCapCeiling(
+        displayWidth: Int,
+        displayHeight: Int,
+        codecCaps: List<DecoderCapability>,
+        isLowRamDevice: Boolean = false,
+    ): VideoCapCeiling {
+        val hwCodecs = codecCaps.filter { it.isHardware && it.maxWidth > 0 && it.maxHeight > 0 }
+        // Keep decoding capability independent from display output resolution: a 720p panel
+        // with a 1080p hardware decoder should still be allowed to decode 1080p streams.
+        val hwMaxW = (hwCodecs.maxOfOrNull { it.maxWidth } ?: 1920).coerceAtLeast(854)
+        val hwMaxH = (hwCodecs.maxOfOrNull { it.maxHeight } ?: 1080).coerceAtLeast(480)
+        val supports4kDecode = hwMaxW >= 3840 && hwMaxH >= 2160
+        val cappedDecodeW = if (supports4kDecode) minOf(hwMaxW, 3840) else minOf(hwMaxW, 1920)
+        val cappedDecodeH = if (supports4kDecode) minOf(hwMaxH, 2160) else minOf(hwMaxH, 1080)
+        val supportsSecureDecode = hwCodecs.any { it.secure || it.name.contains("secure", ignoreCase = true) }
+        return VideoCapCeiling(
+            maxDecodeWidth = cappedDecodeW,
+            maxDecodeHeight = cappedDecodeH,
+            displayWidth = displayWidth,
+            displayHeight = displayHeight,
+            supports4kDecode = supports4kDecode,
+            supportsSecureDecode = supportsSecureDecode,
+            isLowRamDevice = isLowRamDevice,
+            supportedCodecs = hwCodecs.map { it.mimeType }.toSet(),
+        )
+    }
+
+    fun detectVideoCapCeiling(context: Context): VideoCapCeiling {
+        cachedCeiling?.let { return it }
+        val (dispW, dispH) = readDisplayResolution(context)
+        val isLowRam = detectLowRamDevice(context)
+        val targetMimes = setOf(
+            MimeTypes.VIDEO_H264,
+            MimeTypes.VIDEO_H265,
+            MimeTypes.VIDEO_VP9,
+            MimeTypes.VIDEO_AV1,
+        )
+        val caps = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+                .filter { !it.isEncoder }
+                .flatMap { info ->
+                    val isHw = isHardwareDecoder(info)
+                    info.supportedTypes
+                        .filter { it in targetMimes }
+                        .mapNotNull { mime ->
+                            val caps = runCatching { info.getCapabilitiesForType(mime) }.getOrNull()
+                                ?: return@mapNotNull null
+                            val vc = caps.videoCapabilities ?: return@mapNotNull null
+                            DecoderCapability(
+                                mimeType = mime,
+                                name = info.name,
+                                isHardware = isHw,
+                                maxWidth = vc.supportedWidths.upper,
+                                maxHeight = vc.supportedHeights.upper,
+                                adaptive = caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_AdaptivePlayback),
+                                secure = caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback),
+                            )
+                        }
+                }
+        }.getOrDefault(emptyList())
+        return computeVideoCapCeiling(dispW, dispH, caps, isLowRam).also { ceiling ->
+            cachedCeiling = ceiling
+            val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            if (isDebuggable) {
+                runCatching {
+                    Log.d(
+                        "TvPlayerPerf",
+                        "hw_ceiling display=${dispW}x${dispH} decodeMax=${ceiling.maxDecodeWidth}x${ceiling.maxDecodeHeight} " +
+                            "4k=${ceiling.supports4kDecode} secure=${ceiling.supportsSecureDecode} lowRam=${ceiling.isLowRamDevice} " +
+                            "codecs=${ceiling.supportedCodecs.joinToString(",")}",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun detectLowRamDevice(context: Context): Boolean = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching false
+        if (am.isLowRamDevice) return@runCatching true
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        memInfo.totalMem in 1L..LOW_RAM_BYTES_THRESHOLD
+    }.getOrDefault(false)
+
+    private fun isHardwareDecoder(info: MediaCodecInfo): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (info.isSoftwareOnly) return false
+        }
+        val name = info.name.lowercase()
+        return !name.startsWith("omx.google.") && !name.startsWith("c2.android.")
+    }
+
+    private fun readDisplayResolution(context: Context): Pair<Int, Int> = runCatching {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return@runCatching 0 to 0
+        val mode = display.mode
+        val w = maxOf(mode.physicalWidth, mode.physicalHeight)
+        val h = minOf(mode.physicalWidth, mode.physicalHeight)
+        w to h
+    }.getOrDefault(0 to 0)
 
     /**
      * @param tunneling  Tunneled playback. Off by default: on many Amlogic/MediaTek TVs (incl. MiTV)
@@ -115,19 +250,20 @@ object JioExoPlayerFactory {
         // stalls at the live edge (the main cause of mid-view "loading" + black flashes). largeHeap is
         // set in the manifest so this is comfortably within RAM. After a rebuffer we wait for a solid
         // cushion (12s) before resuming so playback doesn't stutter-loop.
-        val maxBufferMs = (maxBufferSec.coerceIn(15, 180)) * 1000
-        val minBufferMs = (maxBufferMs / 2).coerceAtLeast(15000)
+        val isLowRam = detectLowRamDevice(context)
+        val effectiveMaxSec = if (isLowRam) maxBufferSec.coerceIn(15, 60) else maxBufferSec.coerceIn(15, 180)
+        val maxBufferMs = effectiveMaxSec * 1000
+        val minBufferMs = if (isLowRam) (maxBufferMs / 2).coerceIn(12_000, 24_000) else (maxBufferMs / 2).coerceIn(15_000, 30_000)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 minBufferMs,
                 maxBufferMs,
-                600,    // Buffer required to START — low so channels zap in well under a second
-                5000    // Buffer required to resume after a rebuffer — short so a stall isn't a long freeze
+                600,    // Buffer required to START — low so channels and OTT start fast
+                2500    // Buffer required to resume after a rebuffer — balanced for quick recovery
             )
             .setPrioritizeTimeOverSizeThresholds(true)
-            // Smaller back-buffer: 20s of already-played video is wasted RAM on weak TVs (they only
-            // rewind within the ~1-min live window anyway) and adds GC pressure.
-            .setBackBuffer(8000, true)
+            // Lean back-buffer on low-RAM TVs; slightly larger on high-RAM devices.
+            .setBackBuffer(if (isLowRam) 6000 else 8000, true)
             .build()
 
         // ─── The "picture blinks/judders every few seconds" fix ───

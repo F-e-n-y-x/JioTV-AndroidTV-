@@ -57,6 +57,8 @@
     <string name="player_pause">Pause</string>
     <string name="player_previous_channel">Previous channel</string>
     <string name="player_next_channel">Next channel</string>
+    <string name="player_rewind_10s">Rewind 10 seconds</string>
+    <string name="player_forward_10s">Forward 10 seconds</string>
     <string name="player_channels">Channels</string>
     <string name="player_hide_channels">Hide channels</string>
     <string name="player_minimise">Minimise player</string>
@@ -87,6 +89,7 @@
     <string name="player_hint_rewind_forward">rewind / forward</string>
     <string name="player_hint_faster">faster</string>
     <string name="player_hint_play">play</string>
+    <string name="player_hint_play_pause">play/pause</string>
     <string name="player_hint_browse">browse</string>
     <string name="player_hint_watch">watch</string>
     <string name="player_hint_category">category</string>

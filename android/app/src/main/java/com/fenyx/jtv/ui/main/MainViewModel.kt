@@ -26,6 +26,51 @@ import kotlinx.coroutines.sync.withPermit
 internal fun pastGuideRefetchDue(lastMs: Long?, nowMs: Long): Boolean =
     lastMs == null || nowMs - lastMs >= 60 * 60_000L
 
+/**
+ * Coordinates startup loading visibility so UI shows a spinner until both disk/network load
+ * and the async display/filter pipeline have emitted (preventing premature "No channels").
+ */
+internal class StartupLoadGate {
+    var isLoading: Boolean = true
+        private set
+    var inFlight: Boolean = false
+        private set
+    @Volatile
+    private var awaitingFilteredEmission: Boolean = false
+
+    fun tryBeginFetch(alreadyLoaded: Boolean): Boolean {
+        if (alreadyLoaded || inFlight) return false
+        inFlight = true
+        return true
+    }
+
+    fun onChannelsPublished(hasChannels: Boolean) {
+        if (hasChannels) awaitingFilteredEmission = true
+    }
+
+    fun onFilteredEmitted(hasAllChannels: Boolean): Boolean {
+        if (awaitingFilteredEmission && hasAllChannels) {
+            awaitingFilteredEmission = false
+            isLoading = false
+            return true
+        }
+        return false
+    }
+
+    fun onFetchFinished() {
+        inFlight = false
+        if (!awaitingFilteredEmission) {
+            isLoading = false
+        }
+    }
+
+    fun resetForRetry() {
+        inFlight = false
+        awaitingFilteredEmission = false
+        isLoading = true
+    }
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** A user-visible message in the app language (the application resources follow it; see AppLocale). */
@@ -81,7 +126,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _groups = MutableStateFlow<List<String>>(emptyList())
     val groups: StateFlow<List<String>> = _groups.asStateFlow()
 
-    private val _isLoading = MutableStateFlow(false)
+    private val startupGate = StartupLoadGate()
+    private val _isLoading = MutableStateFlow(startupGate.isLoading)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
     private val _error = MutableStateFlow<String?>(null)
@@ -94,6 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val filteredChannels: StateFlow<List<Channel>> = _filteredChannels.asStateFlow()
 
     private var hasLoaded: Boolean = false
+    private var fetchJob: kotlinx.coroutines.Job? = null
 
     // "Refresh from Server" button state (server mode).
     private val _serverRefreshing = MutableStateFlow(false)
@@ -189,7 +236,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // Recents only matter for the Recent category; other groups ignore them (the StateFlow
                 // dedups an identical list, so a zap doesn't recompose the home list).
                 channelsFor(all, group, order, if (group == GROUP_RECENT) recent else emptyList())
-            }.flowOn(kotlinx.coroutines.Dispatchers.Default).collect { _filteredChannels.value = it }
+            }.flowOn(kotlinx.coroutines.Dispatchers.Default).collect { filtered ->
+                _filteredChannels.value = filtered
+                if (startupGate.onFilteredEmitted(_allChannels.value.isNotEmpty())) {
+                    _isLoading.value = startupGate.isLoading
+                }
+            }
         }
         // NOTE: EPG is intentionally NOT fetched here. Downloading + parsing the XMLTV file on every
         // launch hammered the CPU on low-end TVs and slowed boot. MainScreen triggers fetchEpg() only
@@ -332,6 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun publishChannels(parsedChannels: List<Channel>) {
+        startupGate.onChannelsPublished(parsedChannels.isNotEmpty())
         _allChannels.value = parsedChannels
         _channels.value = parsedChannels
         _groups.value = parsedChannels.map { it.group }.distinct().sorted()
@@ -351,14 +404,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun fetchChannels(port: Int = 0) {
-        // Skip if already loaded with data
-        if (hasLoaded && _allChannels.value.isNotEmpty()) {
-            Log.d("MainViewModel", "Channels already loaded, skipping fetch")
+        // Skip if already loaded with data or a startup fetch is already in flight
+        if (!startupGate.tryBeginFetch(hasLoaded && _allChannels.value.isNotEmpty()) || fetchJob?.isActive == true) {
+            Log.d("MainViewModel", "Channels already loaded or loading, skipping fetch")
             return
         }
 
-        viewModelScope.launch {
+        fetchJob = viewModelScope.launch {
             _error.value = null
+            if (_allChannels.value.isEmpty()) _isLoading.value = true
             val app = getApplication<Application>()
 
             // 1) Instant load from disk so the UI appears immediately (no network wait on boot).
@@ -368,10 +422,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cacheFresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { JioApiClient.isChannelCacheFresh(app) }
             if (cached != null) {
                 publishChannels(cached)
-                _isLoading.value = false
                 Log.d("MainViewModel", "Loaded ${cached.size} channels from cache (fresh=$cacheFresh)")
-            } else {
-                _isLoading.value = true
             }
 
             // 2) Revalidate over the network only when there is no cache or it's stale.
@@ -389,7 +440,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            _isLoading.value = false
+            startupGate.onFetchFinished()
+            _isLoading.value = startupGate.isLoading
 
             // 3) The fresh cache was built from the saved third-party playlists/tokens; refresh those
             // now that the list is on screen, and re-publish only if something changed.
@@ -505,6 +557,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun consumeGuideFocus() { _guideFocusChannel.value = null }
 
     fun retry() {
+        fetchJob?.cancel()
+        startupGate.resetForRetry()
+        _isLoading.value = startupGate.isLoading
         hasLoaded = false
         fetchChannels()
     }

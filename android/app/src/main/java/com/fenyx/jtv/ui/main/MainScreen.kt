@@ -107,6 +107,7 @@ fun MainScreen(
     onSettingsClick: () -> Unit,
     onSearchClick: () -> Unit = {},
     onGuideClick: () -> Unit = {},
+    onOttClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: MainViewModel = viewModel(),
 ) {
@@ -445,7 +446,7 @@ fun MainScreen(
                 WideHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
                     onSelect = { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null,
-                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
+                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick, onOtt = onOttClick,
                     movingName = movingId?.let { id -> shown.firstOrNull { it.id == id }?.name },
                     movingPos = movingId?.let { id -> shown.indexOfFirst { it.id == id } + 1 } ?: 0, total = shown.size,
                     grid = grid, onViewSelect = onViewSelect,
@@ -491,7 +492,7 @@ fun MainScreen(
                 PhoneHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
                     onSelect = { viewModel.setSelectedGroup(it) },
-                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
+                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick, onOtt = onOttClick,
                     grid = grid, onViewSelect = onViewSelect,
                     list = { listContent(TouchRow, true) },
                 )
@@ -531,6 +532,7 @@ private fun WideHome(
     onSearch: () -> Unit,
     onGuide: () -> Unit,
     onSettings: () -> Unit,
+    onOtt: () -> Unit = {},
     movingName: String?,
     movingPos: Int,
     total: Int,
@@ -564,7 +566,7 @@ private fun WideHome(
             else SimpleToggle(categories, selected, onSelect, Modifier.padding(end = 20.dp, top = 2.dp))
             // TV: section tabs (Up from the list). Tablet: the left navigation rail does this job.
             if (tv) TvTabs(PhoneTab.Live, { t ->
-                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); else -> {} }
+                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); PhoneTab.Ott -> onOtt(); else -> {} }
             }, Modifier.padding(end = 20.dp, top = 2.dp))
             JtvClock(now)
         }
@@ -640,6 +642,7 @@ private fun PhoneHome(
     onSearch: () -> Unit,
     onGuide: () -> Unit,
     onSettings: () -> Unit,
+    onOtt: () -> Unit = {},
     grid: Boolean,
     onViewSelect: (Boolean) -> Unit,
     list: @Composable () -> Unit,
