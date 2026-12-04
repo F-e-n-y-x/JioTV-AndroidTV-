@@ -238,7 +238,8 @@ fun MainScreen(
             if (isFav) ChannelAction(ctx.getString(R.string.home_action_remove_favourite), confirm = ctx.getString(R.string.home_confirm_remove_favourite, ch.name)) { viewModel.toggleFavorite(ch.id) }
             else ChannelAction(ctx.getString(R.string.home_action_add_favourite)) { viewModel.toggleFavorite(ch.id) }
         )
-        playTargets.forEach { tv ->
+        // Playlist channel ids only mean something on this TV (its own playlists and number blocks).
+        if (ch.source.isEmpty()) playTargets.forEach { tv ->
             add(ChannelAction(ctx.getString(R.string.home_action_play_on, tv.name)) { com.fenyx.jtv.sync.LanSync.playOn(tv.id, ch.id) })
         }
         if (isFavoritesGroup && filteredChannels.size > 1) {
@@ -278,8 +279,8 @@ fun MainScreen(
         digits = ""
         // In Favourites the numbers are positions (1, 2, 3…), so 2 is the second favourite (#7).
         val target = (if (isFavoritesGroup && n != null) shown.getOrNull(n - 1) else null)
-            ?: shown.firstOrNull { it.shownNo == n }
-            // Then the chosen source (a playlist's 5 is not Jio's 5), then anything.
+            // The chosen source first (a playlist's 5 is not Jio's 5; All holds both), then anything.
+            ?: shown.firstOrNull { it.shownNo == n && it.source == source } ?: shown.firstOrNull { it.shownNo == n }
             ?: displayChannels.firstOrNull { it.shownNo == n && it.source == source } ?: displayChannels.firstOrNull { it.shownNo == n }
             ?: return@LaunchedEffect
         // Index inside the shown list's own contract (favourites/global index their own list); else display index, no group.
@@ -412,11 +413,15 @@ fun MainScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.home_no_sources_desc), style = textStyle(16.sp), color = c.t2, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
-                JtvButton(stringResource(R.string.playlist_add), onClick = { addSource = 1 }, primary = true)
+                // TV: no channel to focus, so the remote starts here.
+                val addFocus = remember { FocusRequester() }
+                val tvHere = Jtv.isTv
+                LaunchedEffect(Unit) { if (tvHere) runCatching { addFocus.requestFocus() } }
+                JtvButton(stringResource(R.string.playlist_add), onClick = { addSource = 1 }, modifier = Modifier.focusRequester(addFocus), primary = true)
                 Spacer(Modifier.height(10.dp))
                 JtvButton(stringResource(R.string.playlist_web), onClick = { addSource = 2 })
                 Spacer(Modifier.height(10.dp))
-                JtvButton(stringResource(R.string.home_turn_on_jiotv), onClick = { scope.launch { settingsManager.setJioEnabled(true) } })
+                JtvButton(stringResource(R.string.home_turn_on_jiotv), onClick = { scope.launch { settingsManager.setSetupMode(null); settingsManager.setJioEnabled(true) } })
             }
             isLoading && shown.isEmpty() -> CenterMessage { CircularProgressIndicator(color = c.acc) ; Spacer(Modifier.height(14.dp)); Text(stringResource(R.string.home_loading_channels), style = textStyle(16.sp), color = c.t2) }
             error != null && shown.isEmpty() -> CenterMessage {
@@ -646,9 +651,10 @@ private fun WideHome(
                 // Sources first (only when there is more than one), then the chosen source's categories.
                 if (sources.size > 1) {
                     items(sources, key = { "src:" + it.first }) { (id, label) ->
+                        // OK picks a source (not focus, unlike categories): Down must be able to pass the
+                        // other sources to reach this source's categories.
                         CategoryRow(
                             label, sourceCounts[id] ?: 0, id == source, onClick = { onSource(id) },
-                            modifier = if (selectOnFocus) Modifier.onFocusChanged { if (it.isFocused) onSource(id) } else Modifier,
                             height = if (tv) 36.dp else 48.dp, fontSize = if (tv) 15.sp else 16.sp,
                         )
                     }

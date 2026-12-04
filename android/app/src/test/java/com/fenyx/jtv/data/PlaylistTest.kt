@@ -14,6 +14,24 @@ class PlaylistTest {
         assertTrue(p.copy(pass = "").needsPassword)
     }
 
+    @Test fun xtreamLinkPastedAsM3uBecomesAnXtreamLogin() {
+        val p = Playlist(id = "m", name = "M", url = "http://iptv.example:8080/get.php?username=me&password=p%26ss&type=m3u_plus&output=m3u8").normalized()
+        assertEquals(Playlist.XTREAM, p.kind)
+        assertEquals("http://iptv.example:8080", p.server)
+        assertEquals("me", p.user)
+        assertEquals("p&ss", p.pass)
+        assertEquals("m3u8", p.format)
+        assertEquals("", p.url) // so a backup (no passwords) can't carry it
+        val plain = Playlist(id = "n", name = "N", url = "https://example.com/list.m3u")
+        assertEquals(plain, plain.normalized())
+        assertEquals("http://h.example/xc", Playlist(id = "o", name = "O", url = "http://h.example/xc/get.php?username=a&password=b").normalized().server)
+    }
+
+    @Test fun removingAPlaylistDropsOnlyItsIds() {
+        val p = Playlist(id = "a", name = "A", block = 1) // 55000..59999
+        assertEquals(listOf("144", "50001", "60000"), withoutPlaylist(listOf("144", "55000", "50001", "59999", "60000"), p))
+    }
+
     @Test fun problemsAreFound() {
         val ok = Playlist(id = "m", name = "M", url = "https://example.com/list.m3u")
         assertNull(Playlist.problem(ok))

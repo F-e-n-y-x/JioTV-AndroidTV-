@@ -404,7 +404,7 @@
     <string name="playlist_turn_on">चालू करें</string>
     <string name="playlist_remove">हटाएँ</string>
     <string name="playlist_remove_title">%1$s हटाएँ?</string>
-    <string name="playlist_remove_message">इसके चैनल सूची से हट जाएँगे। दोबारा जोड़ने पर इसके फ़ेवरेट वापस आ जाएँगे।</string>
+    <string name="playlist_remove_message">इसके चैनल और इसके फ़ेवरेट सूची से हट जाएँगे।</string>
     <string name="playlist_problem_name">नाम लिखें।</string>
     <string name="playlist_problem_link">http:// या https:// से शुरू होने वाला पूरा लिंक लिखें।</string>
     <string name="playlist_problem_server">सर्वर का पता लिखें, जैसे http://server.example:8080।</string>

@@ -404,7 +404,7 @@
     <string name="playlist_turn_on">Turn on</string>
     <string name="playlist_remove">Remove</string>
     <string name="playlist_remove_title">Remove %1$s?</string>
-    <string name="playlist_remove_message">Its channels go from the list. Favourites from it come back if you add it again.</string>
+    <string name="playlist_remove_message">Its channels, and any favourites from it, go from the list.</string>
     <string name="playlist_problem_name">Enter a name.</string>
     <string name="playlist_problem_link">Enter a full link starting with http:// or https://.</string>
     <string name="playlist_problem_server">Enter the server address, like http://server.example:8080.</string>

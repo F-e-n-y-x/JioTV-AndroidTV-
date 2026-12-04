@@ -233,8 +233,11 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         add(SRow.Section(stringResource(R.string.playlists_section)))
         add(SRow.Item("jiotv", stringResource(R.string.playlist_jiotv), value = onOff(jioEnabled),
             description = stringResource(if (jioEnabled) R.string.playlist_jiotv_on_desc else R.string.playlist_jiotv_off_desc)) {
-            // On without a sign-in: the sign-in screen opens (its Skip turns JioTV off again).
-            scope.launch { settingsManager.setJioEnabled(!jioEnabled) }
+            // On without a sign-in: the sign-in chooser opens (its Skip turns JioTV off again).
+            scope.launch {
+                if (!jioEnabled && !signedIn) settingsManager.setSetupMode(null)
+                settingsManager.setJioEnabled(!jioEnabled)
+            }
         })
         playlists.forEach { p ->
             add(SRow.Item("pl_${p.id}", p.name, value = playlistStatus(p, playlistCounts[p.id], playlistsLoading),
@@ -402,7 +405,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     }.let { all ->
         if (!simple) all
         // Simple mode: the everyday rows only; a section left with no rows is dropped.
-        else all.filter { it is SRow.Section || it.key in SIMPLE_ROWS || it.key.startsWith("pl") || it.key == "jiotv" }
+        else all.filter { it is SRow.Section || it.key in SIMPLE_ROWS || it.key.startsWith("pl_") }
             .let { l -> l.filterIndexed { i, r -> r !is SRow.Section || l.getOrNull(i + 1) is SRow.Item } }
     }
 
@@ -492,7 +495,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 initial = p, block = p.block,
                 onSave = { savePlaylist(it); editingPlaylist = null },
                 onRemove = {
-                    scope.launch { settingsManager.setPlaylists(settingsManager.playlistsFlow.first().filterNot { it.id == p.id }) }
+                    scope.launch { settingsManager.removePlaylist(p) }
                     editingPlaylist = null
                 },
                 onDismiss = { editingPlaylist = null },
@@ -585,7 +588,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 title = stringResource(R.string.settings_signout_title),
                 message = stringResource(R.string.settings_signout_message),
                 confirm = stringResource(R.string.settings_signout),
-                onConfirm = { sheet = Sheet.None; scope.launch { settingsManager.clearAuthData() } },
+                // Back to the method chooser, which offers Skip (own playlists only) as well.
+                onConfirm = { sheet = Sheet.None; scope.launch { settingsManager.clearAuthData(); settingsManager.setSetupMode(null) } },
                 onDismiss = { sheet = Sheet.None })
             // Returning to the chooser = clear credentials + reset the chosen mode.
             Sheet.ConfirmChangeMethod -> ConfirmDialog(
@@ -650,6 +654,7 @@ private tailrec fun android.content.Context.findActivity(): android.app.Activity
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "method", "refresh", "signout", "version", "update",
+    "jiotv", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private sealed interface SRow {

@@ -214,14 +214,36 @@ class SettingsManager(private val context: Context) {
     val playlistsFlow: Flow<List<Playlist>> = context.dataStore.data.map { p ->
         Playlist.listFromJson(p[PLAYLISTS]).ifEmpty {
             // Shown until the next write; [setPlaylists] then stores it for good.
-            p[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it)) }.orEmpty()
+            p[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
         }
     }.distinctUntilChanged()
 
     suspend fun setPlaylists(list: List<Playlist>) {
         context.dataStore.edit {
-            it[PLAYLISTS] = Playlist.listToJson(list).toString()
+            it[PLAYLISTS] = Playlist.listToJson(list.map(Playlist::normalized)).toString()
             it.remove(CUSTOM_PLAYLIST_URL)
+        }
+    }
+
+    /**
+     * Removes [p] and, in the same write, its channels from favourites, recents and the last channel:
+     * its number block goes to the next playlist added, so its old ids would otherwise point there.
+     */
+    suspend fun removePlaylist(p: Playlist) {
+        context.dataStore.edit { s ->
+            val rest = Playlist.listFromJson(s[PLAYLISTS]).ifEmpty {
+                s[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
+            }.filterNot { it.id == p.id }
+            s[PLAYLISTS] = Playlist.listToJson(rest).toString()
+            s.remove(CUSTOM_PLAYLIST_URL)
+            val favs = parseFavorites(s[FAVORITE_CHANNELS])
+            val keptFavs = withoutPlaylist(favs, p)
+            if (keptFavs.size != favs.size) {
+                s[FAVORITE_CHANNELS] = keptFavs.joinToString(",")
+                s[FAVORITES_UPDATED_AT] = System.currentTimeMillis()
+            }
+            s[RECENT_CHANNELS]?.let { r -> s[RECENT_CHANNELS] = withoutPlaylist(r.split(',').filter { it.isNotBlank() }, p).joinToString(",") }
+            if (s[LAST_CHANNEL_ID]?.let(p::ownsChannelId) == true) s.remove(LAST_CHANNEL_ID)
         }
     }
 
@@ -585,7 +607,7 @@ class SettingsManager(private val context: Context) {
             backupInts.forEach { k -> (json.opt(k.name) as? Int)?.let { p[k] = it; n++ } }
             (json.opt(PLAYLISTS.name) as? org.json.JSONArray)?.let { a ->
                 val merged = mergeRestoredPlaylists(Playlist.listFromJson(p[PLAYLISTS]), Playlist.listFromJson(a.toString()))
-                p[PLAYLISTS] = Playlist.listToJson(merged).toString(); n++
+                p[PLAYLISTS] = Playlist.listToJson(merged.map(Playlist::normalized)).toString(); n++
             }
         }
         return n

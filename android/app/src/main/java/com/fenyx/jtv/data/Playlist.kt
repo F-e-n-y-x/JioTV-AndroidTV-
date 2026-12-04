@@ -30,6 +30,29 @@ data class Playlist(
         else "${normalizeServer(server)}/get.php?username=${enc(user)}&password=${enc(pass)}&type=m3u_plus&output=${if (format == "m3u8") "m3u8" else "ts"}"
     } else url.trim()
 
+    /** First channel number of this playlist's block (see [CustomPlaylist]). */
+    val firstNumber get() = CustomPlaylist.FIRST + block * CustomPlaylist.BLOCK
+
+    /** True for a stored channel id ("50123") from this playlist's number block. */
+    fun ownsChannelId(id: String): Boolean = id.toIntOrNull()?.let { it in firstNumber until firstNumber + CustomPlaylist.BLOCK } == true
+
+    /**
+     * An M3U link that is really an Xtream one (`…/get.php?username=…&password=…`) as an Xtream login,
+     * so its password is kept as a password (left out of backups, never shown). Else unchanged.
+     */
+    fun normalized(): Playlist {
+        if (isXtream) return this
+        val m = XTREAM_LINK.find(url.trim()) ?: return this
+        val q = m.groupValues[3].split('&').associate {
+            it.substringBefore('=').lowercase() to runCatching { java.net.URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }.getOrDefault("")
+        }
+        val u = q["username"].orEmpty()
+        val pw = q["password"].orEmpty()
+        if (u.isBlank() || pw.isBlank()) return this
+        return copy(kind = XTREAM, url = "", server = m.groupValues[1] + m.groupValues[2], user = u, pass = pw,
+            format = if (q["output"] == "m3u8" || q["output"] == "hls") "m3u8" else "ts")
+    }
+
     /** Xtream with no password (after a restore, which leaves passwords out). */
     val needsPassword get() = isXtream && pass.isBlank()
 
@@ -48,6 +71,7 @@ data class Playlist(
         const val XTREAM = "xtream"
         /** 10 playlists x 5,000 numbers fill 50000-99999 (see [CustomPlaylist]). */
         const val MAX = 10
+        private val XTREAM_LINK = Regex("^(https?://[^/?#]+)(/[^?#]*?)?/get\\.php\\?(.*)$", RegexOption.IGNORE_CASE)
 
         fun fromJson(o: JSONObject): Playlist? {
             val id = o.optString("id").takeIf { it.isNotBlank() } ?: return null
@@ -116,3 +140,6 @@ fun mergeRestoredPlaylists(current: List<Playlist>, restored: List<Playlist>): L
     }
     return out
 }
+
+/** [ids] without the ones from playlist [p]'s number block (favourites / recents after removing it). */
+fun withoutPlaylist(ids: List<String>, p: Playlist): List<String> = ids.filterNot { p.ownsChannelId(it) }

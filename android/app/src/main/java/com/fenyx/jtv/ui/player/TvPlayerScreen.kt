@@ -1247,10 +1247,12 @@ fun TvPlayerScreen(
     fun findByNumber(num: Int): Pair<String?, Int>? {
         // Favourites are numbered by position (1, 2, 3…), as the lists show them (#7).
         if (currentGroup == MainViewModel.GROUP_FAVORITES && num in 1..currentChannels.size) return currentGroup to num - 1
-        val i = currentChannels.indexOfFirst { it.shownNo == num }
+        val src = currentChannel?.source.orEmpty()
+        // All / Recent hold every source: the playing channel's own source first there too.
+        val i = currentChannels.indexOfFirst { it.shownNo == num && it.source == src }.takeIf { it >= 0 }
+            ?: currentChannels.indexOfFirst { it.shownNo == num }
         if (i >= 0) return currentGroup to i
         val all = resolveGroup(MainViewModel.GROUP_ALL)
-        val src = currentChannel?.source.orEmpty()
         val j = all.indexOfFirst { it.shownNo == num && it.source == src }.takeIf { it >= 0 } ?: all.indexOfFirst { it.shownNo == num }
         return if (j >= 0) MainViewModel.GROUP_ALL to j else null
     }
