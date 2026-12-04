@@ -38,6 +38,18 @@ object ChannelSources {
         3476 to "Zee Bangla Sonar",
     )
 
+    /**
+     * Jio's `channelCategoryMapping` (dictionary v1.3, seen 2026-12-04). Used when the dictionary
+     * download fails or comes back empty, so channels never all land in "Other" (#21).
+     * The server keeps the same map in `server/src/jio/channels.ts`.
+     */
+    val FALLBACK_CATEGORIES: Map<String, String> = mapOf(
+        "5" to "Entertainment", "6" to "Movies", "7" to "Kids", "8" to "Sports", "9" to "Lifestyle",
+        "10" to "Infotainment", "11" to "Religious", "12" to "News", "13" to "Music", "14" to "Regional",
+        "15" to "Devotional", "16" to "Business News", "17" to "Educational", "18" to "Shopping",
+        "19" to "Jio Darshan",
+    )
+
     /** v3.1 first (it wins on shared ids), then only the allow-listed v1.4-only ids. Sorted by number. */
     fun <T> merge(v31: Map<Int, T>, v14: Map<Int, T>): Map<Int, T> {
         val out = LinkedHashMap<Int, T>(v31.size + V14_ONLY_ALLOWLIST.size)

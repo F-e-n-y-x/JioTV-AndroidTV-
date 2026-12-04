@@ -66,17 +66,27 @@ const JIO_LANG: Record<string, string> = {
 const CHANNEL_TTL_MS = 24 * 60 * 60 * 1000;
 let cache: { at: number; channels: Channel[] } | null = null;
 
+/**
+ * Jio's `channelCategoryMapping` (dictionary v1.3, seen 2026-12-04), used when the dictionary fails or
+ * is empty so channels never all land in "Other" (#21). Same map as Android's ChannelSources.
+ */
+export const FALLBACK_CATEGORIES: Record<string, string> = {
+  "5": "Entertainment", "6": "Movies", "7": "Kids", "8": "Sports", "9": "Lifestyle",
+  "10": "Infotainment", "11": "Religious", "12": "News", "13": "Music", "14": "Regional",
+  "15": "Devotional", "16": "Business News", "17": "Educational", "18": "Shopping", "19": "Jio Darshan",
+};
+
 async function fetchDictionary(): Promise<Record<string, string>> {
   try {
     const res = await fetch(
       "https://jiotvapi.cdn.jio.com/apis/v1.3/dictionary/dictionary?langId=6",
       { headers: { "User-Agent": jio.USER_AGENT }, signal: AbortSignal.timeout(15_000) }
     );
-    if (!res.ok) return {};
-    const json = (await res.json()) as any;
-    return json.channelCategoryMapping ?? {};
+    if (!res.ok) return FALLBACK_CATEGORIES;
+    const map = ((await res.json()) as any)?.channelCategoryMapping;
+    return map && Object.keys(map).length > 0 ? map : FALLBACK_CATEGORIES;
   } catch {
-    return {};
+    return FALLBACK_CATEGORIES;
   }
 }
 

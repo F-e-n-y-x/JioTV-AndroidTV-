@@ -569,7 +569,7 @@ object JioApiClient {
         else
             "Your Jio sign-in has expired. Open Settings → Logout and sign in again with OTP."
 
-    private const val CHANNEL_CACHE_FILE = "channels_cache_v2.json" // v2: older caches lost catch-up on third-party-overridden channels
+    private const val CHANNEL_CACHE_FILE = "channels_cache_v3.json" // v3: drops lists cached with every channel in "Other" (#21)
     const val CHANNEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000L // 24 hours
 
     private fun channelCacheFile(context: android.content.Context): java.io.File {
@@ -694,11 +694,12 @@ object JioApiClient {
                     reader.endObject()
                     reader.close()
                     categoryMap = map
-                    dictOk = true
+                    dictOk = map.isNotEmpty()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch dictionary", e)
             }
+            if (!dictOk) categoryMap = ChannelSources.FALLBACK_CATEGORIES
 
             val finalChannelsMap = mutableMapOf<Int, Channel>()
 
