@@ -56,7 +56,7 @@ import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.launch
 
 /** Which second-level picker / dialog is open. */
-private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, EpgUrl, Update, ConfirmSignOut, ConfirmChangeMethod }
+private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, EpgUrl, CustomPlaylist, Update, ConfirmSignOut, ConfirmChangeMethod }
 
 /**
  * Settings, v2 "Everyday": a plain two-level list. Section labels, then rows of *label + current
@@ -81,6 +81,10 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val epgMode by settingsManager.epgModeFlow.collectAsState(initial = false)
     val epgUrl by settingsManager.epgUrlFlow.collectAsState(initial = "https://avkb.short.gy/epg.xml.gz")
     val epgSyncStatus by mainViewModel.epgSyncStatus.collectAsState()
+    val customUrl by settingsManager.customPlaylistUrlFlow.collectAsState(initial = "")
+    val allChannels by mainViewModel.allChannels.collectAsState()
+    val customCount = remember(allChannels) { allChannels.count { com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) } }
+    var customLoading by remember { mutableStateOf(false) }
     val autoplayLastChannel by settingsManager.autoplayLastChannelFlow.collectAsState(initial = false)
     val openOnStart by settingsManager.openOnStartFlow.collectAsState(initial = com.fenyx.jtv.AutoStart.OFF)
     // Re-checked on every return to the app, so it updates after "Display over other apps".
@@ -263,6 +267,17 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             description = stringResource(R.string.settings_pip_desc)) { scope.launch { settingsManager.setPipOnLeave(!pipOnLeave) } })
         if (showRemote) add(SRow.Item("remote", stringResource(R.string.settings_remote), value = remoteProfileLabel(remoteMap),
             description = stringResource(R.string.settings_remote_desc)) { remoteScreen = true })
+
+        add(SRow.Section(stringResource(R.string.custom_playlist_section)))
+        add(SRow.Item("customPlaylist", stringResource(R.string.custom_playlist_title),
+            value = when {
+                customLoading -> stringResource(R.string.custom_playlist_loading)
+                customUrl.isBlank() -> stringResource(R.string.custom_playlist_add)
+                else -> stringResource(R.string.custom_playlist_count, customCount)
+            },
+            // Host only: an Xtream link carries the username and password.
+            description = customUrl.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it).host }
+                ?: stringResource(R.string.custom_playlist_desc)) { sheet = Sheet.CustomPlaylist })
 
         add(SRow.Section(stringResource(R.string.settings_section_guide)))
         add(SRow.Item("epg", stringResource(R.string.settings_section_guide), value = onOff(epgMode),
@@ -515,6 +530,21 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             }
             Sheet.Buffer -> PickerDialog(stringResource(R.string.settings_buffer), bufferOptions.map { it.first.toString() to it.second }, playbackBufferSec.toString(),
                 onSelect = { v -> scope.launch { settingsManager.setPlaybackBufferSec(v.toInt()) }; sheet = Sheet.None },
+                onDismiss = { sheet = Sheet.None })
+            Sheet.CustomPlaylist -> EpgUrlDialog(
+                initial = customUrl,
+                title = stringResource(R.string.custom_playlist_title),
+                hint = stringResource(R.string.custom_playlist_hint),
+                onSave = { url ->
+                    sheet = Sheet.None
+                    scope.launch {
+                        customLoading = true
+                        settingsManager.setCustomPlaylistUrl(url)
+                        val n = mainViewModel.reloadCustomPlaylist()
+                        customLoading = false
+                        if (url.isNotBlank() && n == 0) android.widget.Toast.makeText(context, R.string.custom_playlist_failed, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
                 onDismiss = { sheet = Sheet.None })
             Sheet.EpgUrl -> EpgUrlDialog(
                 initial = epgUrl,
@@ -844,7 +874,10 @@ internal fun ConfirmDialog(
 }
 
 @Composable
-private fun EpgUrlDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+private fun EpgUrlDialog(
+    initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit,
+    title: String = stringResource(R.string.settings_guide_source), hint: String? = null,
+) {
     val c = Jtv.colors
     var tempUrl by remember { mutableStateOf(initial) }
     var focused by remember { mutableStateOf(false) }
@@ -856,8 +889,12 @@ private fun EpgUrlDialog(initial: String, onSave: (String) -> Unit, onDismiss: (
         epgKeyboard?.show() // TV: focus alone doesn't open the on-screen keyboard
     }
     DialogPanel(onDismiss, width = 560.dp) {
-        Text(stringResource(R.string.settings_guide_source), style = textStyle(24.sp, FontWeight.Bold), color = c.tx)
+        Text(title, style = textStyle(24.sp, FontWeight.Bold), color = c.tx)
         Spacer(Modifier.height(16.dp))
+        if (hint != null) {
+            Text(hint, style = textStyle(15.sp), color = c.t2)
+            Spacer(Modifier.height(12.dp))
+        }
         Text(stringResource(R.string.settings_web_address), style = textStyle(16.sp, FontWeight.SemiBold), color = c.t2)
         Spacer(Modifier.height(6.dp))
         Box(

@@ -375,4 +375,13 @@
     <string name="settings_mode_desc">Simple shows your favourites in one list, with fewer buttons and settings</string>
     <string name="mode_simple">Simple</string>
     <string name="mode_advanced">Advanced</string>
+    <string name="custom_playlist_section">My channels</string>
+    <string name="custom_playlist_title">Own playlist (M3U)</string>
+    <string name="custom_playlist_desc">Add channels from your own M3U or Xtream link, in their own category</string>
+    <string name="custom_playlist_hint">Paste an M3U link. For Xtream, use: http://server:port/get.php?username=…&amp;password=…&amp;type=m3u_plus&amp;output=ts. Leave empty and save to remove.</string>
+    <string name="custom_playlist_add">Add</string>
+    <string name="custom_playlist_count">%1$d channels</string>
+    <string name="custom_playlist_loading">Loading…</string>
+    <string name="custom_playlist_failed">Couldn\'t load that playlist. Check the link and try again.</string>
+    <string name="custom_playlist_channel_gone">This channel is no longer in your playlist.</string>
 </resources>

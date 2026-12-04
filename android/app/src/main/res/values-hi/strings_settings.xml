@@ -375,4 +375,13 @@
     <string name="settings_mode_desc">आसान मोड में आपके फ़ेवरेट एक ही लिस्ट में, कम बटन और सेटिंग्स के साथ</string>
     <string name="mode_simple">आसान</string>
     <string name="mode_advanced">एडवांस्ड</string>
+    <string name="custom_playlist_section">मेरे चैनल</string>
+    <string name="custom_playlist_title">अपनी प्लेलिस्ट (M3U)</string>
+    <string name="custom_playlist_desc">अपने M3U या Xtream लिंक से चैनल जोड़ें, अलग कैटेगरी में</string>
+    <string name="custom_playlist_hint">M3U लिंक डालें। Xtream के लिए: http://server:port/get.php?username=…&amp;password=…&amp;type=m3u_plus&amp;output=ts। हटाने के लिए खाली छोड़कर सेव करें।</string>
+    <string name="custom_playlist_add">जोड़ें</string>
+    <string name="custom_playlist_count">%1$d चैनल</string>
+    <string name="custom_playlist_loading">लोड हो रहा है…</string>
+    <string name="custom_playlist_failed">प्लेलिस्ट लोड नहीं हुई। लिंक जांचें और फिर से कोशिश करें।</string>
+    <string name="custom_playlist_channel_gone">यह चैनल अब आपकी प्लेलिस्ट में नहीं है।</string>
 </resources>

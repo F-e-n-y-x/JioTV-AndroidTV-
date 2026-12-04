@@ -609,7 +609,11 @@ fun TvPlayerScreen(
 
                 val mediaItemBuilder = MediaItem.Builder()
                     .setUri(finalUrl)
-                    .setMimeType(if (streamData.isMpd) MimeTypes.APPLICATION_MPD else MimeTypes.APPLICATION_M3U8)
+                    .setMimeType(when {
+                        streamData.isMpd -> MimeTypes.APPLICATION_MPD
+                        streamData.detectType -> null // own playlist (e.g. Xtream MPEG-TS): detect from the stream
+                        else -> MimeTypes.APPLICATION_M3U8
+                    })
                     // What the MediaSession shows ("now playing"). Live: the channel only, since a show title
                     // set here would go stale at the next programme (no reload). Catch-up: the replayed show.
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().apply {

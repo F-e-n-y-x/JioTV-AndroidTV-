@@ -46,6 +46,8 @@ class SettingsManager(private val context: Context) {
         // TV player channel browser: "panel" (two-pane, default) or "strip" (the old tile strip).
         private val PLAYER_BROWSER_STYLE = stringPreferencesKey("player_browser_style")
         private val EPG_URL = stringPreferencesKey("epg_url")
+        // Own M3U / Xtream playlist link. Never in the backup file: Xtream links carry a password.
+        private val CUSTOM_PLAYLIST_URL = stringPreferencesKey("custom_playlist_url")
         private val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
         // When the favourites list last changed (wall clock ms). LAN sync: the newer list wins.
         private val FAVORITES_UPDATED_AT = longPreferencesKey("favorites_updated_at")
@@ -204,6 +206,12 @@ class SettingsManager(private val context: Context) {
     val epgUrlFlow: Flow<String> = context.dataStore.data.map { preferences ->
         preferences[EPG_URL] ?: "https://avkb.short.gy/epg.xml.gz"
     }.distinctUntilChanged()
+
+    val customPlaylistUrlFlow: Flow<String> = context.dataStore.data.map { it[CUSTOM_PLAYLIST_URL].orEmpty() }.distinctUntilChanged()
+
+    suspend fun setCustomPlaylistUrl(url: String) {
+        context.dataStore.edit { it[CUSTOM_PLAYLIST_URL] = url.trim() }
+    }
 
     val autoplayLastChannelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[AUTOPLAY_LAST_CHANNEL] ?: false

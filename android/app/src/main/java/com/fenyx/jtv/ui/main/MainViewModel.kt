@@ -401,6 +401,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** After the own-playlist link changed: re-reads it into the list. Returns its channel count. */
+    suspend fun reloadCustomPlaylist(): Int {
+        val app = getApplication<Application>()
+        val current = _allChannels.value
+        // Nothing loaded yet: the first channel load picks the playlist up itself.
+        if (current.isEmpty()) return com.fenyx.jtv.data.CustomPlaylist.load(app, network = true).size
+        val merged = JioApiClient.refreshThirdPartyChannels(app, current)
+        if (_allChannels.value === current) publishChannels(merged)
+        return merged.count { com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) }
+    }
+
     fun fetchEpg(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             val url = settingsManager.epgUrlFlow.first()
