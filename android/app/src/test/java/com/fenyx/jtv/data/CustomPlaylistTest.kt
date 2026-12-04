@@ -39,6 +39,17 @@ class CustomPlaylistTest {
         assertEquals(a, b)
     }
 
+    @Test fun downloadKeepsOnlyLiveEntriesWithTheirTags() {
+        val text = CustomPlaylist.keepLive(
+            (m3u + "\n#EXTINF:-1,Keyed\n#KODIPROP:inputstream.adaptive.license_key=aa:bb\nhttps://cdn.example/k.mpd\nhttp://orphan.example/no-extinf").lineSequence()
+        )!!
+        val names = ZeeRepository.parseM3u(text, raw = true).map { it.name }
+        assertEquals(listOf("Zee TV HD", "Local News", "Keyed"), names)
+        assertTrue("license_key=aa:bb" in text)
+        assertFalse("/movie/" in text || "/series/" in text || "orphan" in text)
+        assertEquals(null, CustomPlaylist.keepLive("#EXTM3U\nnot a playlist".lineSequence()))
+    }
+
     @Test fun clashesGetDistinctNumbers() {
         val one = ZeeRepository.parseM3u(m3u, raw = true).first()
         val list = CustomPlaylist.toChannels(List(50) { one })
