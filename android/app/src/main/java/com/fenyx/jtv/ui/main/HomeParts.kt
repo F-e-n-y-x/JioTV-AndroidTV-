@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.main
 
+import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -81,7 +82,7 @@ fun ChannelRow(
     modifier: Modifier = Modifier,
     onMore: (() -> Unit)? = null,
     /** The number shown: the Jio number, or the position (1, 2, 3…) in Favourites (#7). */
-    number: Int = channel.channelNumber,
+    number: Int = channel.shownNo,
 ) {
     val c = Jtv.colors
     JtvClickable(
@@ -239,7 +240,7 @@ fun BottomNavItem(
 /** Phone tabs. Shown under every top-level screen (Live TV, Guide, Search, Settings), never in the player. */
 enum class PhoneTab { Live, Guide, Search, Settings }
 
-/** Simple mode (Settings → Mode): the tab bars leave out Guide. */
+/** Simple mode (Settings → Mode), or JioTV turned off (the guide is Jio's): the tab bars leave out Guide. */
 val LocalSimpleMode = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable

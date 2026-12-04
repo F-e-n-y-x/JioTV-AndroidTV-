@@ -39,6 +39,8 @@ fun SetupScreen(
     onChoosePhone: () -> Unit,
     onChooseServer: () -> Unit,
     onChooseJtv: () -> Unit = {},
+    /** Skip JioTV and use only the user's own playlists (JioTV is turned off; Settings turns it back on). */
+    onSkip: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val c = Jtv.colors
@@ -83,6 +85,12 @@ fun SetupScreen(
                             Modifier.weight(1f).then(if (i == 0) Modifier.focusRequester(firstCard) else Modifier), compact = false)
                     }
                 }
+            }
+            if (onSkip != null) {
+                Spacer(Modifier.height(if (isPhone) 20.dp else 28.dp))
+                com.fenyx.jtv.ui.components.JtvButton(stringResource(R.string.setup_skip_playlists), onSkip, fontSize = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(R.string.setup_skip_playlists_desc), style = textStyle(15.sp), color = c.t3)
             }
             if (isTv) {
                 Spacer(Modifier.height(32.dp))

@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -160,7 +161,7 @@ internal val LocalFavNumbers = compositionLocalOf<Map<String, Int>> { emptyMap()
 /** The number to show for [ch]: its Favourites position there, else Jio's number (0 = none). */
 @Composable
 @ReadOnlyComposable
-internal fun shownNumber(ch: Channel): Int = LocalFavNumbers.current[ch.id] ?: ch.channelNumber
+internal fun shownNumber(ch: Channel): Int = LocalFavNumbers.current[ch.id] ?: ch.shownNo
 
 /** Channel id → 1-based position in [list]. */
 internal fun positions(list: List<Channel>): Map<String, Int> = list.withIndex().associate { (i, c) -> c.id to i + 1 }
@@ -263,7 +264,7 @@ internal fun ChannelRail(
         itemsIndexed(channels, key = { _, ch -> ch.id }, contentType = { _, _ -> "tile" }) { i, ch ->
             RailTile(
                 channel = ch,
-                number = if (positional) i + 1 else ch.channelNumber,
+                number = if (positional) i + 1 else ch.shownNo,
                 playing = ch.id == playingId,
                 sizes = sizes,
                 modifier = if (i == focusIndex) Modifier.focusRequester(target) else Modifier,

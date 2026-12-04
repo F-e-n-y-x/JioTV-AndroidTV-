@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.main
 
+import com.fenyx.jtv.data.shownNo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +92,7 @@ fun ChannelCard(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     /** The number shown: the Jio number, or the position (1, 2, 3…) in Favourites. */
-    number: Int = channel.channelNumber,
+    number: Int = channel.shownNo,
 ) {
     val c = Jtv.colors
     JtvClickable(

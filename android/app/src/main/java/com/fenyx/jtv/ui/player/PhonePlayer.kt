@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -481,7 +482,7 @@ internal fun NextRow(p: EpgProgram) {
 
 /** 64dp row. The playing one is marked by its "Playing" label (no inverted fill, no side stripe). */
 @Composable
-internal fun PhoneChannelRow(ch: Channel, playing: Boolean, epg: EpgSource, onClick: () -> Unit, onLongClick: () -> Unit, number: Int = ch.channelNumber) {
+internal fun PhoneChannelRow(ch: Channel, playing: Boolean, epg: EpgSource, onClick: () -> Unit, onLongClick: () -> Unit, number: Int = ch.shownNo) {
     val c = Jtv.colors
     val now = LocalNow.current
     val nn = rememberNowNext(epg, ch.id, always = playing)

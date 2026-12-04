@@ -62,11 +62,15 @@ internal fun CategoriesScreen(modifier: Modifier, groups: List<String>, onClose:
     }
     BackHandler(enabled = picked == null) { onClose() }
 
+    val playlists by settings.playlistsFlow.collectAsState(initial = emptyList())
     fun label(key: String) = when (key) {
         MainViewModel.GROUP_FAVORITES -> ctx.getString(R.string.home_cat_favourites)
         MainViewModel.GROUP_RECENT -> ctx.getString(R.string.home_cat_recent)
         MainViewModel.GROUP_ALL -> ctx.getString(R.string.home_cat_all_channels)
-        else -> Labels.groupRes(key)?.let(ctx::getString) ?: key
+        // A playlist's category says which playlist it is from ("Sports · My IPTV").
+        else -> Labels.groupRes(key)?.let(ctx::getString) ?: com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(key)
+            ?.let { id -> com.fenyx.jtv.data.CustomPlaylist.displayGroup(key) + (playlists.firstOrNull { it.id == id }?.let { " · " + it.name } ?: "") }
+            ?: key
     }
     fun save(p: com.fenyx.jtv.data.CategoryPrefs) = scope.launch { settings.setCategoryPrefs(p) }
 

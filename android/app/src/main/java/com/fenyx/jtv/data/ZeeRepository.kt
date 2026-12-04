@@ -972,6 +972,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         var currentOrigin = ""
         var currentCookie = ""
         var currentManifestType = ""
+        var currentChno = 0
 
         val lines = m3uContent.lines()
         var index = 1
@@ -979,6 +980,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
             val trimmed = line.trim()
             if (trimmed.startsWith("#EXTINF:")) {
                 currentId = parseTagValue(trimmed, "tvg-id")
+                currentChno = parseTagValue(trimmed, "tvg-chno").toIntOrNull() ?: 0
                 currentName = parseTagValue(trimmed, "tvg-name").ifEmpty {
                     trimmed.substringAfterLast(",").trim()
                 }
@@ -1054,10 +1056,11 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
                 list.add(
                     ZeeChannel(
-                        id = channelIdNum.toString(),
+                        // raw: the playlist's own tvg-id / group-title / tvg-chno, for CustomPlaylist.
+                        id = if (raw) currentId else channelIdNum.toString(),
                         name = finalName,
                         logoUrl = finalLogo,
-                        group = finalGroup,
+                        group = if (raw) currentGroupTitle else finalGroup,
                         channelNumber = channelIdNum,
                         streamUrl = cleanUrl,
                         cookie = currentCookie,
@@ -1067,7 +1070,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                         licenseKey = currentLicenseKey,
                         isMpd = currentManifestType.equals("mpd", ignoreCase = true) || cleanUrl.contains(".mpd"),
                         language = finalLang,
-                        stbNumber = finalStb
+                        stbNumber = if (raw) currentChno else finalStb
                     )
                 )
 
@@ -1083,6 +1086,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 currentOrigin = ""
                 currentCookie = ""
                 currentManifestType = ""
+                currentChno = 0
                 index++
             }
         }

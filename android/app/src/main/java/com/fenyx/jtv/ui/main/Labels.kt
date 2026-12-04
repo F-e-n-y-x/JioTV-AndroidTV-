@@ -62,7 +62,7 @@ object Labels {
 /** A channel category name in the app language (Jio's own name when unknown). */
 @Composable
 @ReadOnlyComposable
-fun groupLabel(group: String): String = Labels.groupRes(group)?.let { stringResource(it) } ?: group
+fun groupLabel(group: String): String = Labels.groupRes(group)?.let { stringResource(it) } ?: com.fenyx.jtv.data.CustomPlaylist.displayGroup(group)
 
 /** A channel language name in the app language (as given when unknown). */
 @Composable

@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.main
 
+import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -90,6 +91,7 @@ import com.fenyx.jtv.ui.components.progress
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** A category entry shown in the column (TV/tablet) or the chips (phone). */
@@ -155,13 +157,37 @@ fun MainScreen(
         val pool = if (allChannels.isNotEmpty()) allChannels else displayChannels
         FavoriteOrder.sortedFavorites(pool, favoriteOrder) { it.id }
     }
-    val categories = remember(displayChannels, groups, favoritesList, recentCount, ctx, catPrefs) {
+    // ── Sources: JioTV and each own playlist. With more than one, the category column starts with them
+    // and lists only the chosen source's categories (Favourites / Recent / All still span every source).
+    val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
+    val jioOn by settingsManager.jioEnabledFlow.collectAsState(initial = true)
+    val sources = remember(groups, playlists, jioOn, ctx) {
+        buildList {
+            if (jioOn && groups.any { !com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) }) add("" to ctx.getString(R.string.playlist_jiotv))
+            playlists.filter { p -> p.enabled && groups.any { com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(it) == p.id } }.forEach { add(it.id to it.name) }
+        }
+    }
+    var pickedSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val source = pickedSource?.takeIf { s -> sources.any { it.first == s } }
+        ?: com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(group) ?: sources.firstOrNull()?.first ?: ""
+    fun sourceOf(g: String) = com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(g) ?: ""
+    fun selectSource(s: String) {
+        if (s == source) return
+        pickedSource = s
+        // A category of the other source stays selected only if it is one of the shared ones.
+        if (group != MainViewModel.GROUP_ALL && group != MainViewModel.GROUP_FAVORITES && group != MainViewModel.GROUP_RECENT && sourceOf(group) != s) {
+            groups.firstOrNull { sourceOf(it) == s }?.let { viewModel.setSelectedGroup(it) }
+        }
+    }
+    val sourceCounts = remember(displayChannels) { displayChannels.groupingBy { it.source }.eachCount() }
+    val categories = remember(displayChannels, groups, favoritesList, recentCount, ctx, catPrefs, source, sources.size) {
         val counts = displayChannels.groupingBy { it.group }.eachCount()
         buildList<Category> {
             if (favoritesList.isNotEmpty()) add(Category(MainViewModel.GROUP_FAVORITES, ctx.getString(R.string.home_cat_favourites), favoritesList.size))
             if (recentCount > 0) add(Category(MainViewModel.GROUP_RECENT, ctx.getString(R.string.home_cat_recent), recentCount))
             add(Category(MainViewModel.GROUP_ALL, ctx.getString(R.string.home_cat_all_channels), displayChannels.size))
-            groups.forEach { add(Category(it, Labels.groupRes(it)?.let(ctx::getString) ?: it, counts[it] ?: 0)) }
+            groups.filter { sources.size < 2 || sourceOf(it) == source }
+                .forEach { add(Category(it, Labels.groupRes(it)?.let(ctx::getString) ?: com.fenyx.jtv.data.CustomPlaylist.displayGroup(it), counts[it] ?: 0)) }
         }.let { list ->
             val byKey = list.associateBy { it.key }
             catPrefs.arrange(list.map { it.key }, MainViewModel.GROUP_ALL).mapNotNull { byKey[it] }
@@ -245,14 +271,16 @@ fun MainScreen(
     LaunchedEffect(digits) {
         if (digits.isEmpty()) return@LaunchedEffect
         // Wait for another digit only while a longer number in the list could still match (15 → 150, 1500…).
-        val reachable = (shown.asSequence() + displayChannels.asSequence()).map { it.channelNumber } +
+        val reachable = (shown.asSequence() + displayChannels.asSequence()).map { it.shownNo } +
             (if (isFavoritesGroup) (1..shown.size).asSequence() else emptySequence())
         if (numberEntryCanGrow(digits, reachable.asIterable())) delay(1500)
         val n = digits.toIntOrNull()
         digits = ""
         // In Favourites the numbers are positions (1, 2, 3…), so 2 is the second favourite (#7).
         val target = (if (isFavoritesGroup && n != null) shown.getOrNull(n - 1) else null)
-            ?: shown.firstOrNull { it.channelNumber == n } ?: displayChannels.firstOrNull { it.channelNumber == n }
+            ?: shown.firstOrNull { it.shownNo == n }
+            // Then the chosen source (a playlist's 5 is not Jio's 5), then anything.
+            ?: displayChannels.firstOrNull { it.shownNo == n && it.source == source } ?: displayChannels.firstOrNull { it.shownNo == n }
             ?: return@LaunchedEffect
         // Index inside the shown list's own contract (favourites/global index their own list); else display index, no group.
         val inGroup = if (shown.any { it.id == target.id }) playIndex(target.id, group, shown, displayChannels) else null
@@ -364,9 +392,32 @@ fun MainScreen(
 
     val focusedChannel = shown.firstOrNull { it.id == focusedId } ?: shown.firstOrNull()
 
+    // Home's own "add a playlist" (JioTV off, nothing to show): 1 = on this TV, 2 = from phone or PC.
+    var addSource by remember { mutableIntStateOf(0) }
+    when (addSource) {
+        1 -> com.fenyx.jtv.ui.settings.PlaylistDialog(
+            initial = null, block = com.fenyx.jtv.data.Playlist.freeBlock(playlists) ?: 0,
+            onSave = { p -> scope.launch { settingsManager.setPlaylists(settingsManager.playlistsFlow.first() + p) }; addSource = 0 },
+            onRemove = null, onDismiss = { addSource = 0 },
+        )
+        2 -> com.fenyx.jtv.ui.settings.WebSetupDialog(onDismiss = { addSource = 0 })
+    }
+
     val listContent: @Composable (RowMetrics, Boolean) -> Unit = { m, touch ->
         when {
             gridPref == null -> {}
+            // JioTV off and no playlist channels: how to add one (or turn JioTV back on).
+            !jioOn && displayChannels.isEmpty() && !isLoading -> CenterMessage {
+                Text(stringResource(R.string.home_no_sources_title), style = textStyle(22.sp, FontWeight.Bold), color = c.tx, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.home_no_sources_desc), style = textStyle(16.sp), color = c.t2, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(20.dp))
+                JtvButton(stringResource(R.string.playlist_add), onClick = { addSource = 1 }, primary = true)
+                Spacer(Modifier.height(10.dp))
+                JtvButton(stringResource(R.string.playlist_web), onClick = { addSource = 2 })
+                Spacer(Modifier.height(10.dp))
+                JtvButton(stringResource(R.string.home_turn_on_jiotv), onClick = { scope.launch { settingsManager.setJioEnabled(true) } })
+            }
             isLoading && shown.isEmpty() -> CenterMessage { CircularProgressIndicator(color = c.acc) ; Spacer(Modifier.height(14.dp)); Text(stringResource(R.string.home_loading_channels), style = textStyle(16.sp), color = c.t2) }
             error != null && shown.isEmpty() -> CenterMessage {
                 Text(error ?: "", style = textStyle(17.sp), color = c.tx, textAlign = TextAlign.Center)
@@ -396,7 +447,7 @@ fun MainScreen(
                             channel = ch, nowProgram = nowProg, now = now, m = cm,
                             isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
                             isMoving = ch.id == movingId,
-                            number = if (isFavoritesGroup) i + 1 else ch.channelNumber,
+                            number = if (isFavoritesGroup) i + 1 else ch.shownNo,
                             onClick = { play(ch) },
                             onLongClick = { if (movingId == null) menuChannel = ch },
                             modifier = Modifier
@@ -422,7 +473,7 @@ fun MainScreen(
                         channel = ch, nowProgram = nowProg, now = now, m = m,
                         isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
                         isMoving = ch.id == movingId,
-                        number = if (isFavoritesGroup) i + 1 else ch.channelNumber,
+                        number = if (isFavoritesGroup) i + 1 else ch.shownNo,
                         onClick = { play(ch) },
                         onLongClick = { if (movingId == null) menuChannel = ch },
                         
@@ -444,6 +495,7 @@ fun MainScreen(
             if (wide) {
                 WideHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
+                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null,
                     onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
                     movingName = movingId?.let { id -> shown.firstOrNull { it.id == id }?.name },
@@ -453,7 +505,7 @@ fun MainScreen(
                     info = {
                         focusedChannel?.let { ch ->
                             LaunchedEffect(ch.id) { delay(250); viewModel.fetchNativeEpgIfMissing(ch.id) }
-                            GridInfoBar(ch, epgData[ch.id], now, if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.channelNumber)
+                            GridInfoBar(ch, epgData[ch.id], now, if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.shownNo)
                         }
                     },
                     preview = {
@@ -478,7 +530,7 @@ fun MainScreen(
                             }
                             PreviewPane(
                                 ch, epgData[ch.id].orEmpty(), now,
-                                number = if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.channelNumber,
+                                number = if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.shownNo,
                                 isFavorite = favoriteChannels.contains(ch.id),
                                 onWatch = { play(ch) },
                                 onFavorite = { if (favoriteChannels.contains(ch.id)) confirmUnfav = ch else viewModel.toggleFavorite(ch.id) },
@@ -490,6 +542,7 @@ fun MainScreen(
             } else {
                 PhoneHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
+                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) },
                     onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
                     grid = grid, onViewSelect = onViewSelect,
@@ -526,6 +579,10 @@ private fun WideHome(
     selected: String,
     count: Int,
     simple: Boolean,
+    sources: List<Pair<String, String>>,
+    source: String,
+    sourceCounts: Map<String, Int>,
+    onSource: (String) -> Unit,
     onSelect: (String) -> Unit,
     selectOnFocus: Boolean,
     onSearch: () -> Unit,
@@ -586,6 +643,19 @@ private fun WideHome(
                 modifier = Modifier.width(if (tv) 190.dp else 210.dp).fillMaxHeight().focusRestorer().focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                // Sources first (only when there is more than one), then the chosen source's categories.
+                if (sources.size > 1) {
+                    items(sources, key = { "src:" + it.first }) { (id, label) ->
+                        CategoryRow(
+                            label, sourceCounts[id] ?: 0, id == source, onClick = { onSource(id) },
+                            modifier = if (selectOnFocus) Modifier.onFocusChanged { if (it.isFocused) onSource(id) } else Modifier,
+                            height = if (tv) 36.dp else 48.dp, fontSize = if (tv) 15.sp else 16.sp,
+                        )
+                    }
+                    item(key = "src:divider") {
+                        Box(Modifier.padding(vertical = 6.dp, horizontal = 8.dp).fillMaxWidth().height(1.dp).background(c.line))
+                    }
+                }
                 items(categories, key = { it.key }) { cat ->
                     CategoryRow(
                         cat.label, cat.count, cat.key == selected, onClick = { onSelect(cat.key) },
@@ -636,6 +706,10 @@ private fun PhoneHome(
     selected: String,
     count: Int,
     simple: Boolean,
+    sources: List<Pair<String, String>>,
+    source: String,
+    sourceCounts: Map<String, Int>,
+    onSource: (String) -> Unit,
     onSelect: (String) -> Unit,
     onSearch: () -> Unit,
     onGuide: () -> Unit,
@@ -658,6 +732,14 @@ private fun PhoneHome(
             Text(pluralStringResource(R.plurals.common_channel_count, count, count), style = textStyle(14.sp), color = c.t3, maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!simple) ViewToggle(grid, onViewSelect) else SimpleToggle(categories, selected, onSelect)
+        }
+        if (!simple && sources.size > 1) LazyRow(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(sources, key = { "src:" + it.first }) { (id, label) ->
+                CategoryChip(label, sourceCounts[id] ?: 0, id == source) { onSource(id) }
+            }
         }
         if (!simple) LazyRow(
             state = chipState,
