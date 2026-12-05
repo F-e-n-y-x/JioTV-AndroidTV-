@@ -1,14 +1,24 @@
-# JTV 2.0 beta 34
+# JTV 2.0 beta 35
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.34.apk` over your current version, and your login and favourites are kept. Earlier betas are listed below.
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.35.apk` over your current version, and your login and favourites are kept. Earlier betas are listed below.
 
-## New in beta 34
-- **Back up all your settings (#18).** Settings → Backup now saves your settings (look, languages, picture and sound, categories, remote buttons and more) together with your favourites, to `Downloads/JTV-backup.json`. Restore brings the settings back and adds the favourites. Your sign-in is never put in the file. Old favourites-only backups still restore.
-- **Simple mode (#18).** Settings → General → **Mode**. Simple shows your channels as a grid with a **Favourites | All channels** switch and no categories, hides the Guide tab, and keeps only the everyday settings. Settings → Channel view switches Simple mode between grid and list. Advanced is the app as before.
+## New in beta 35
+- **Your own playlists (#19, #22).** Settings → **Playlists** (at the top) takes up to 10 playlists: an M3U link or an Xtream login (server, username, password). Each playlist gets its own section on Home, with its own categories and its own channel numbers, so it never mixes with or changes your JioTV channels. You can turn a playlist off or remove it at any time.
+- **Add a playlist from your phone or PC.** Settings → Playlists → **Add from phone or PC** shows an address and a 4-digit code on the TV. Open the address on a phone or computer on the same Wi-Fi and fill in the playlist there instead of typing with the remote. It only works while that screen is open, and stops after 10 minutes.
+- **JioTV can be switched off.** Settings → Playlists → **JioTV** hides all JioTV channels and the Guide. The setup screen has a new **Skip** button for people who only want to use their own playlists. Turning JioTV back on asks you to sign in, and your playlists stay.
+- **Replay: Down shows the seek bar.** When watching a replay or an older episode, Down now opens the seek bar first; Down again on the bar changes channel. Live channels change channel on Down as before.
+- **Channels no longer all land in "Other" (#21).** When Jio's category list failed to load, every channel showed under "Other". The app now falls back to the usual categories.
+- **Library and security updates** for the app and the server.
+
+Backups include your playlists but never their passwords: after a restore, open an Xtream playlist and enter its password again.
 
 ---
 
 ## Earlier betas
+
+### Beta 34
+- **Back up all your settings (#18).** Settings → Backup now saves your settings (look, languages, picture and sound, categories, remote buttons and more) together with your favourites, to `Downloads/JTV-backup.json`. Restore brings the settings back and adds the favourites. Your sign-in is never put in the file. Old favourites-only backups still restore.
+- **Simple mode (#18).** Settings → General → **Mode**. Simple shows your channels as a grid with a **Favourites | All channels** switch and no categories, hides the Guide tab, and keeps only the everyday settings. Settings → Channel view switches Simple mode between grid and list. Advanced is the app as before.
 
 ### Beta 33
 - **Zee 24 Taas plays again (#15),** and so do other Zee channels Jio carries itself. The app used a backup Zee source first; when its link had expired, the channel failed. It now falls back to Jio's own stream.
