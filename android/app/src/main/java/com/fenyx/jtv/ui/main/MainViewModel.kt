@@ -165,13 +165,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 settingsManager.hiddenLanguagesFlow.distinctUntilChanged(),
                 combine(settingsManager.hideNotInPlanFlow, settingsManager.notInPlanIdsFlow) { on, ids -> if (on) ids else null }
             ) { all, groupOn, hiddenLangs, notInPlan ->
+                // Own-playlist channels skip both filters: they're the user's own pick (and often carry no language).
                 val langFiltered = if (hiddenLangs.isEmpty()) all else all.filter { ch ->
-                    val supported = com.fenyx.jtv.data.ChannelLanguage.channelSupportedLanguages(ch)
-                    supported.any { it !in hiddenLangs }
+                    ch.source.isNotEmpty() || com.fenyx.jtv.data.ChannelLanguage.channelSupportedLanguages(ch).any { it !in hiddenLangs }
                 }
                 // null = switch off. Hides Jio's paid add-ons and the channels Jio said aren't in the plan.
                 val filtered = if (notInPlan == null) langFiltered
-                    else langFiltered.filterNot { it.businessType == "premium" || it.id in notInPlan }
+                    else langFiltered.filterNot { it.source.isEmpty() && (it.businessType == "premium" || it.id in notInPlan) }
                 val effective = if (filtered.isEmpty()) all else filtered
                 val pair = if (groupOn && effective.isNotEmpty()) com.fenyx.jtv.data.ChannelLanguage.collapse(effective)
                 else effective to emptyMap<String, List<com.fenyx.jtv.data.ChannelLanguage.Variant>>()
@@ -182,6 +182,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val validGroups = display.map { it.group }.distinct().sorted()
                 if (validGroups.isNotEmpty()) _groups.value = validGroups
             }
+        }
+        // Playlists or the JioTV switch changed (Settings, the phone page, a restored backup): reload the
+        // list from one place. The first value is skipped: the normal startup load covers it.
+        viewModelScope.launch {
+            var before: List<com.fenyx.jtv.data.Playlist>? = null
+            combine(settingsManager.playlistsFlow, settingsManager.jioEnabledFlow) { p, j -> p to j }
+                .distinctUntilChanged().collect { (now, _) ->
+                    val prev = before
+                    before = now
+                    if (prev == null) return@collect
+                    // New or re-pointed playlists download now; the rest use their saved copy.
+                    val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() } }.mapTo(HashSet()) { it.id }
+                    reloadSources(force)
+                }
         }
         // Compute filtered/sorted channels reactively in the ViewModel (not in Compose)
         viewModelScope.launch {
@@ -360,6 +374,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _error.value = null
             val app = getApplication<Application>()
+            if (!settingsManager.jioEnabledFlow.first()) { loadPlaylistsOnly(); return@launch }
 
             // 1) Instant load from disk so the UI appears immediately (no network wait on boot).
             // readChannelCache is now a suspend fun that handles its own IO dispatch internally
@@ -401,8 +416,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** JioTV off: the list is the playlists alone (saved copies first, then a network check). */
+    private suspend fun loadPlaylistsOnly() {
+        val app = getApplication<Application>()
+        val saved = com.fenyx.jtv.data.CustomPlaylist.load(app, network = false)
+        if (saved.isNotEmpty()) publishChannels(saved)
+        _isLoading.value = saved.isEmpty()
+        publishChannels(com.fenyx.jtv.data.CustomPlaylist.load(app, network = true))
+        _isLoading.value = false
+    }
+
+    private val _playlistsLoading = MutableStateFlow(false)
+    /** True while playlists are being (re)loaded after a change in Settings or from the phone page. */
+    val playlistsLoading: StateFlow<Boolean> = _playlistsLoading.asStateFlow()
+
+    /**
+     * The one place the list is rebuilt after a source change: JioTV (with its bundled extras) only when
+     * it is on, plus every enabled playlist; [force] = playlist ids to download now.
+     */
+    private suspend fun reloadSources(force: Set<String>) {
+        val app = getApplication<Application>()
+        _playlistsLoading.value = true
+        try {
+            if (force.isNotEmpty()) com.fenyx.jtv.data.CustomPlaylist.load(app, network = true, force = force)
+            if (!settingsManager.jioEnabledFlow.first()) {
+                publishChannels(com.fenyx.jtv.data.CustomPlaylist.load(app, network = true))
+                return
+            }
+            val jio = _allChannels.value.filter { it.source.isEmpty() && !com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) }
+            if (jio.isEmpty()) {
+                // JioTV just turned on (or nothing loaded yet): the full load adds the playlists too.
+                hasLoaded = false
+                fetchChannels()
+                return
+            }
+            val merged = runCatching { JioApiClient.refreshThirdPartyChannels(app, jio) }.getOrNull() ?: return
+            publishChannels(merged)
+        } finally {
+            _playlistsLoading.value = false
+        }
+    }
+
     fun fetchEpg(forceRefresh: Boolean = false) {
         viewModelScope.launch {
+            if (!settingsManager.jioEnabledFlow.first()) return@launch // the guide file is Jio's
             val url = settingsManager.epgUrlFlow.first()
             val data = epgRepository.getEpgData(url, forceRefresh)
             

@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
@@ -576,8 +577,10 @@ fun TvPlayerScreen(
             // After stop/clear: their (synchronous) IDLE callback would clear it again.
             isBuffering = true
 
+            // Own-playlist channels need no Jio sign-in (their streams never go to Jio).
             val authData = settingsManager.authDataFlow.first()
-            
+                ?: if (com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber)) com.fenyx.jtv.data.JioApiClient.AuthData("", "", "", "", "", "") else null
+
             if (authData == null) {
                 android.util.Log.e("TvPlayer", "Missing auth data")
                 persistLastChannel()
@@ -609,7 +612,11 @@ fun TvPlayerScreen(
 
                 val mediaItemBuilder = MediaItem.Builder()
                     .setUri(finalUrl)
-                    .setMimeType(if (streamData.isMpd) MimeTypes.APPLICATION_MPD else MimeTypes.APPLICATION_M3U8)
+                    .setMimeType(when {
+                        streamData.isMpd -> MimeTypes.APPLICATION_MPD
+                        streamData.detectType -> null // own playlist (e.g. Xtream MPEG-TS): detect from the stream
+                        else -> MimeTypes.APPLICATION_M3U8
+                    })
                     // What the MediaSession shows ("now playing"). Live: the channel only, since a show title
                     // set here would go stale at the next programme (no reload). Catch-up: the replayed show.
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().apply {
@@ -773,6 +780,7 @@ fun TvPlayerScreen(
     // Also keyed on the reload trigger, so a loop that stopped on a tokenless URL restarts after a reload.
     LaunchedEffect(exoPlayer, playingChannel, activeReplay, streamRefreshTrigger) {
         val ch = playingChannel ?: return@LaunchedEffect
+        if (com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber)) return@LaunchedEffect // no Jio token to keep fresh
         val cu = activeReplay
         while (true) {
             val token = tokenHolder.get()
@@ -1232,13 +1240,20 @@ fun TvPlayerScreen(
         }
     }
 
-    /** Real Jio channel number → (group, index): the current category first, then all channels. */
+    /**
+     * Shown channel number (Jio's, or a playlist's own) → (group, index): the current category first,
+     * then the playing channel's own source (JioTV or that playlist), then all channels.
+     */
     fun findByNumber(num: Int): Pair<String?, Int>? {
         // Favourites are numbered by position (1, 2, 3…), as the lists show them (#7).
         if (currentGroup == MainViewModel.GROUP_FAVORITES && num in 1..currentChannels.size) return currentGroup to num - 1
-        val i = currentChannels.indexOfFirst { it.channelNumber == num }
+        val src = currentChannel?.source.orEmpty()
+        // All / Recent hold every source: the playing channel's own source first there too.
+        val i = currentChannels.indexOfFirst { it.shownNo == num && it.source == src }.takeIf { it >= 0 }
+            ?: currentChannels.indexOfFirst { it.shownNo == num }
         if (i >= 0) return currentGroup to i
-        val j = resolveGroup(MainViewModel.GROUP_ALL).indexOfFirst { it.channelNumber == num }
+        val all = resolveGroup(MainViewModel.GROUP_ALL)
+        val j = all.indexOfFirst { it.shownNo == num && it.source == src }.takeIf { it >= 0 } ?: all.indexOfFirst { it.shownNo == num }
         return if (j >= 0) MainViewModel.GROUP_ALL to j else null
     }
 
@@ -1789,6 +1804,7 @@ fun TvPlayerScreen(
                     }
                     val panel = ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu
                     val held = ev.nativeKeyEvent.repeatCount > 0
+                    val replaying = replayRef.value != null || ts.vod
 
                     when (k) {
                         Key.ChannelUp, Key.MediaNext, Key.PageUp -> { if (!panel) doZap(1, held); true }
@@ -1821,10 +1837,22 @@ fun TvPlayerScreen(
                             PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
                             else -> { doZap(if (upIsNext) 1 else -1, held); true }
                         }
+                        // Replay / older episode: Down shows the seek bar first; Down again on the bar
+                        // changes channel. Live channels zap straight away.
                         Key.DirectionDown -> when (ov) {
                             PlayerOverlay.Browse -> if (browserPanel) false else { browseCategory(1); true }
-                            PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
-                            else -> { doZap(if (upIsNext) -1 else 1, held); true }
+                            PlayerOverlay.Controls ->
+                                if (replaying && ui.focusedControl == ControlFocus.Bar) {
+                                    if (!held) doZap(if (upIsNext) -1 else 1, false)
+                                    true
+                                } else false
+                            PlayerOverlay.Options, PlayerOverlay.Menu -> false
+                            else -> {
+                                if (replaying && !errShown) {
+                                    if (isTv) ui.openControls(ControlFocus.Bar) else ui.showBanner()
+                                } else doZap(if (upIsNext) -1 else 1, held)
+                                true
+                            }
                         }
                         Key.DirectionLeft -> when (ov) {
                             PlayerOverlay.Browse, PlayerOverlay.Menu, PlayerOverlay.Controls -> false

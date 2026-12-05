@@ -300,6 +300,7 @@ class EpgRepository(private val context: Context) {
     }
 
     private suspend fun fetchNativeEpg(channelId: String, offset: Int, bust: Boolean): List<EpgProgram> = withContext(Dispatchers.IO) {
+        if (CustomPlaylist.isCustom(channelId)) return@withContext emptyList() // own playlist: Jio has no guide for it
         var connection: HttpURLConnection? = null
         try {
             val buster = if (bust) "&_=${System.currentTimeMillis()}" else ""

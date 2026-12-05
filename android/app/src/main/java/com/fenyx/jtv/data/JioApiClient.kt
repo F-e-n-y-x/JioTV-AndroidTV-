@@ -238,7 +238,9 @@ object JioApiClient {
         val licenseUrl: String,
         val isMpd: Boolean,
         val headers: Map<String, String>,
-        val licenseHeaders: Map<String, String>
+        val licenseHeaders: Map<String, String>,
+        /** Not DASH and not known HLS (own-playlist links): the player detects the format itself. */
+        val detectType: Boolean = false,
     )
 
     private fun readResponseBody(connection: HttpURLConnection, isError: Boolean = false): String {
@@ -569,7 +571,7 @@ object JioApiClient {
         else
             "Your Jio sign-in has expired. Open Settings → Logout and sign in again with OTP."
 
-    private const val CHANNEL_CACHE_FILE = "channels_cache_v2.json" // v2: older caches lost catch-up on third-party-overridden channels
+    private const val CHANNEL_CACHE_FILE = "channels_cache_v3.json" // v3: drops lists cached with every channel in "Other" (#21)
     const val CHANNEL_CACHE_TTL_MS = 24 * 60 * 60 * 1000L // 24 hours
 
     private fun channelCacheFile(context: android.content.Context): java.io.File {
@@ -614,7 +616,7 @@ object JioApiClient {
 
             // Third-party channels from the on-disk playlist/token copies only: startup never waits on
             // the network. [refreshThirdPartyChannels] updates them in the background afterwards.
-            mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = false)).ifEmpty { null }
+            mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = false) + CustomPlaylist.load(context, network = false)).ifEmpty { null }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read channel cache", e)
             null
@@ -627,7 +629,9 @@ object JioApiClient {
      */
     private fun mergeThirdParty(channels: List<Channel>, thirdParty: List<Channel>): List<Channel> {
         val byNumber = thirdParty.associateBy { it.channelNumber }
-        val merged = channels.map { ch -> byNumber[ch.channelNumber]?.copy(isCatchup = ch.isCatchup) ?: ch }.toMutableList()
+        // Own-playlist channels come only from [thirdParty]: one removed from the playlist goes away.
+        val merged = channels.filterNot { CustomPlaylist.isCustom(it.channelNumber) }
+            .map { ch -> byNumber[ch.channelNumber]?.copy(isCatchup = ch.isCatchup) ?: ch }.toMutableList()
         val existing = merged.mapTo(HashSet()) { it.channelNumber }
         thirdParty.filterTo(merged) { it.channelNumber !in existing }
         return merged.sortedBy { it.channelNumber }
@@ -638,7 +642,7 @@ object JioApiClient {
      * Run in the background after a cached list is shown; the caller re-publishes when the result differs.
      */
     suspend fun refreshThirdPartyChannels(context: android.content.Context, channels: List<Channel>): List<Channel> =
-        mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = true))
+        mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = true) + CustomPlaylist.load(context, network = true))
 
     /** True if a cache exists and is younger than the TTL. */
     fun isChannelCacheFresh(context: android.content.Context): Boolean {
@@ -694,11 +698,12 @@ object JioApiClient {
                     reader.endObject()
                     reader.close()
                     categoryMap = map
-                    dictOk = true
+                    dictOk = map.isNotEmpty()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to fetch dictionary", e)
             }
+            if (!dictOk) categoryMap = ChannelSources.FALLBACK_CATEGORIES
 
             val finalChannelsMap = mutableMapOf<Int, Channel>()
 
@@ -786,6 +791,7 @@ object JioApiClient {
             val v14 = mutableMapOf<Int, Channel>()
             val v31 = mutableMapOf<Int, Channel>()
             val zee = mutableListOf<Channel>()
+            val custom = mutableListOf<Channel>()
             var v31Ok = false
             var v14Ok = false
             kotlinx.coroutines.coroutineScope {
@@ -800,10 +806,19 @@ object JioApiClient {
                         Log.e(TAG, "Third-party channels failed to load", e)
                     }
                 }
+                launch(Dispatchers.IO) {
+                    try {
+                        custom.addAll(CustomPlaylist.load(context, network = true))
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Log.e(TAG, "Own playlist failed to load", e)
+                    }
+                }
             }
             finalChannelsMap.putAll(ChannelSources.merge(v31, v14))
             // A third-party stream replaces Jio's entry for live, but the channel still has Jio catch-up.
             zee.forEach { zc -> finalChannelsMap[zc.channelNumber] = zc.copy(isCatchup = finalChannelsMap[zc.channelNumber]?.isCatchup ?: zc.isCatchup) }
+            custom.forEach { finalChannelsMap[it.channelNumber] = it } // own numbers: never a Jio channel
 
             if (useStaleCache(v31.size, complete = dictOk && v31Ok)) {
                 // Jio's list failed (the third-party channels alone would still fill the map, and were
@@ -829,7 +844,8 @@ object JioApiClient {
             // Save to cache
             try {
                 val jsonArray = org.json.JSONArray()
-                finalChannels.forEach { ch ->
+                // Own-playlist channels are added on every load (readChannelCache), never saved here.
+                finalChannels.filterNot { CustomPlaylist.isCustom(it.channelNumber) }.forEach { ch ->
                     val obj = JSONObject()
                     obj.put("id", ch.id)
                     obj.put("name", ch.name)
@@ -918,6 +934,11 @@ object JioApiClient {
         useCache: Boolean = true
     ): Result<StreamData> = withContext(Dispatchers.IO) {
         try {
+            // Own playlist: its own stream, never Jio's geturl (no Jio token or header goes to its host).
+            if (CustomPlaylist.isCustom(channelId)) {
+                return@withContext CustomPlaylist.streamData(context, channelId)?.let { Result.success(it) }
+                    ?: Result.failure(UserFacingException(com.fenyx.jtv.i18n.UiText.of(com.fenyx.jtv.R.string.custom_playlist_channel_gone), "Channel no longer in your playlist"))
+            }
             // Use the newest stored credentials (refreshed ahead of expiry if needed); the caller's copy
             // may be stale if a refresh happened since it read them.
             val authData = if (allowRefreshRetry) (ensureFreshAccessToken(context) ?: authData) else authData

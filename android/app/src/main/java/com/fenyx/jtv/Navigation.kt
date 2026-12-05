@@ -143,6 +143,8 @@ fun MainNavigation() {
     val context = LocalContext.current
     val settingsManager = androidx.compose.runtime.remember { SettingsManager(context) }
     val authData by settingsManager.authDataFlow.collectAsState(initial = null)
+    // JioTV as a source (Settings → Playlists); off = own playlists only, no sign-in needed.
+    val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = null)
 
     val backStack = rememberNavBackStack(Main)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -282,9 +284,9 @@ fun MainNavigation() {
         activity?.addOnNewIntentListener(listener)
         onDispose { activity?.removeOnNewIntentListener(listener) }
     }
-    androidx.compose.runtime.LaunchedEffect(deepLinkId.value, allChannels, hasAutoPlayed.value, authData != null) {
+    androidx.compose.runtime.LaunchedEffect(deepLinkId.value, allChannels, hasAutoPlayed.value, authData != null, jioEnabled) {
         val id = deepLinkId.value ?: return@LaunchedEffect
-        if (authData == null || !hasAutoPlayed.value || allChannels.isEmpty()) return@LaunchedEffect
+        if ((authData == null && jioEnabled != false) || !hasAutoPlayed.value || allChannels.isEmpty()) return@LaunchedEffect
         deepLinkId.value = null
         // Autoplay already opened this very channel: keep it, don't retune.
         if (id == lastChannelId && (session.value != null || backStack.any { it is Player })) return@LaunchedEffect
@@ -316,13 +318,18 @@ fun MainNavigation() {
     // Simple / Advanced (Settings → Mode); not chosen = Advanced.
     val uiMode by settingsManager.uiModeFlow.collectAsState(initial = null)
 
-    if (authData == null) {
+    if (jioEnabled == null) {
+        LoadingScreen()
+    } else if (authData == null && jioEnabled == true) {
+        // Sign-in is only needed for JioTV. Skip = own playlists only (JioTV off, back on in Settings;
+        // the playlists are untouched either way).
         when (setupMode) {
             SETUP_LOADING -> LoadingScreen()
             null -> com.fenyx.jtv.ui.setup.SetupScreen(
                 onChoosePhone = { scope.launch { settingsManager.setSetupMode("phone") } },
                 onChooseServer = { scope.launch { settingsManager.setSetupMode("server") } },
                 onChooseJtv = { scope.launch { settingsManager.setSetupMode("jtv") } },
+                onSkip = { scope.launch { settingsManager.setJioEnabled(false) } },
                 modifier = Modifier.safeDrawingPadding()
             )
             // NOTE: no safeDrawingPadding here — the setup screen paints its own full-bleed background
@@ -344,7 +351,7 @@ fun MainNavigation() {
         // Show blank loading screen while evaluating autoplay
         LoadingScreen()
     } else Box(Modifier.fillMaxSize()) {
-      androidx.compose.runtime.CompositionLocalProvider(LocalMiniBarInset provides miniBarInset, com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE)) {
+      androidx.compose.runtime.CompositionLocalProvider(LocalMiniBarInset provides miniBarInset, com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE || jioEnabled == false)) {
         NavDisplay(
             backStack = backStack,
             onBack = pop,

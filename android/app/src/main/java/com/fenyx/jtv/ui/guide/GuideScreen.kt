@@ -163,13 +163,14 @@ fun GuideScreen(
             // Only the channels Jio lets you replay (about 6 in 10), so they're easy to find.
             add(GROUP_REPLAY)
             if (favoriteOrder.isNotEmpty()) add(MainViewModel.GROUP_FAVORITES)
-            addAll(groups)
+            // The guide is Jio's: own-playlist categories have nothing to show here.
+            addAll(groups.filterNot { com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) })
         }.let { catPrefs.arrange(it, MainViewModel.GROUP_ALL) }
     }
     LaunchedEffect(categories) { if (category !in categories) category = MainViewModel.GROUP_ALL }
     val channels = remember(category, allChannels, favoriteOrder) {
         if (category == GROUP_REPLAY) viewModel.getChannelsByGroup(MainViewModel.GROUP_ALL).filter { it.isCatchup }.distinctBy { it.id }
-        else viewModel.getChannelsByGroup(category).distinctBy { it.id }
+        else viewModel.getChannelsByGroup(category).filter { it.source.isEmpty() }.distinctBy { it.id }
     }
     val playGroup = category.takeIf { it != MainViewModel.GROUP_ALL && it != GROUP_REPLAY }
     val indexOf = { id: String -> com.fenyx.jtv.ui.main.playIndex(id, playGroup, channels, allChannels) }

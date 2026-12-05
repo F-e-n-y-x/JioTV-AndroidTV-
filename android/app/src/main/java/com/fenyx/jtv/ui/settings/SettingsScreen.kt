@@ -53,10 +53,11 @@ import com.fenyx.jtv.ui.components.keepTapsInside
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.MainViewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Which second-level picker / dialog is open. */
-private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, EpgUrl, Update, ConfirmSignOut, ConfirmChangeMethod }
+private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, EpgUrl, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
 
 /**
  * Settings, v2 "Everyday": a plain two-level list. Section labels, then rows of *label + current
@@ -81,6 +82,17 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val epgMode by settingsManager.epgModeFlow.collectAsState(initial = false)
     val epgUrl by settingsManager.epgUrlFlow.collectAsState(initial = "https://avkb.short.gy/epg.xml.gz")
     val epgSyncStatus by mainViewModel.epgSyncStatus.collectAsState()
+    // Playlists: JioTV as a switchable source + the user's own playlists.
+    val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
+    val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = true)
+    val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
+    val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
+    val playlistsLoading by mainViewModel.playlistsLoading.collectAsState()
+    var editingPlaylist by remember { mutableStateOf<com.fenyx.jtv.data.Playlist?>(null) }
+    fun savePlaylist(p: com.fenyx.jtv.data.Playlist) = scope.launch {
+        val list = settingsManager.playlistsFlow.first()
+        settingsManager.setPlaylists(if (list.any { it.id == p.id }) list.map { if (it.id == p.id) p else it } else list + p)
+    }
     val autoplayLastChannel by settingsManager.autoplayLastChannelFlow.collectAsState(initial = false)
     val openOnStart by settingsManager.openOnStartFlow.collectAsState(initial = com.fenyx.jtv.AutoStart.OFF)
     // Re-checked on every return to the app, so it updates after "Display over other apps".
@@ -218,6 +230,25 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // ─── Rows (built as data so the list stays a flat, keyed LazyColumn) ───
     val backup = rememberFavoritesBackup { id -> mainViewModel.getAllChannels().firstOrNull { it.id == id }?.name }
     val rows: List<SRow> = buildList {
+        add(SRow.Section(stringResource(R.string.playlists_section)))
+        add(SRow.Item("jiotv", stringResource(R.string.playlist_jiotv), value = onOff(jioEnabled),
+            description = stringResource(if (jioEnabled) R.string.playlist_jiotv_on_desc else R.string.playlist_jiotv_off_desc)) {
+            // On without a sign-in: the sign-in chooser opens (its Skip turns JioTV off again).
+            scope.launch {
+                if (!jioEnabled && !signedIn) settingsManager.setSetupMode(null)
+                settingsManager.setJioEnabled(!jioEnabled)
+            }
+        })
+        playlists.forEach { p ->
+            add(SRow.Item("pl_${p.id}", p.name, value = playlistStatus(p, playlistCounts[p.id], playlistsLoading),
+                description = stringResource(if (p.isXtream) R.string.playlist_kind_xtream else R.string.playlist_kind_m3u) +
+                    p.hostLabel().takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()) { editingPlaylist = p })
+        }
+        if (playlists.size < com.fenyx.jtv.data.Playlist.MAX) {
+            add(SRow.Item("plAdd", stringResource(R.string.playlist_add), value = "", description = stringResource(R.string.playlist_add_desc)) { sheet = Sheet.PlaylistAdd })
+            add(SRow.Item("plWeb", stringResource(R.string.playlist_web), value = "", description = stringResource(R.string.playlist_web_desc)) { sheet = Sheet.PlaylistWeb })
+        }
+
         add(SRow.Section(stringResource(R.string.settings_section_general)))
         add(SRow.Item("uiMode", stringResource(R.string.settings_mode), value = stringResource(if (simple) R.string.mode_simple else R.string.mode_advanced),
             description = stringResource(R.string.settings_mode_desc)) {
@@ -264,11 +295,11 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         if (showRemote) add(SRow.Item("remote", stringResource(R.string.settings_remote), value = remoteProfileLabel(remoteMap),
             description = stringResource(R.string.settings_remote_desc)) { remoteScreen = true })
 
-        add(SRow.Section(stringResource(R.string.settings_section_guide)))
-        add(SRow.Item("epg", stringResource(R.string.settings_section_guide), value = onOff(epgMode),
+        if (jioEnabled) add(SRow.Section(stringResource(R.string.settings_section_guide)))
+        if (jioEnabled) add(SRow.Item("epg", stringResource(R.string.settings_section_guide), value = onOff(epgMode),
             description = stringResource(R.string.settings_guide_desc)) { scope.launch { settingsManager.setEpgMode(!epgMode) } })
-        add(SRow.Item("epgUrl", stringResource(R.string.settings_guide_source), value = stringResource(R.string.settings_change), description = epgUrl) { sheet = Sheet.EpgUrl })
-        add(SRow.Item("epgRefresh", stringResource(R.string.settings_guide_update), value = stringResource(when (epgSyncStatus) {
+        if (jioEnabled) add(SRow.Item("epgUrl", stringResource(R.string.settings_guide_source), value = stringResource(R.string.settings_change), description = epgUrl) { sheet = Sheet.EpgUrl })
+        if (jioEnabled) add(SRow.Item("epgRefresh", stringResource(R.string.settings_guide_update), value = stringResource(when (epgSyncStatus) {
             EpgSyncStatus.IDLE -> R.string.settings_guide_status_idle
             EpgSyncStatus.DOWNLOADING -> R.string.settings_guide_status_downloading
             EpgSyncStatus.EXTRACTING -> R.string.settings_guide_status_extracting
@@ -322,8 +353,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             scope.launch { settingsManager.setTunneling(!tunneling) }
         })
 
-        add(SRow.Section(stringResource(R.string.settings_section_account)))
-        add(SRow.Item("method", stringResource(R.string.settings_method), value = stringResource(when (setupMode) {
+        if (jioEnabled && signedIn) add(SRow.Section(stringResource(R.string.settings_section_account)))
+        if (jioEnabled && signedIn) add(SRow.Item("method", stringResource(R.string.settings_method), value = stringResource(when (setupMode) {
             "server" -> R.string.settings_method_server
             "jtv" -> R.string.settings_method_jtv
             else -> R.string.settings_method_jio
@@ -331,12 +362,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             else stringResource(R.string.settings_method_desc)) {
             sheet = Sheet.ConfirmChangeMethod
         })
-        if (setupMode == "server" || setupMode == "jtv") {
+        if (jioEnabled && signedIn && (setupMode == "server" || setupMode == "jtv")) {
             add(SRow.Item("refresh", stringResource(R.string.settings_refresh),
                 value = if (serverRefreshing) stringResource(R.string.settings_refreshing) else (serverRefreshMsg ?: stringResource(R.string.settings_refresh_value)),
                 description = stringResource(R.string.settings_refresh_desc)) { mainViewModel.refreshFromServer() })
         }
-        add(SRow.Item("signout", stringResource(R.string.settings_signout), value = "", description = stringResource(R.string.settings_signout_desc)) { sheet = Sheet.ConfirmSignOut })
+        if (jioEnabled && signedIn) add(SRow.Item("signout", stringResource(R.string.settings_signout), value = "", description = stringResource(R.string.settings_signout_desc)) { sheet = Sheet.ConfirmSignOut })
 
         add(SRow.Section(stringResource(R.string.settings_section_about)))
         add(SRow.Item("version", stringResource(R.string.settings_version), value = if (versionName.isNotEmpty()) versionName else "") { })
@@ -374,7 +405,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     }.let { all ->
         if (!simple) all
         // Simple mode: the everyday rows only; a section left with no rows is dropped.
-        else all.filter { it is SRow.Section || it.key in SIMPLE_ROWS }
+        else all.filter { it is SRow.Section || it.key in SIMPLE_ROWS || it.key.startsWith("pl_") }
             .let { l -> l.filterIndexed { i, r -> r !is SRow.Section || l.getOrNull(i + 1) is SRow.Item } }
     }
 
@@ -459,6 +490,17 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         }
 
         // ─── Second level ───
+        editingPlaylist?.let { p ->
+            PlaylistDialog(
+                initial = p, block = p.block,
+                onSave = { savePlaylist(it); editingPlaylist = null },
+                onRemove = {
+                    scope.launch { settingsManager.removePlaylist(p) }
+                    editingPlaylist = null
+                },
+                onDismiss = { editingPlaylist = null },
+            )
+        }
         when (sheet) {
             Sheet.DeviceType -> PickerDialog(stringResource(R.string.settings_device_type), deviceTypes, deviceTypeValue,
                 onSelect = { v ->
@@ -516,6 +558,13 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             Sheet.Buffer -> PickerDialog(stringResource(R.string.settings_buffer), bufferOptions.map { it.first.toString() to it.second }, playbackBufferSec.toString(),
                 onSelect = { v -> scope.launch { settingsManager.setPlaybackBufferSec(v.toInt()) }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
+            Sheet.PlaylistAdd -> PlaylistDialog(
+                initial = null,
+                block = com.fenyx.jtv.data.Playlist.freeBlock(playlists) ?: 0,
+                onSave = { p -> savePlaylist(p); sheet = Sheet.None },
+                onRemove = null,
+                onDismiss = { sheet = Sheet.None })
+            Sheet.PlaylistWeb -> WebSetupDialog(onDismiss = { sheet = Sheet.None })
             Sheet.EpgUrl -> EpgUrlDialog(
                 initial = epgUrl,
                 onSave = { url -> scope.launch { settingsManager.setEpgUrl(url) }; sheet = Sheet.None },
@@ -539,7 +588,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 title = stringResource(R.string.settings_signout_title),
                 message = stringResource(R.string.settings_signout_message),
                 confirm = stringResource(R.string.settings_signout),
-                onConfirm = { sheet = Sheet.None; scope.launch { settingsManager.clearAuthData() } },
+                // Back to the method chooser, which offers Skip (own playlists only) as well.
+                onConfirm = { sheet = Sheet.None; scope.launch { settingsManager.clearAuthData(); settingsManager.setSetupMode(null) } },
                 onDismiss = { sheet = Sheet.None })
             // Returning to the chooser = clear credentials + reset the chosen mode.
             Sheet.ConfirmChangeMethod -> ConfirmDialog(
@@ -604,6 +654,7 @@ private tailrec fun android.content.Context.findActivity(): android.app.Activity
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "method", "refresh", "signout", "version", "update",
+    "jiotv", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private sealed interface SRow {
@@ -844,7 +895,10 @@ internal fun ConfirmDialog(
 }
 
 @Composable
-private fun EpgUrlDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+private fun EpgUrlDialog(
+    initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit,
+    title: String = stringResource(R.string.settings_guide_source), hint: String? = null,
+) {
     val c = Jtv.colors
     var tempUrl by remember { mutableStateOf(initial) }
     var focused by remember { mutableStateOf(false) }
@@ -856,8 +910,12 @@ private fun EpgUrlDialog(initial: String, onSave: (String) -> Unit, onDismiss: (
         epgKeyboard?.show() // TV: focus alone doesn't open the on-screen keyboard
     }
     DialogPanel(onDismiss, width = 560.dp) {
-        Text(stringResource(R.string.settings_guide_source), style = textStyle(24.sp, FontWeight.Bold), color = c.tx)
+        Text(title, style = textStyle(24.sp, FontWeight.Bold), color = c.tx)
         Spacer(Modifier.height(16.dp))
+        if (hint != null) {
+            Text(hint, style = textStyle(15.sp), color = c.t2)
+            Spacer(Modifier.height(12.dp))
+        }
         Text(stringResource(R.string.settings_web_address), style = textStyle(16.sp, FontWeight.SemiBold), color = c.t2)
         Spacer(Modifier.height(6.dp))
         Box(

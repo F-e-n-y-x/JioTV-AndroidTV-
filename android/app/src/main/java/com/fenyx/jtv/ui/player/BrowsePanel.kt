@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.data.shownNo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -302,7 +303,7 @@ internal fun BrowsePanel(ui: PlayerUi, d: OverlayData, modifier: Modifier = Modi
             ) {
                 itemsIndexed(list, key = { _, ch -> ch.id }, contentType = { _, _ -> "row" }) { i, ch ->
                     PanelChannelRow(
-                        channel = ch, index = i, number = if (positional) i + 1 else ch.channelNumber,
+                        channel = ch, index = i, number = if (positional) i + 1 else ch.shownNo,
                         playing = ch.id == playingId, epg = d.epg,
                         modifier = Modifier.focusRequester(chanReq.getOrPut(i) { FocusRequester() }),
                         onFocused = onChanFocus, onClick = onChanClick, onHold = onChanHold,
@@ -431,7 +432,7 @@ private fun DetailStrip(ui: PlayerUi, list: List<Channel>, playingId: String?, p
         val nn = rememberNowNext(epg, ch.id, always = ch.id == playingId)
         val cur = nn?.now
         val now = LocalNow.current
-        val number = if (positional) i + 1 else ch.channelNumber
+        val number = if (positional) i + 1 else ch.shownNo
         Row(Modifier.fillMaxSize().padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             ChannelPlate(ch.logoUrl, 66.dp, 46.dp)
             Spacer(Modifier.width(14.dp))

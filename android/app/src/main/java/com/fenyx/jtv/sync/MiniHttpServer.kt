@@ -32,7 +32,7 @@ class MiniHttpServer(private val handler: suspend (Request) -> Response) {
         fun header(name: String): String? = headers[name.lowercase()]
     }
 
-    class Response(val status: Int, val body: String = "{}")
+    class Response(val status: Int, val body: String = "{}", val contentType: String = "application/json; charset=utf-8")
 
     private class HttpError(val status: Int) : Exception()
 
@@ -40,11 +40,14 @@ class MiniHttpServer(private val handler: suspend (Request) -> Response) {
     private var job: Job? = null
     private val slots = Semaphore(MAX_CONNECTIONS)
 
-    /** Starts listening on an ephemeral port (all interfaces; LAN-only is enforced per connection). */
+    /**
+     * Starts listening (all interfaces; LAN-only is enforced per connection) on [port], or on any free
+     * port when that one is taken or [port] is 0.
+     */
     @Synchronized
-    fun start(scope: CoroutineScope): Int {
+    fun start(scope: CoroutineScope, port: Int = 0): Int {
         server?.let { return it.localPort }
-        val ss = ServerSocket(0)
+        val ss = (if (port > 0) runCatching { ServerSocket(port) }.getOrNull() else null) ?: ServerSocket(0)
         server = ss
         job = scope.launch(Dispatchers.IO) {
             while (isActive) {
@@ -141,7 +144,9 @@ class MiniHttpServer(private val handler: suspend (Request) -> Response) {
             else -> "Error"
         }
         val head = "HTTP/1.1 ${r.status} $reason\r\n" +
-            "Content-Type: application/json; charset=utf-8\r\n" +
+            "Content-Type: ${r.contentType}\r\n" +
+            "Cache-Control: no-store\r\n" +
+            "X-Content-Type-Options: nosniff\r\n" +
             "Content-Length: ${body.size}\r\n" +
             "Connection: close\r\n\r\n"
         val os = s.getOutputStream()

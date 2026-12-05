@@ -46,6 +46,12 @@ class SettingsManager(private val context: Context) {
         // TV player channel browser: "panel" (two-pane, default) or "strip" (the old tile strip).
         private val PLAYER_BROWSER_STYLE = stringPreferencesKey("player_browser_style")
         private val EPG_URL = stringPreferencesKey("epg_url")
+        // Beta-35 test builds' single own-playlist link; moved into PLAYLISTS on first read.
+        private val CUSTOM_PLAYLIST_URL = stringPreferencesKey("custom_playlist_url")
+        // The user's own playlists (JSON list of Playlist). In the backup without passwords.
+        private val PLAYLISTS = stringPreferencesKey("playlists")
+        // JioTV as a source: off for people who skipped setup to use only their own playlists.
+        private val JIO_ENABLED = booleanPreferencesKey("jio_enabled")
         private val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
         // When the favourites list last changed (wall clock ms). LAN sync: the newer list wins.
         private val FAVORITES_UPDATED_AT = longPreferencesKey("favorites_updated_at")
@@ -204,6 +210,49 @@ class SettingsManager(private val context: Context) {
     val epgUrlFlow: Flow<String> = context.dataStore.data.map { preferences ->
         preferences[EPG_URL] ?: "https://avkb.short.gy/epg.xml.gz"
     }.distinctUntilChanged()
+
+    val playlistsFlow: Flow<List<Playlist>> = context.dataStore.data.map { p ->
+        Playlist.listFromJson(p[PLAYLISTS]).ifEmpty {
+            // Shown until the next write; [setPlaylists] then stores it for good.
+            p[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
+        }
+    }.distinctUntilChanged()
+
+    suspend fun setPlaylists(list: List<Playlist>) {
+        context.dataStore.edit {
+            it[PLAYLISTS] = Playlist.listToJson(list.map(Playlist::normalized)).toString()
+            it.remove(CUSTOM_PLAYLIST_URL)
+        }
+    }
+
+    /**
+     * Removes [p] and, in the same write, its channels from favourites, recents and the last channel:
+     * its number block goes to the next playlist added, so its old ids would otherwise point there.
+     */
+    suspend fun removePlaylist(p: Playlist) {
+        context.dataStore.edit { s ->
+            val rest = Playlist.listFromJson(s[PLAYLISTS]).ifEmpty {
+                s[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
+            }.filterNot { it.id == p.id }
+            s[PLAYLISTS] = Playlist.listToJson(rest).toString()
+            s.remove(CUSTOM_PLAYLIST_URL)
+            val favs = parseFavorites(s[FAVORITE_CHANNELS])
+            val keptFavs = withoutPlaylist(favs, p)
+            if (keptFavs.size != favs.size) {
+                s[FAVORITE_CHANNELS] = keptFavs.joinToString(",")
+                s[FAVORITES_UPDATED_AT] = System.currentTimeMillis()
+            }
+            s[RECENT_CHANNELS]?.let { r -> s[RECENT_CHANNELS] = withoutPlaylist(r.split(',').filter { it.isNotBlank() }, p).joinToString(",") }
+            if (s[LAST_CHANNEL_ID]?.let(p::ownsChannelId) == true) s.remove(LAST_CHANNEL_ID)
+        }
+    }
+
+    /** Null until loaded (the sign-in gate waits for it); true unless the user turned JioTV off. */
+    val jioEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[JIO_ENABLED] ?: true }.distinctUntilChanged()
+
+    suspend fun setJioEnabled(on: Boolean) {
+        context.dataStore.edit { it[JIO_ENABLED] = on }
+    }
 
     val autoplayLastChannelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[AUTOPLAY_LAST_CHANNEL] ?: false
@@ -544,6 +593,8 @@ class SettingsManager(private val context: Context) {
             backupStrings.forEach { k -> p[k]?.let { put(k.name, it) } }
             backupBooleans.forEach { k -> p[k]?.let { put(k.name, it) } }
             backupInts.forEach { k -> p[k]?.let { put(k.name, it) } }
+            // Without passwords: the backup file sits in Downloads in plain text.
+            Playlist.listFromJson(p[PLAYLISTS]).takeIf { it.isNotEmpty() }?.let { put(PLAYLISTS.name, Playlist.listToJson(it, withPasswords = false)) }
         }
     }
 
@@ -554,6 +605,10 @@ class SettingsManager(private val context: Context) {
             backupStrings.forEach { k -> (json.opt(k.name) as? String)?.let { p[k] = it; n++ } }
             backupBooleans.forEach { k -> (json.opt(k.name) as? Boolean)?.let { p[k] = it; n++ } }
             backupInts.forEach { k -> (json.opt(k.name) as? Int)?.let { p[k] = it; n++ } }
+            (json.opt(PLAYLISTS.name) as? org.json.JSONArray)?.let { a ->
+                val merged = mergeRestoredPlaylists(Playlist.listFromJson(p[PLAYLISTS]), Playlist.listFromJson(a.toString()))
+                p[PLAYLISTS] = Playlist.listToJson(merged.map(Playlist::normalized)).toString(); n++
+            }
         }
         return n
     }

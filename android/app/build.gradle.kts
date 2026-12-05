@@ -17,13 +17,13 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.fenyx.jtv"
-    compileSdk = 37          // Required by lifecycle 2.11 / Compose BOM 2026.06; compile-only, does not change runtime
+    compileSdk { version = release(37) { minorApiLevel = 1 } } // Compose BOM 2026.11 needs 37.1; compile-only, does not change runtime
     defaultConfig {
         applicationId = "com.fenyx.jtv"
         minSdk = 24          // Android 7.0 — comfortably covers the user's Android 10 TV
         targetSdk = 36       // Android 16 (latest)
-        versionCode = 234   // v2 track (2.0-beta.x = 200..); stable 1.5.x stays below
-        versionName = "2.0-beta.34"
+        versionCode = 235   // v2 track (2.0-beta.x = 200..); stable 1.5.x stays below
+        versionName = "2.0-beta.35"
     }
 
     signingConfigs {

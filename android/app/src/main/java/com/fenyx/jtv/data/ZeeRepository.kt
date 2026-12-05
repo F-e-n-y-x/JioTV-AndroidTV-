@@ -955,7 +955,11 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         return fallbackM3u
     }
 
-    fun parseM3u(m3uContent: String): List<ZeeChannel> {
+    /**
+     * [raw] = a user's own playlist: no mapping onto Jio channels (names, numbers, logos) and no
+     * "Hindi" default language; [CustomPlaylist] assigns the numbers.
+     */
+    fun parseM3u(m3uContent: String, raw: Boolean = false): List<ZeeChannel> {
         val list = mutableListOf<ZeeChannel>()
         var currentId = ""
         var currentName = ""
@@ -968,6 +972,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         var currentOrigin = ""
         var currentCookie = ""
         var currentManifestType = ""
+        var currentChno = 0
 
         val lines = m3uContent.lines()
         var index = 1
@@ -975,6 +980,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
             val trimmed = line.trim()
             if (trimmed.startsWith("#EXTINF:")) {
                 currentId = parseTagValue(trimmed, "tvg-id")
+                currentChno = parseTagValue(trimmed, "tvg-chno").toIntOrNull() ?: 0
                 currentName = parseTagValue(trimmed, "tvg-name").ifEmpty {
                     trimmed.substringAfterLast(",").trim()
                 }
@@ -1031,14 +1037,14 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
                 val keyByName = currentName.lowercase().replace(Regex("[^a-z0-9]"), "")
                 val keyById = currentId.lowercase().replace(Regex("[^a-z0-9]"), "")
-                val meta = CHANNEL_METADATA[keyByName] ?: CHANNEL_METADATA[keyById]
+                val meta = if (raw) null else CHANNEL_METADATA[keyByName] ?: CHANNEL_METADATA[keyById]
 
                 val channelIdNum = meta?.channelId
                     ?: currentId.toIntOrNull()
                     ?: (9000 + index)
                 val finalName = meta?.cleanName ?: currentName.ifEmpty { "Channel $index" }
                 val finalGroup = meta?.group ?: currentGroupTitle.ifEmpty { "Sports" }
-                val finalLang = meta?.language ?: currentLangTag.ifEmpty { "Hindi" }
+                val finalLang = meta?.language ?: currentLangTag.ifEmpty { if (raw) "Other" else "Hindi" }
                 val finalStb = meta?.stbNumber ?: 0
                 val finalLogo = if (meta?.logoUrl?.isNotEmpty() == true) {
                     meta.logoUrl
@@ -1050,10 +1056,11 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
                 list.add(
                     ZeeChannel(
-                        id = channelIdNum.toString(),
+                        // raw: the playlist's own tvg-id / group-title / tvg-chno, for CustomPlaylist.
+                        id = if (raw) currentId else channelIdNum.toString(),
                         name = finalName,
                         logoUrl = finalLogo,
-                        group = finalGroup,
+                        group = if (raw) currentGroupTitle else finalGroup,
                         channelNumber = channelIdNum,
                         streamUrl = cleanUrl,
                         cookie = currentCookie,
@@ -1063,7 +1070,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                         licenseKey = currentLicenseKey,
                         isMpd = currentManifestType.equals("mpd", ignoreCase = true) || cleanUrl.contains(".mpd"),
                         language = finalLang,
-                        stbNumber = finalStb
+                        stbNumber = if (raw) currentChno else finalStb
                     )
                 )
 
@@ -1079,6 +1086,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 currentOrigin = ""
                 currentCookie = ""
                 currentManifestType = ""
+                currentChno = 0
                 index++
             }
         }

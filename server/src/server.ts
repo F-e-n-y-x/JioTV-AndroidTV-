@@ -81,8 +81,8 @@ async function buildApp(extra?: Record<string, unknown>): Promise<FastifyInstanc
     root: webRoot,
     prefix: "/",
     // Hashed assets can cache forever; index.html must never cache so a rebuild is picked up.
-    setHeaders: (res, filePath) => {
-      if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    setHeaders: (reply, filePath) => {
+      if (filePath.endsWith(".html")) reply.header("Cache-Control", "no-cache, no-store, must-revalidate");
     },
   });
 
