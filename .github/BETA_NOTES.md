@@ -1,8 +1,19 @@
-# JTV 2.0 beta 35
+# JTV 2.0 beta 36
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.35.apk` over your current version, and your login and favourites are kept. Earlier betas are listed below.
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.36.apk` over your current version, and your login and favourites are kept. Earlier betas are listed below.
 
-## New in beta 35
+## New in beta 36
+- **Sony channels play again (#33).** Sony Aath, Sony SAB HD, SET HD, Sony PIX HD, Sony Pal, Sony Marathi and several Sony Sports Ten channels stopped with "The picture stopped". A source the app uses for Sony channels started sending links the app couldn't play. Fixed.
+- **Channels with a dead outside link switch to Jio's own stream (#30).** Some Sony and Zee channels come from outside sources, and some of those links have stopped working (Sony SAB, SET, Sony MAX HD and others). The app now switches to Jio's own stream for that channel. The first time takes a second or two longer; for the next 15 minutes the channel starts straight from Jio.
+- **A channel can't be moved onto another channel's stream.** The outside source can only renew a channel's own stream, never point it at a different one. This guards against things like Zee TV HD showing another channel (#30).
+- **Voice search from anywhere (#34).** The remote's mic or Search button on Home or while watching now opens Search and starts listening straight away.
+- **Your Jio number in Settings (#31).** Settings → Account shows the number this device is signed in with, partly hidden (like 98••••3210). Shown for phone-number (OTP) sign-ins.
+
+---
+
+## Earlier betas
+
+### Beta 35
 - **Your own playlists (#19, #22).** Settings → **Playlists** (at the top) takes up to 10 playlists: an M3U link or an Xtream login (server, username, password). Each playlist gets its own section on Home, with its own categories and its own channel numbers, so it never mixes with or changes your JioTV channels. You can turn a playlist off or remove it at any time.
 - **Add a playlist from your phone or PC.** Settings → Playlists → **Add from phone or PC** shows an address and a 4-digit code on the TV. Open the address on a phone or computer on the same Wi-Fi and fill in the playlist there instead of typing with the remote. It only works while that screen is open, and stops after 10 minutes.
 - **JioTV can be switched off.** Settings → Playlists → **JioTV** hides all JioTV channels and the Guide. The setup screen has a new **Skip** button for people who only want to use their own playlists. Turning JioTV back on asks you to sign in, and your playlists stay.
@@ -11,10 +22,6 @@
 - **Library and security updates** for the app and the server.
 
 Backups include your playlists but never their passwords: after a restore, open an Xtream playlist and enter its password again.
-
----
-
-## Earlier betas
 
 ### Beta 34
 - **Back up all your settings (#18).** Settings → Backup now saves your settings (look, languages, picture and sound, categories, remote buttons and more) together with your favourites, to `Downloads/JTV-backup.json`. Restore brings the settings back and adds the favourites. Your sign-in is never put in the file. Old favourites-only backups still restore.
