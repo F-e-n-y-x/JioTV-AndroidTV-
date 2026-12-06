@@ -931,7 +931,10 @@ object JioApiClient {
         catchup: CatchupParams? = null,
         // false = always ask geturl (token refresh loop, prefetch). A cached URL is taken (removed) on
         // use, so a load that fails with it retries against the network.
-        useCache: Boolean = true
+        useCache: Boolean = true,
+        // false = Jio's own stream even for a channel a third-party feed carries (the player's retry
+        // after that stream failed: dead SonyLIV links, broken third-party entries).
+        thirdParty: Boolean = true
     ): Result<StreamData> = withContext(Dispatchers.IO) {
         try {
             // Own playlist: its own stream, never Jio's geturl (no Jio token or header goes to its host).
@@ -942,14 +945,14 @@ object JioApiClient {
             // Use the newest stored credentials (refreshed ahead of expiry if needed); the caller's copy
             // may be stale if a refresh happened since it read them.
             val authData = if (allowRefreshRetry) (ensureFreshAccessToken(context) ?: authData) else authData
-            if (catchup == null && useCache) {
+            if (catchup == null && useCache && thirdParty) {
                 streamUrlCache.take(channelId, authData.authToken)?.let {
                     Log.d(TAG, "Stream URL for $channelId from prefetch")
                     return@withContext Result.success(it)
                 }
             }
             // Catch-up always goes through Jio's geturl: the third-party feed is live only.
-            if (catchup == null && ZeeRepository.isZeeChannel(channelId)) {
+            if (catchup == null && thirdParty && ZeeRepository.isZeeChannel(channelId)) {
                 // No forced refresh: getStreamDataForChannel re-fetches the live tokens itself once the
                 // token is expired. Forcing it on every zap reloaded all third-party playlists each time.
                 val streamData = ZeeRepository.getStreamDataForChannel(
@@ -1020,7 +1023,7 @@ object JioApiClient {
                 if (refreshResult.isSuccess) {
                     val newAuthData = com.fenyx.jtv.data.SettingsManager(context).authDataFlow.first()
                     if (newAuthData != null) {
-                        return@withContext getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = catchup)
+                        return@withContext getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = catchup, thirdParty = thirdParty)
                     }
                 } else if (refreshResult.exceptionOrNull() is RefreshRejectedException) {
                     return@withContext Result.failure(SessionExpiredException(sessionExpiredMessage(mode)))
@@ -1054,7 +1057,7 @@ object JioApiClient {
                         if (refreshCredentials(context, failedAuthToken = authData.authToken).isSuccess) {
                             val newAuthData = com.fenyx.jtv.data.SettingsManager(context).authDataFlow.first()
                             if (newAuthData != null) {
-                                return@withContext getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = null)
+                                return@withContext getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = null, thirdParty = thirdParty)
                             }
                         }
                     }

@@ -1,6 +1,7 @@
 package com.fenyx.jtv.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,5 +79,17 @@ class ZeeRepositoryTest {
     @Test
     fun clearKeyToJwkJson_emptyWhenNoValidKey() {
         assertEquals("", ZeeRepository.clearKeyToJwkJson("bad:key,123"))
+    }
+
+    @Test
+    fun liveTokenOnlyRenewsTheSameDashFile() {
+        val zee = ZeeChannel("167", "Zee TV HD", "", "Entertainment", 167,
+            "https://jiotvpllive.cdn.jio.com/bpk-tv/ZeeTVHD_BTS/WDVLive/index.mpd?__hdnea__=st=1~exp=2~hmac=old")
+        assertTrue(ZeeRepository.tokenFits(zee, "https://jiotvpllive.cdn.jio.com/bpk-tv/ZeeTVHD_BTS/WDVLive/index.mpd?__hdnea__=st=3~exp=4~hmac=new"))
+        // Another channel's file (the feed had &Pictures and &Pictures HD swapped).
+        assertFalse(ZeeRepository.tokenFits(zee, "https://jiotvpllive.cdn.jio.com/bpk-tv/YRF_Music_BTS/WDVLive/index.mpd?__hdnea__=x"))
+        // A SonyLIV HLS entry never becomes Jio's Widevine DASH (#33).
+        val sony = ZeeChannel("sony-aath", "Sony Aath", "", "Entertainment", 697, "https://sliv.tgaadi.workers.dev/sonyaathsd.m3u8", isMpd = false)
+        assertFalse(ZeeRepository.tokenFits(sony, "https://jiotvpllive.cdn.jio.com/bpk-tv/SonyAATH_BTS/WDVLive/index.mpd?__hdnea__=x"))
     }
 }
