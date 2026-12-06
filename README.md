@@ -11,10 +11,14 @@
 ![Android](https://img.shields.io/badge/Android-7.0%20%E2%86%92%2016-3DDC84?logo=android&logoColor=white)
 [![Downloads](https://img.shields.io/github/downloads/F-e-n-y-x/JioTV-AndroidTV-/total?color=111113)](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/F-e-n-y-x)
+[![Support by UPI](https://img.shields.io/badge/Support-UPI-F0A12E)](#-support-jtv)
 
 <a href="https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest"><b>⬇️ Download stable (1.5.x)</b></a>
 &nbsp;·&nbsp;
 <a href="https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases"><b>🧪 Try the v2 beta</b></a>
+&nbsp;·&nbsp;
+<a href="#-support-jtv"><b>💚 Support JTV</b></a>
 
 </div>
 
@@ -374,6 +378,34 @@ The **"Everyday"** redesign for TV, phone and tablet:
 See the [Releases page](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases) for full notes and downloads.
 
 </details>
+
+---
+
+## 💚 Support JTV
+
+JTV is free, open source and built in spare time. If it's your everyday TV app, or saves you a set-top box, you can chip in. Contributions go into research (how Jio's streams, guide and replays work), test devices (TV boxes, sticks and remotes the app has to run on) and keeping the server and builds running.
+
+### 🌍 Anywhere in the world: GitHub Sponsors
+
+Monthly or one-time, by card, straight through GitHub (no fee taken by GitHub).
+
+<p align="center">
+  <a href="https://github.com/sponsors/F-e-n-y-x"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-%E2%9D%A4-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white&labelColor=0F1115" alt="Sponsor JTV on GitHub"></a>
+</p>
+
+### 🇮🇳 In India: UPI
+
+<p align="center">
+  <img src="screenshot/jtv-support-upi.svg" width="640" alt="Support JTV by UPI. Scan the QR code with any UPI app, or pay to the UPI ID ayushsoni2911@okaxis (Ayush Soni).">
+</p>
+
+| | |
+| :--- | :--- |
+| **UPI ID** | `ayushsoni2911@okaxis` |
+| **Name** | Ayush Soni |
+| **Apps** | Google Pay, PhonePe, Paytm, BHIM or any UPI app (India) |
+
+Can't send money? Starring the repo, [reporting a bug](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/issues) or telling a friend about JTV helps just as much.
 
 ---
 
