@@ -163,11 +163,14 @@ fun SearchScreen(
     val fieldFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // Opened by the remote's Search / mic key (from Home or the player): listen instead of typing. Keyed on
+    // the request, so it also fires when the Search tab is already on screen (phone), and only once.
+    val voiceReq = viewModel.voiceRequestAt.longValue
+    fun voiceJustAsked() = canSpeak && System.currentTimeMillis() - viewModel.voiceRequestAt.longValue < 3_000
+    LaunchedEffect(voiceReq) { if (voiceReq != 0L && voiceJustAsked()) speak() }
     LaunchedEffect(Unit) {
         runCatching { fieldFocus.requestFocus() }
-        // Opened by the remote's Search / mic key (from Home or the player): listen instead of typing.
-        if (viewModel.voiceOnOpen && canSpeak) { viewModel.voiceOnOpen = false; speak(); return@LaunchedEffect }
-        viewModel.voiceOnOpen = false
+        if (voiceJustAsked()) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
         keyboard?.show() // TV: focus alone doesn't open the on-screen keyboard
     }

@@ -600,7 +600,12 @@ fun TvPlayerScreen(
                 com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
             } else {
                 ownStream.only = retryCount.intValue > 0
-                com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                val own = com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
+                if (own.isFailure && ownStream.only && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber)) {
+                    ownStream.only = false
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+                } else own
             }
 
             if (result.isSuccess) {

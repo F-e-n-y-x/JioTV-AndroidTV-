@@ -438,7 +438,7 @@ fun MainNavigation() {
                         // Remote buttons: Guide / Search replace the player (Back then goes to Live).
                         onRemoteScreen = { a ->
                             pop()
-                            if (a == com.fenyx.jtv.data.RemoteAction.Search) mainViewModel.voiceOnOpen = true
+                            if (a == com.fenyx.jtv.data.RemoteAction.Search) mainViewModel.requestVoiceSearch()
                             backStack.add(if (a == com.fenyx.jtv.data.RemoteAction.Search) Search else Guide)
                         },
                         isActive = isTop,
@@ -452,7 +452,7 @@ fun MainNavigation() {
             mainViewModel = mainViewModel,
             onSettings = { onTab(PhoneTab.Settings) },
             onRemoteScreen = { a ->
-                if (a == com.fenyx.jtv.data.RemoteAction.Search) mainViewModel.voiceOnOpen = true
+                if (a == com.fenyx.jtv.data.RemoteAction.Search) mainViewModel.requestVoiceSearch()
                 onTab(if (a == com.fenyx.jtv.data.RemoteAction.Search) PhoneTab.Search else PhoneTab.Guide)
             },
         )
