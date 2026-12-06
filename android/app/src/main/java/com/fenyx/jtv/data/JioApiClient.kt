@@ -185,6 +185,14 @@ object JioApiClient {
     private val streamUrlCache = StreamUrlCache(maxEntries = 6, marginSec = 20)
 
     /**
+     * Third-party channels (Sony, Zee) whose outside link failed and then played from Jio's own stream:
+     * zaps within [OWN_STREAM_MEMORY_MS] go straight to Jio instead of waiting on the dead link again.
+     * Renewed by every Jio fetch for it (the token loop), so a playing channel never flips source.
+     */
+    private val ownStreamSince = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val OWN_STREAM_MEMORY_MS = 15 * 60_000L
+
+    /**
      * Resolves [channelId]'s live stream URL in the background and keeps it in [streamUrlCache] for
      * the next zap. Network only (geturl + the one-off manifest probe). Never refreshes credentials: a
      * prefetch that hits an expired token just gives up and the real zap handles it. Returns true
@@ -945,14 +953,16 @@ object JioApiClient {
             // Use the newest stored credentials (refreshed ahead of expiry if needed); the caller's copy
             // may be stale if a refresh happened since it read them.
             val authData = if (allowRefreshRetry) (ensureFreshAccessToken(context) ?: authData) else authData
-            if (catchup == null && useCache && thirdParty) {
+            val ownOnly = !thirdParty ||
+                (ownStreamSince[channelId]?.let { System.currentTimeMillis() - it < OWN_STREAM_MEMORY_MS } == true)
+            if (catchup == null && useCache && !ownOnly) {
                 streamUrlCache.take(channelId, authData.authToken)?.let {
                     Log.d(TAG, "Stream URL for $channelId from prefetch")
                     return@withContext Result.success(it)
                 }
             }
             // Catch-up always goes through Jio's geturl: the third-party feed is live only.
-            if (catchup == null && thirdParty && ZeeRepository.isZeeChannel(channelId)) {
+            if (catchup == null && !ownOnly && ZeeRepository.isZeeChannel(channelId)) {
                 // No forced refresh: getStreamDataForChannel re-fetches the live tokens itself once the
                 // token is expired. Forcing it on every zap reloaded all third-party playlists each time.
                 val streamData = ZeeRepository.getStreamDataForChannel(
@@ -1188,6 +1198,7 @@ object JioApiClient {
                     streamHeaders["Cookie"] = cookieStr
                 }
 
+                if (ownOnly && catchup == null && ZeeRepository.isZeeChannel(channelId)) ownStreamSince[channelId] = System.currentTimeMillis()
                 Result.success(StreamData(
                     streamUrl = streamUrl,
                     licenseUrl = licenseUrl,
