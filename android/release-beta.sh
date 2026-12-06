@@ -27,11 +27,15 @@ BADGING=$("$BT/aapt2" dump badging "$APK")
 
 OUT="$(mktemp -d)/JTV-$TAG.apk"
 cp "$APK" "$OUT"
+# The release page shows only this beta's notes: BETA_NOTES.md up to its "Earlier betas" part.
+NOTES="$(dirname "$OUT")/notes.md"
+awk '/^---$/ || /^## Earlier betas/{exit} {print}' ../.github/BETA_NOTES.md > "$NOTES"
+grep -q "^## New in" "$NOTES" || { echo "No '## New in' section in BETA_NOTES.md" >&2; exit 1; }
 
 run git push origin "$BRANCH"
 run git tag "$TAG"
 run git push origin "$TAG"
-run gh release create "$TAG" "$OUT" --title "JTV $TAG" --notes-file ../.github/BETA_NOTES.md --prerelease --target "$BRANCH"
+run gh release create "$TAG" "$OUT" --title "JTV $TAG" --notes-file "$NOTES" --prerelease --target "$BRANCH"
 
 # One beta at a time: delete the other beta pre-releases (same rule as build-apk.yml). Stable is never touched.
 gh release list -L 100 --json tagName,isPrerelease -q '.[] | select(.isPrerelease) | .tagName' |
