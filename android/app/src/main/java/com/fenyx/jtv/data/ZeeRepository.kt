@@ -776,6 +776,15 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         return nowSec >= (expSec - 120L)
     }
 
+    /**
+     * The live-token feed may only renew the token of the stream a channel already plays: same DASH file,
+     * new `__hdnea__`. It lists Sony channels too, with Jio's Widevine DASH links, which a SonyLIV HLS
+     * entry (no keys, isMpd = false) can't play (#33), and it has had channels pointing at another
+     * channel's file (&Pictures / &Pictures HD swapped).
+     */
+    internal fun tokenFits(zc: ZeeChannel, tokenUrl: String): Boolean =
+        zc.isMpd && zc.streamUrl.substringBefore('?') == tokenUrl.substringBefore('?')
+
     /** Fetches live Akamai tokens from the cookie source and updates in-memory channels. */
     fun fetchLiveTokens(context: Context): Int = applyLiveTokens(readLiveTokensJson(context, network = true))
 
@@ -846,7 +855,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
                     // Update existing channel if loaded
                     val existing = zeeChannelsMap[cid]
-                    if (existing != null) {
+                    if (existing != null && tokenFits(existing, furl)) {
                         val updated = existing.copy(streamUrl = furl, cookie = cookieStr)
                         zeeChannelsMap[existing.id] = updated
                         zeeChannelsMap[existing.channelNumber.toString()] = updated
@@ -890,7 +899,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
             // Check if liveTokensMap has an update for this channel ID
             val liveTok = liveTokensMap[zc.channelNumber.toString()] ?: liveTokensMap[zc.id]
-            if (liveTok != null && liveTok.streamUrl != zc.streamUrl) {
+            if (liveTok != null && liveTok.streamUrl != zc.streamUrl && tokenFits(zc, liveTok.streamUrl)) {
                 zc = zc.copy(streamUrl = liveTok.streamUrl, cookie = liveTok.cookie)
                 zeeChannelsMap[zc.id] = zc
                 zeeChannelsMap[zc.channelNumber.toString()] = zc

@@ -120,6 +120,8 @@
     <string name="settings_tunnel_desc">अगर पिक्चर रुक जाए या काली हो जाए तो बंद रखें। अगले चैनल से लागू होगा।</string>
 
     <!-- Account -->
+    <string name="settings_number">फ़ोन नंबर</string>
+    <string name="settings_number_desc">वह Jio नंबर जिससे यह डिवाइस साइन इन है।</string>
     <string name="settings_method">लॉग इन का तरीका</string>
     <string name="settings_method_server">अपना सर्वर</string>
     <string name="settings_method_jtv">एक्सेस कोड</string>

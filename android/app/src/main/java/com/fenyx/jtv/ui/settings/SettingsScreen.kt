@@ -107,6 +107,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val groupLanguageVariants by settingsManager.groupLanguageVariantsFlow.collectAsState(initial = true)
     val hideNotInPlan by settingsManager.hideNotInPlanFlow.collectAsState(initial = false)
     val setupMode by settingsManager.setupModeFlow.collectAsState(initial = null)
+    val authMobile by settingsManager.authMobileFlow.collectAsState(initial = "")
     val serverUrl by settingsManager.serverUrlFlow.collectAsState(initial = "")
     val themeMode by settingsManager.themeModeFlow.collectAsState(initial = null)
     val simple = settingsManager.uiModeFlow.collectAsState(initial = null).value == SettingsManager.UI_SIMPLE
@@ -354,6 +355,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         })
 
         if (jioEnabled && signedIn) add(SRow.Section(stringResource(R.string.settings_section_account)))
+        // #31: which Jio number this device is signed in with. Known for phone (OTP) sign-ins only.
+        if (jioEnabled && signedIn && authMobile.isNotEmpty()) add(SRow.Item("number", stringResource(R.string.settings_number),
+            value = maskMobile(authMobile), description = stringResource(R.string.settings_number_desc)) {})
         if (jioEnabled && signedIn) add(SRow.Item("method", stringResource(R.string.settings_method), value = stringResource(when (setupMode) {
             "server" -> R.string.settings_method_server
             "jtv" -> R.string.settings_method_jtv
@@ -651,9 +655,12 @@ private tailrec fun android.content.Context.findActivity(): android.app.Activity
 }
 
 /** Rows Simple mode keeps: looks, language, picture, backup, account and updates. */
+/** "98••••3210": enough to tell numbers apart without showing the whole number on a shared TV. */
+internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) + "•".repeat(m.length - 6) + m.takeLast(4)
+
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
-    "favSave", "favRestore", "method", "refresh", "signout", "version", "update",
+    "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update",
     "jiotv", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 

@@ -28,6 +28,10 @@ internal fun pastGuideRefetchDue(lastMs: Long?, nowMs: Long): Boolean =
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
+    /** When the remote's Search / mic key last opened Search: it then starts listening right away (#34). */
+    val voiceRequestAt = androidx.compose.runtime.mutableLongStateOf(0L)
+    fun requestVoiceSearch() { voiceRequestAt.longValue = System.currentTimeMillis() }
+
     /** A user-visible message in the app language (the application resources follow it; see AppLocale). */
     private fun str(@androidx.annotation.StringRes id: Int, vararg args: Any): String =
         getApplication<Application>().getString(id, *args)

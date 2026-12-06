@@ -541,6 +541,9 @@ fun TvPlayerScreen(
     // Set while the app is stopped in the background, so error / retry / timer paths don't re-prepare the
     // stopped player there; the return to the foreground loads a fresh stream.
     val background = remember { object { var stopped = false } }
+    // A retry (error or stuck load) plays Jio's own stream instead of a third-party one, and the token
+    // loop then keeps renewing that same stream. Reset by every zap (retryCount back to 0).
+    val ownStream = remember { object { var only = false } }
     LaunchedEffect(exoPlayer, playingChannel, prefsLoaded, streamRefreshTrigger, activeReplay) {
         if (background.stopped) return@LaunchedEffect
         val ch = playingChannel
@@ -595,7 +598,15 @@ fun TvPlayerScreen(
             val result = if (cu != null) {
                 // The channel the guide entry belongs to (not a language sibling): its srno is for it.
                 com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
-            } else com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+            } else {
+                ownStream.only = retryCount.intValue > 0
+                val own = com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
+                if (own.isFailure && ownStream.only && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber)) {
+                    ownStream.only = false
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+                } else own
+            }
 
             if (result.isSuccess) {
                 val streamData = result.getOrNull()!!
@@ -799,7 +810,7 @@ fun TvPlayerScreen(
             val res = if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
                 context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
             ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, ch.channelNumber.toString(), authData, useCache = false
+                context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
             )
             if (res.isSuccess) {
                 val newUrl = res.getOrNull()!!.streamUrl
