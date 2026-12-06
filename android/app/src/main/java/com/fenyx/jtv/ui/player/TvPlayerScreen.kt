@@ -195,6 +195,19 @@ fun TvPlayerScreen(
     val ui = remember { PlayerUi(PlayerOverlay.Banner) }
     // Live timeshift (DVR window) state for the seek bar, the Live button and "Behind live".
     val ts = remember { Timeshift() }
+    // Zap timing (logcat tag "ZapTime"): load start -> stream URL -> prepare -> READY -> first frame,
+    // plus where the URL came from. One line per live load, to see where a channel change spends time.
+    val zapT = remember { object {
+        var t0 = 0L; var url = 0L; var prep = 0L; var ready = 0L; var keys = 0L
+        var ch = ""; var via = ""; var reload = false; var open = false
+        fun ms(t: Long) = if (t == 0L) "-" else "${t - t0}"
+        fun log(frame: Long) {
+            if (!open) return
+            open = false
+            android.util.Log.i("ZapTime", "ch=$ch via=$via${if (reload) " reload" else ""} url=${ms(url)} prepare=${ms(prep)} " +
+                "drmKeys=${ms(keys)} ready=${ms(ready)} firstFrame=${ms(frame)} ms")
+        }
+    } }
     // Recorded-schedule channels ("VOD playout", e.g. some Sony Yay feeds): Jio's geturl returns the
     // CURRENT programme's file (SonyLIV, partner=jiotvvod), not a live stream. We start it at the
     // scheduled position and load the next file when it ends. Known from the URL at load, and from
@@ -471,7 +484,11 @@ fun TvPlayerScreen(
                 // A replay is a file too, but not a recorded-schedule channel (catch-up).
                 if (!w.isPlaceholder && !w.isLive && !vodItem && replayRef.value == null) vodItem = true
             }
+            override fun onRenderedFirstFrame() {
+                zapT.log(android.os.SystemClock.elapsedRealtime())
+            }
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY && zapT.open && zapT.ready == 0L) zapT.ready = android.os.SystemClock.elapsedRealtime()
                 // Catch-up: the replayed programme is over -> "Watch next programme" / "Go live".
                 if (state == Player.STATE_ENDED && replayRef.value != null) replayEnded = true
                 // Schedule file finished: Jio now hands out the next programme's file.
@@ -526,7 +543,13 @@ fun TvPlayerScreen(
             }
         }
         exoPlayer.addListener(listener)
-        onDispose { exoPlayer.removeListener(listener) }
+        val drmTiming = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onDrmKeysLoaded(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime) {
+                if (zapT.open && zapT.keys == 0L) zapT.keys = android.os.SystemClock.elapsedRealtime()
+            }
+        }
+        exoPlayer.addAnalyticsListener(drmTiming)
+        onDispose { exoPlayer.removeListener(listener); exoPlayer.removeAnalyticsListener(drmTiming) }
     }
 
     LaunchedEffect(playingChannel, quality) {
@@ -558,6 +581,11 @@ fun TvPlayerScreen(
         // right after it starts. NOTE: `quality` is deliberately NOT a key here — it does not change
         // the stream URL, only track selection, which the separate effect below applies live.
         if (ch != null && prefsLoaded) {
+            if (cu == null) zapT.apply {
+                reload = this.ch == ch.channelNumber.toString() && open.not() && t0 != 0L
+                t0 = android.os.SystemClock.elapsedRealtime(); url = 0L; prep = 0L; ready = 0L; keys = 0L
+                this.ch = ch.channelNumber.toString(); via = ""; open = true
+            } else zapT.open = false
             // Persist the representative (logical) channel for autoplay, not the language sibling, and
             // move it to the front of "Recent". These are DataStore disk writes, so they run in their
             // own child coroutine AFTER prepare() (or once the load has failed) instead of being
@@ -611,6 +639,7 @@ fun TvPlayerScreen(
             if (result.isSuccess) {
                 val streamData = result.getOrNull()!!
                 val finalUrl = streamData.streamUrl
+                zapT.url = android.os.SystemClock.elapsedRealtime(); zapT.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
                 tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
@@ -685,6 +714,7 @@ fun TvPlayerScreen(
                     exoPlayer.setMediaSource(mediaSource)
                     if (resumeMs > 0) exoPlayer.seekTo(resumeMs) // catch-up: same replay, same place
                     exoPlayer.prepare()
+                    zapT.prep = android.os.SystemClock.elapsedRealtime()
                     // Never un-pause the user, nor start sound behind Settings/Guide or in the background.
                     exoPlayer.playWhenReady = !userPaused && isActiveState.value &&
                         lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)

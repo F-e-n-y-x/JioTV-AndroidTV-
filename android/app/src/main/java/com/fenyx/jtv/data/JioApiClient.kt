@@ -249,6 +249,8 @@ object JioApiClient {
         val licenseHeaders: Map<String, String>,
         /** Not DASH and not known HLS (own-playlist links): the player detects the format itself. */
         val detectType: Boolean = false,
+        /** Where it came from, for the zap timing log: "jio-dash", "jio-hls+probe", "third-party", "prefetch/...". */
+        val via: String = "",
     )
 
     private fun readResponseBody(connection: HttpURLConnection, isError: Boolean = false): String {
@@ -958,7 +960,7 @@ object JioApiClient {
             if (catchup == null && useCache && !ownOnly) {
                 streamUrlCache.take(channelId, authData.authToken)?.let {
                     Log.d(TAG, "Stream URL for $channelId from prefetch")
-                    return@withContext Result.success(it)
+                    return@withContext Result.success(it.copy(via = "prefetch/${it.via}"))
                 }
             }
             // Catch-up always goes through Jio's geturl: the third-party feed is live only.
@@ -973,7 +975,7 @@ object JioApiClient {
                 // An expired third-party token falls through to Jio's own geturl: Jio carries many of
                 // these channels itself (Zee 24 Taas, issue #15), and the third-party tokens often die.
                 if (streamData != null && !isStreamTokenExpired(streamData.streamUrl)) {
-                    return@withContext Result.success(streamData)
+                    return@withContext Result.success(streamData.copy(via = "third-party"))
                 }
                 Log.i(TAG, "Third-party stream for $channelId unusable, trying Jio's own")
             }
@@ -1108,6 +1110,7 @@ object JioApiClient {
                     val hlsAlive = manifestAlive(hlsUrl, probeHeaders(hlsUrl))
                     useMpd = !hlsAlive && mpdUrl.isNotEmpty()
                 }
+                var probed = false
                 if (catchup == null && useMpd) {
                     val mode = streamModeCache[channelId]
                     if (mode == "hls" && hlsUsable) {
@@ -1115,6 +1118,7 @@ object JioApiClient {
                     } else if (mode == null) {
                         // Check DASH and HLS at the SAME time (was one after the other): the first open
                         // of a channel waits for one round trip instead of two.
+                        probed = true
                         val (mpdAlive, hlsAlive) = kotlinx.coroutines.coroutineScope {
                             val m = async(Dispatchers.IO) { manifestAlive(mpdUrl, probeHeaders(mpdUrl)) }
                             val h = async(Dispatchers.IO) { hlsUsable && manifestAlive(hlsUrl, probeHeaders(hlsUrl)) }
@@ -1134,6 +1138,7 @@ object JioApiClient {
                         }
                     }
                 } else if (catchup == null && hlsUsable && streamModeCache[channelId] == null) {
+                    probed = true
                     if (!manifestAlive(hlsUrl, probeHeaders(hlsUrl))) {
                         return@withContext Result.failure(ChannelUnavailableException(
                             "This channel is offline on Jio's servers right now (its stream isn't there). " +
@@ -1204,7 +1209,8 @@ object JioApiClient {
                     licenseUrl = licenseUrl,
                     isMpd = isMpd,
                     headers = streamHeaders,
-                    licenseHeaders = licenseHeaders
+                    licenseHeaders = licenseHeaders,
+                    via = (if (ownOnly) "jio-own" else "jio") + (if (isMpd) "-dash" else "-hls") + (if (probed) "+probe" else ""),
                 ))
             } else {
                 Log.e(TAG, "getStreamUrl failed: $responseCode")
