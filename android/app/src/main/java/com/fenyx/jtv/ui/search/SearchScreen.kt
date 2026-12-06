@@ -165,6 +165,9 @@ fun SearchScreen(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) {
         runCatching { fieldFocus.requestFocus() }
+        // Opened by the remote's Search / mic key (from Home or the player): listen instead of typing.
+        if (viewModel.voiceOnOpen && canSpeak) { viewModel.voiceOnOpen = false; speak(); return@LaunchedEffect }
+        viewModel.voiceOnOpen = false
         kotlinx.coroutines.delay(50)
         keyboard?.show() // TV: focus alone doesn't open the on-screen keyboard
     }

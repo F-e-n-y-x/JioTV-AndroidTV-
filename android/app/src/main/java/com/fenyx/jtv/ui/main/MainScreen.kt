@@ -354,7 +354,7 @@ fun MainScreen(
                     return@onPreviewKeyEvent true
                 }
                 com.fenyx.jtv.data.RemoteAction.Search -> {
-                    if (e.type == KeyEventType.KeyDown && n.repeatCount == 0) onSearchClick()
+                    if (e.type == KeyEventType.KeyDown && n.repeatCount == 0) { viewModel.voiceOnOpen = true; onSearchClick() }
                     return@onPreviewKeyEvent true
                 }
                 else -> {}

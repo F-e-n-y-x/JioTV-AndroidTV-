@@ -120,6 +120,8 @@
     <string name="settings_tunnel_desc">Keep off if the picture freezes or goes black. Applies to the next channel.</string>
 
     <!-- Account -->
+    <string name="settings_number">Phone number</string>
+    <string name="settings_number_desc">The Jio number this device is signed in with.</string>
     <string name="settings_method">Sign-in method</string>
     <string name="settings_method_server">Own server</string>
     <string name="settings_method_jtv">Access code</string>
