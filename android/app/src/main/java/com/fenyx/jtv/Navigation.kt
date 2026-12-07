@@ -51,6 +51,7 @@ import com.fenyx.jtv.ui.player.TvPlayerScreen
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 // Sentinel for "the persisted setup mode hasn't loaded yet" so we don't flash the chooser on launch.
@@ -212,6 +213,8 @@ fun MainNavigation() {
     androidx.compose.runtime.LaunchedEffect(autoplayLastChannel, lastChannelId, allChannels, isLoading) {
         when (autoplayLastChannel) {
             true -> {
+                // The state copy starts as null; read the stored value so a not-yet-loaded id isn't taken as "none saved" (#38).
+                val lastChannelId = lastChannelId ?: settingsManager.lastChannelIdFlow.first()
                 when {
                     hasAutoPlayed.value -> { /* already handled */ }
                     // No channel was ever saved (or auth was cleared) -> don't hang on the spinner,
@@ -232,6 +235,7 @@ fun MainNavigation() {
                         val channelIndex = allChannels.indexOfFirst { it.id == lastChannelId }
                         // A favourite/global channel may be absent from displayChannels (e.g. language filter): still open it.
                         val idx = inGroup ?: channelIndex.takeIf { it >= 0 }
+                        android.util.Log.i("Autoplay", "last=$lastChannelId group=$lastChannelGroup found=${idx != null} list=${allChannels.size}")
                         if (idx != null && session.value == null) {
                             // Group no longer holds the channel (e.g. unfavourited): play it from all.
                             openPlayer(idx, if (inGroup != null) lastChannelGroup else null)
@@ -239,7 +243,8 @@ fun MainNavigation() {
                     }
                     // Load finished but produced no channels (e.g. offline first run) -> fall through
                     // to the home screen instead of spinning forever.
-                    !isLoading -> hasAutoPlayed.value = true
+                    // The shown list is filtered off the main thread and can lag the loaded one: wait for it (#38).
+                    !isLoading && mainViewModel.allChannels.value.isEmpty() -> hasAutoPlayed.value = true
                 }
             }
             false -> hasAutoPlayed.value = true
