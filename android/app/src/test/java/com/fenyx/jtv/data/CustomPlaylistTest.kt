@@ -84,4 +84,31 @@ class CustomPlaylistTest {
         assertFalse("/movie/" in text || "/series/" in text || "orphan" in text)
         assertNull(CustomPlaylist.keepLive("#EXTM3U\nnot a playlist".lineSequence()))
     }
+
+    @Test fun xtreamApiEntryKeepsTheStreamIdKeyOfAGetPhpLink() {
+        val x = Playlist(id = "xxxx", name = "X", kind = Playlist.XTREAM, server = "http://iptv.example:8080", user = "user", pass = "pass", block = 1)
+        val api = "#EXTM3U\n" + CustomPlaylist.xtreamEntry("http://iptv.example:8080", "user", "pass", "ts", "101",
+            "Zee \"TV\" HD", "http://l/1.png", "zee.in", "Hindi", 4)
+        val zc = ZeeRepository.parseM3u(api, raw = true).single()
+        assertEquals("Zee TV HD", zc.name)
+        assertEquals("Hindi", zc.group)
+        assertEquals("http://iptv.example:8080/live/user/pass/101.ts", zc.streamUrl)
+        // Same channel number as the get.php link for stream 101, so favourites survive the switch.
+        val getPhp = CustomPlaylist.numbered(x, parse()).first { it.name == "Zee TV HD" }.channelNumber
+        assertEquals(getPhp, CustomPlaylist.numbered(x, listOf(zc)).single().channelNumber)
+    }
+
+    @Test fun playlistDrmTakesAWidevineLinkOrAJsonKeySet() {
+        fun lic(key: String) = CustomPlaylist.license(ZeeRepository.parseM3u(
+            "#EXTM3U\n#EXTINF:-1,A\n#KODIPROP:inputstream.adaptive.license_key=$key\nhttps://cdn.example/a.mpd\n", raw = true).single())
+        assertEquals("https://lic.example/wv?id=1", lic("https://lic.example/wv?id=1|User-Agent=x|R{SSM}|"))
+        val json = """{"keys":[{"kty":"oct","kid":"a","k":"b"}]}"""
+        assertEquals("jwk:$json", lic(json))
+        assertEquals("", lic(""))
+    }
+
+    @Test fun xtreamLoginWithOddCharactersStaysOneLinkSegment() {
+        val e = CustomPlaylist.xtreamEntry("http://h", "me", "p?s/w rd", "ts", "55", "N", "", "", "G", 0)
+        assertTrue(e.trim().endsWith("http://h/live/me/p%3Fs%2Fw%20rd/55.ts"))
+    }
 }

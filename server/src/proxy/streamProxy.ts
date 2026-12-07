@@ -231,7 +231,7 @@ export function isJioUpstream(raw: string): boolean {
     h.endsWith(".pages.dev") ||
     h.endsWith(".cloudfront.net") ||
     h.endsWith(".allinonereborn2.online") ||
-    h.endsWith("githubusercontent.com")
+    h === "githubusercontent.com" || h.endsWith(".githubusercontent.com")
   );
 }
 

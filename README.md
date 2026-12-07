@@ -92,14 +92,14 @@ A ground-up redesign called **"Everyday"**. It has a calm near-black or light lo
 ## 📥 Install
 
 1. Download the APK:
-   - **Latest:** `JTV-v2.0-beta.36.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+   - **Latest:** `JTV-v2.0-beta.37.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
    - **Older 1.5.x:** `JTV-v1.5.x.apk` from [Releases](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases).
 2. **Install it on your TV.**
    - The easiest way is to copy it to a USB stick and open it with a file manager such as **X-plore** or **File Commander**.
    - Or use ADB:
      ```bash
      adb connect <YOUR_TV_IP>:5555
-     adb install -r JTV-v1.5.8.apk
+     adb install -r JTV-v2.0-beta.37.apk
      ```
 3. **Sign in.** Use your Jio number and OTP, or connect to your own [JTV server](#%EF%B8%8F-companion-server-optional) with an access code.
 

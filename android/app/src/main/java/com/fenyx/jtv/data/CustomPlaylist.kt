@@ -90,7 +90,13 @@ object CustomPlaylist {
         val file = File(context.filesDir, fileName(p))
         if (url.isBlank()) null else {
             val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > FRESH_MS
-            val text = (if (network && (force || stale)) download(url, if (force) SAVE_MS else QUICK_MS)?.also { file.writeTextAtomically(it) } else null)
+            val timeout = if (force) SAVE_MS else QUICK_MS
+            // Xtream: the panel's API first (what other players use; many panels switch get.php off), get.php as the fallback.
+            // An unreachable Xtream host isn't asked twice (get.php would wait out a second timeout).
+            val fetched = if (network && (force || stale)) {
+                try { (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(url, timeout) } catch (e: java.io.IOException) { null }
+            } else null
+            val text = (fetched?.also { file.writeTextAtomically(it) })
                 ?: file.takeIf { it.exists() }?.readText()
             text?.let { numbered(p, ZeeRepository.parseM3u(it, raw = true)) }
         }
@@ -101,17 +107,35 @@ object CustomPlaylist {
 
     private fun fileName(p: Playlist) = "$FILE_PREFIX${p.id}.m3u"
 
+    /**
+     * The player's licence for an entry: `jwk:<json>` for ClearKey (`kid:key` pairs or a JSON key set),
+     * a Widevine licence link (Kodi's `https://…|headers…` keeps only the link), or "" when none.
+     */
+    internal fun license(zc: ZeeChannel): String {
+        val k = zc.licenseKey.trim()
+        return when {
+            k.isEmpty() -> ""
+            k.startsWith("{") && "\"keys\"" in k -> "jwk:$k"
+            // Kodi's {"<kid>":"<key>"} map.
+            k.startsWith("{") -> Regex(""""([0-9a-fA-F]{32})"\s*:\s*"([0-9a-fA-F]{32})"""").findAll(k)
+                .joinToString(",") { "${it.groupValues[1]}:${it.groupValues[2]}" }
+                .let { ZeeRepository.clearKeyToJwkJson(it) }.let { if (it.isEmpty()) "" else "jwk:$it" }
+            k.startsWith("http://", true) || k.startsWith("https://", true) -> k.substringBefore('|')
+            else -> ZeeRepository.clearKeyToJwkJson(k).let { if (it.isEmpty()) "" else "jwk:$it" }
+        }
+    }
+
     private fun toChannel(p: Playlist, zc: ZeeChannel): Channel {
-        val jwk = if (zc.licenseKey.isNotEmpty()) ZeeRepository.clearKeyToJwkJson(zc.licenseKey) else ""
+        val lic = license(zc)
         return Channel(
             id = zc.channelNumber.toString(),
             name = zc.name,
             logoUrl = zc.logoUrl,
             group = zc.group,
             streamUrl = "",
-            isDrm = jwk.isNotEmpty(),
+            isDrm = lic.isNotEmpty(),
             channelNumber = zc.channelNumber,
-            licenseUrl = if (jwk.isNotEmpty()) "jwk:$jwk" else null,
+            licenseUrl = lic.ifEmpty { null },
             language = zc.language,
             source = p.id,
             dialNumber = zc.stbNumber,
@@ -151,7 +175,6 @@ object CustomPlaylist {
         val n = channelId.toIntOrNull() ?: return null
         if (byNumber[n] == null) load(context, network = false)
         val zc = byNumber[n] ?: return null
-        val jwk = if (zc.licenseKey.isNotEmpty()) ZeeRepository.clearKeyToJwkJson(zc.licenseKey) else ""
         val headers = buildMap {
             if (zc.userAgent.isNotEmpty()) put("User-Agent", zc.userAgent)
             if (zc.referer.isNotEmpty()) put("Referer", zc.referer)
@@ -168,7 +191,7 @@ object CustomPlaylist {
         }
         return StreamData(
             streamUrl = zc.streamUrl,
-            licenseUrl = if (jwk.isNotEmpty()) "jwk:$jwk" else "",
+            licenseUrl = license(zc),
             isMpd = kind == 1,
             headers = headers,
             licenseHeaders = headers,
@@ -209,6 +232,68 @@ object CustomPlaylist {
     } catch (e: Exception) {
         Log.w(TAG, "Playlist download failed: ${e.javaClass.simpleName}")
         null
+    }
+
+    /**
+     * An Xtream login's live channels through `player_api.php` (categories + live streams), as M3U
+     * text, or null (wrong login, API off, timeout). Stream links are `/live/user/pass/<id>.<ext>`, so
+     * [numbered] keys them by the same stream id as get.php links and favourites survive.
+     */
+    private fun xtreamLive(p: Playlist, timeoutMs: Long): String? = try {
+        val base = Playlist.normalizeServer(p.server)
+        val q = "username=${java.net.URLEncoder.encode(p.user, "UTF-8")}&password=${java.net.URLEncoder.encode(p.pass, "UTF-8")}"
+        val client = Net.client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
+        fun <T> api(action: String, read: (android.util.JsonReader) -> T): T? =
+            client.newCall(Request.Builder().url("$base/player_api.php?$q&action=$action").header("User-Agent", "Mozilla/5.0").build()).execute().use { res ->
+                if (!res.isSuccessful) { Log.w(TAG, "Xtream $action: HTTP ${res.code}"); return@use null }
+                val r = android.util.JsonReader(res.body?.charStream() ?: return@use null)
+                // A refused login answers an object ({"user_info":{"auth":0}}), not a list.
+                if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) { Log.w(TAG, "Xtream $action: not a list (login refused?)"); return@use null }
+                read(r)
+            }
+        fun obj(r: android.util.JsonReader): Map<String, String> {
+            val m = HashMap<String, String>()
+            r.beginObject()
+            while (r.hasNext()) {
+                val k = r.nextName()
+                if (r.peek() == android.util.JsonToken.STRING || r.peek() == android.util.JsonToken.NUMBER) m[k] = r.nextString() else r.skipValue()
+            }
+            r.endObject()
+            return m
+        }
+        val cats = api("get_live_categories") { r ->
+            val m = HashMap<String, String>(); r.beginArray()
+            while (r.hasNext()) obj(r).let { o -> o["category_id"]?.let { id -> m[id] = o["category_name"].orEmpty() } }
+            m
+        }.orEmpty()
+        val ext = if (p.format == "m3u8") "m3u8" else "ts"
+        api("get_live_streams") { r ->
+            val out = StringBuilder("#EXTM3U\n"); var n = 0; r.beginArray()
+            while (r.hasNext() && n < MAX_CHANNELS) {
+                val o = obj(r)
+                val id = o["stream_id"] ?: continue
+                out.append(xtreamEntry(base, p.user, p.pass, ext, id, o["name"].orEmpty(), o["stream_icon"].orEmpty(),
+                    o["epg_channel_id"].orEmpty(), cats[o["category_id"]].orEmpty(), o["num"]?.toIntOrNull() ?: 0))
+                n++
+            }
+            if (n > 0) out.toString() else null
+        }
+    } catch (e: java.io.IOException) {
+        throw e // network down: the caller skips get.php
+    } catch (e: Exception) {
+        Log.w(TAG, "Xtream API failed: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /** One live channel as an M3U entry (quotes dropped from the attributes so the line still parses). */
+    internal fun xtreamEntry(base: String, user: String, pass: String, ext: String, id: String, name: String,
+                             logo: String, epgId: String, group: String, num: Int): String {
+        fun a(s: String) = s.replace("\"", "").replace("\n", " ").trim()
+        // A login with ?, #, / or spaces must not break the link (or the stream-id key in [numbered]).
+        fun seg(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        val chno = if (num > 0) " tvg-chno=\"$num\"" else ""
+        return "#EXTINF:-1 tvg-id=\"${a(epgId)}\" tvg-name=\"${a(name)}\" tvg-logo=\"${a(logo)}\" group-title=\"${a(group)}\"$chno,${a(name)}\n" +
+            "$base/live/${seg(user)}/${seg(pass)}/$id.$ext\n"
     }
 
     /** The live entries of an M3U, as M3U text (null when none); see [download]. */

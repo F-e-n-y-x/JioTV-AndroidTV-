@@ -3,7 +3,7 @@ androidGradlePlugin = "9.5.3"
 androidxCore = "1.19.1"
 androidxLifecycle = "2.11.1"
 androidxActivity = "1.13.0"
-androidxComposeBom = "2026.11.01"
+androidxComposeBom = "2026.12.00"
 androidxTest = "1.7.0"
 androidxTestExt = "1.3.0"
 androidxTestRunner = "1.7.0"
@@ -22,13 +22,13 @@ datastore = "1.3.0"
 # bigger APK) and drops ImageLoader.Builder.respectCacheHeaders(false) — the "never re-validate logos"
 # optimization we rely on — for no benefit at our single AsyncImage usage.
 coil = "2.7.0"
-# Same OkHttp that Coil 2.7 and media3-datasource-okhttp already pull in; declared so the shared
-# client (data/Net.kt) doesn't depend on a transitive version.
-okhttp = "4.12.0"
-# Baseline Profile tooling. The plugin is on a 1.5.0-alpha because the stable 1.4.x line is
-# incompatible with AGP 9.2's new DSL; 1.5.0-alpha adds AGP 9.x support. uiautomator/profileinstaller
-# are stable. Generation requires an API 33+ device/emulator (see :baselineprofile).
-baselineProfile = "1.5.0-alpha07"
+# Same OkHttp 4.12 line that Coil 2.7 and media3-datasource-okhttp pull in; declared so the shared
+# client (data/Net.kt) doesn't depend on a transitive version. 4.12.1 distrusts compromised eMudhra
+# intermediates (matters on AOSP boxes without Play Services); Jio's hosts chain to GoDaddy/GlobalSign.
+okhttp = "4.12.1"
+# Baseline Profile tooling. 1.5.0 is the first stable line that supports AGP 9.x's DSL (1.4.x didn't).
+# uiautomator/profileinstaller are stable. Generation requires an API 33+ device/emulator (see :baselineprofile).
+baselineProfile = "1.5.0"
 uiautomator = "2.4.0"
 profileinstaller = "1.4.1"
 

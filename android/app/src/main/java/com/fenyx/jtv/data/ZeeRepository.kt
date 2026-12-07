@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +49,8 @@ object ZeeRepository {
     private val liveTokensMap = ConcurrentHashMap<String, LiveTokenInfo>()
     private val zeeChannelsMap = ConcurrentHashMap<String, ZeeChannel>()
     @Volatile private var lastExpiredRefreshMs = 0L
+    @Volatile private var lastAheadRefreshMs = 0L
+    private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     data class ZeeChannelMeta(
         val channelId: Int,
@@ -762,7 +765,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
     /**
      * Checks if Akamai token (__hdnea__) in streamUrl or cookie is expired or expiring within 2 minutes.
      */
-    fun isTokenExpired(streamUrl: String?, cookie: String?): Boolean {
+    fun isTokenExpired(streamUrl: String?, cookie: String?, marginSec: Long = 120L): Boolean {
         val token = when {
             !streamUrl.isNullOrEmpty() && streamUrl.contains("__hdnea__=") ->
                 streamUrl.substringAfter("__hdnea__=").substringBefore("&")
@@ -773,7 +776,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         val expMatch = Regex("""exp=(\d+)""").find(token) ?: return false
         val expSec = expMatch.groupValues[1].toLongOrNull() ?: return false
         val nowSec = JioClock.nowMs() / 1000L
-        return nowSec >= (expSec - 120L)
+        return nowSec >= (expSec - marginSec)
     }
 
     /**
@@ -851,17 +854,19 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                     val expMatch = Regex("""exp=(\d+)""").find(token)
                     val expSec = expMatch?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
-                    liveTokensMap[cid] = LiveTokenInfo(furl, cookieStr, expSec)
-
-                    // Update existing channel if loaded
-                    val existing = zeeChannelsMap[cid]
-                    if (existing != null && tokenFits(existing, furl)) {
-                        val updated = existing.copy(streamUrl = furl, cookie = cookieStr)
-                        zeeChannelsMap[existing.id] = updated
-                        zeeChannelsMap[existing.channelNumber.toString()] = updated
-                        zeeChannelsMap["zee_${existing.channelNumber}"] = updated
-                        count++
-                    }
+                    // Keyed by the stream's own file, not the feed's channel id: the feed numbers some
+                    // channels differently (it has &Pictures HD as 1839, the app 185), and by id the
+                    // token never reached the channel, whose link then always expired.
+                    liveTokensMap[furl.substringBefore('?')] = LiveTokenInfo(furl, cookieStr, expSec)
+                }
+                for (existing in zeeChannelsMap.values.distinct()) {
+                    val tok = liveTokensMap[existing.streamUrl.substringBefore('?')] ?: continue
+                    if (!tokenFits(existing, tok.streamUrl) || tok.streamUrl == existing.streamUrl) continue
+                    val updated = existing.copy(streamUrl = tok.streamUrl, cookie = tok.cookie)
+                    zeeChannelsMap[existing.id] = updated
+                    zeeChannelsMap[existing.channelNumber.toString()] = updated
+                    zeeChannelsMap["zee_${existing.channelNumber}"] = updated
+                    count++
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to parse cookie json: ${e.message}")
@@ -891,14 +896,21 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         // An expired token re-fetches the live tokens at most once a minute: when the source itself
         // only has expired tokens (xplor HD 300322), the caller gets a clear error instead of a loop.
         val now = System.currentTimeMillis()
+        // Renew the feed's tokens in the background while this one still has a while to go, so a zap
+        // doesn't wait on downloading the token feed when they run out (every ~6 h).
+        if (isManagedToken && !expired && !forceRefresh && now - lastAheadRefreshMs > 5 * 60_000L &&
+            isTokenExpired(zc.streamUrl, zc.cookie, marginSec = 20 * 60L)) {
+            lastAheadRefreshMs = now
+            background.launch { runCatching { fetchLiveTokens(context) } }
+        }
         if (isManagedToken && (forceRefresh || (expired && now - lastExpiredRefreshMs > 60_000L))) {
             if (!forceRefresh) lastExpiredRefreshMs = now
             Log.i(TAG, "Refreshing token for ${zc.name} (id=$channelId, force=$forceRefresh, expired=$expired)...")
             fetchLiveTokens(context)
             zc = zeeChannelsMap[channelId] ?: zeeChannelsMap[cleanId] ?: zc
 
-            // Check if liveTokensMap has an update for this channel ID
-            val liveTok = liveTokensMap[zc.channelNumber.toString()] ?: liveTokensMap[zc.id]
+            // Check if liveTokensMap has an update for this channel's stream
+            val liveTok = liveTokensMap[zc.streamUrl.substringBefore('?')]
             if (liveTok != null && liveTok.streamUrl != zc.streamUrl && tokenFits(zc, liveTok.streamUrl)) {
                 zc = zc.copy(streamUrl = liveTok.streamUrl, cookie = liveTok.cookie)
                 zeeChannelsMap[zc.id] = zc

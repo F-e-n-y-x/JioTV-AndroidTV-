@@ -1,17 +1,33 @@
-# JTV 2.0 beta 36
+# JTV 2.0 beta 37
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.36.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.37.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 36
+## New in beta 37
+- **Zee channels no longer show YRF Music (#30, #35, #36).** For some Zee channels (&Pictures HD, &TV HD, Zee Bangla, Zee Marathi, Zee Yuva, Zee Cinemalu, Zing), Jio sends YRF Music inside their high-quality stream. The app now plays Jio's other stream for Zee channels, which shows the real channel. It goes up to 720p; channels the outside Zee source carries still start in 1080p.
+- **&Pictures HD and &Pictures use the 1080p outside stream again.** The outside source numbers these two the other way round from the app, so since beta 36 their links always expired and they fell back to Jio. Fixed.
+- **Start with last channel works again (#38).** Since beta 35 the app often opened the channel list instead of playing your last channel. Fixed.
+- **Xtream logins load (#37).** Playlists now sign in the way other IPTV players do. Many servers that showed "Couldn't load" now work. Passwords with symbols or spaces also work.
+- **More DRM playlists play (#37).** Playlist channels with a Widevine licence link, or ClearKey keys written as JSON, now play instead of loading forever.
+- **Fixes:**
+  - Settings can no longer crash after restoring a backup.
+  - Changing the app language no longer opens the player.
+  - The Guide says when there are no channels instead of loading forever.
+  - Changing quality no longer hides an error behind a black screen.
+  - Typing a channel number on a playlist channel starts from its own number.
+  - Xtream passwords are no longer written to the device log.
+- **Library updates:** OkHttp 4.12.1 (security fix), Compose and Baseline Profile updates.
+- **Server (Docker):** the outside token feed can no longer move a channel onto another stream, and the stream proxy no longer accepts look-alike web addresses. Rebuild your server to get these.
+
+---
+
+## Earlier betas
+
+### Beta 36
 - **Sony channels play again (#33).** Sony Aath, Sony SAB HD, SET HD, Sony PIX HD, Sony Pal, Sony Marathi and several Sony Sports Ten channels stopped with "The picture stopped". A source the app uses for Sony channels started sending links the app couldn't play. Fixed.
 - **Channels with a dead outside link switch to Jio's own stream (#30).** Some Sony and Zee channels come from outside sources, and some of those links have stopped working (Sony SAB, SET, Sony MAX HD and others). The app now switches to Jio's own stream for that channel. The first time takes a second or two longer; for the next 15 minutes the channel starts straight from Jio.
 - **A channel can't be moved onto another channel's stream.** The outside source can only renew a channel's own stream, never point it at a different one. This guards against things like Zee TV HD showing another channel (#30).
 - **Voice search from anywhere (#34).** The remote's mic or Search button on Home or while watching now opens Search and starts listening straight away.
 - **Your Jio number in Settings (#31).** Settings → Account shows the number this device is signed in with, partly hidden (like 98••••3210). Shown for phone-number (OTP) sign-ins.
-
----
-
-## Earlier betas
 
 ### Beta 35
 - **Your own playlists (#19, #22).** Settings → **Playlists** (at the top) takes up to 10 playlists: an M3U link or an Xtream login (server, username, password). Each playlist gets its own section on Home, with its own categories and its own channel numbers, so it never mixes with or changes your JioTV channels. You can turn a playlist off or remove it at any time.

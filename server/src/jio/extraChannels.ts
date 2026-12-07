@@ -33,7 +33,8 @@ const ZEE_M3U_URL = "https://raw.githubusercontent.com/rathee-ashish/zee-playlis
 const SONY_M3U_URL = "https://vk-playlist.pages.dev/sony.m3u";
 const LIVE_COOKIE_URL = "https://allinonereborn2.online/jtv-fetch/jstarcookie/cookie.json";
 
-const CACHE_FILE_NAME = "extra_channels_cache.json";
+// v2: v1 copies could hold channels the token feed moved onto another stream (see tokenFits).
+const CACHE_FILE_NAME = "extra_channels_cache_v2.json";
 const COOKIE_CACHE_FILE_NAME = "extra_cookies_cache.json";
 
 const CHANNEL_METADATA: Record<string, ChannelMeta> = {
@@ -489,7 +490,7 @@ function parseM3u(content: string): ExtraChannel[] {
     } else if (!rawLine.startsWith("#") && (rawLine.startsWith("http://") || rawLine.startsWith("https://"))) {
       let streamUrl = rawLine;
       if (streamUrl.includes("?|")) {
-        const parts = streamUrl.split("?\\|");
+        const parts = streamUrl.split("?|");
         streamUrl = parts[0];
       }
       if (streamUrl.toLowerCase().includes(".mpd")) {
@@ -606,7 +607,7 @@ export async function fetchLiveTokens(): Promise<number> {
 
       // Update active in-memory channel if present
       const existing = extraChannelsMap.get(cid);
-      if (existing) {
+      if (existing && tokenFits(existing, furl)) {
         existing.streamUrl = furl;
         existing.cookie = cookieStr;
         count++;
@@ -766,13 +767,21 @@ export async function getExtraChannel(channelId: string): Promise<ExtraChannel |
   if (isTokenExpired(ch.streamUrl, ch.cookie)) {
     await fetchLiveTokens();
     const live = liveCookiesMap.get(String(ch.channelNumber)) || liveCookiesMap.get(cleanId);
-    if (live) {
+    if (live && tokenFits(ch, live.streamUrl)) {
       ch.streamUrl = live.streamUrl;
       ch.cookie = live.cookie;
     }
   }
 
   return ch;
+}
+
+/**
+ * The token feed may only renew a channel's own DASH file: it has listed channels with another
+ * channel's or Jio's Widevine link (#30, #33), which must never replace the playlist's stream.
+ */
+export function tokenFits(ch: { isMpd?: boolean; streamUrl: string }, tokenUrl: string): boolean {
+  return !!ch.isMpd && ch.streamUrl.split("?")[0] === tokenUrl.split("?")[0];
 }
 
 export async function getExtraChannels(): Promise<Channel[]> {
