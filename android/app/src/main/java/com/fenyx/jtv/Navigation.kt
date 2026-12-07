@@ -201,7 +201,8 @@ fun MainNavigation() {
     val autoplayLastChannel by settingsManager.autoplayLastChannelFlow.collectAsState(initial = null)
     val lastChannelId by settingsManager.lastChannelIdFlow.collectAsState(initial = null)
     val lastChannelGroup by settingsManager.lastChannelGroupFlow.collectAsState(initial = null)
-    val hasAutoPlayed = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // Saveable: an activity recreate (app language, device type) must not autoplay over Settings.
+    val hasAutoPlayed = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     // Autoplay asks for the channel load once; a load that ends empty then falls through to home.
     val autoplayFetchRequested = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     // Use the COLLAPSED (display) list the player actually navigates, and wait for it to be populated
@@ -311,6 +312,7 @@ fun MainNavigation() {
         if (authData != null) hadAuth.value = true
         else if (hadAuth.value) {
             session.value = null; hadAuth.value = false
+            backStack.removeAll { it is Player } // TV: the old player must not come back on Back after signing in again
             com.fenyx.jtv.data.WatchNext.clear(context)
         }
     }

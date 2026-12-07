@@ -255,9 +255,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             description = stringResource(R.string.settings_mode_desc)) {
             scope.launch { settingsManager.setUiMode(if (simple) SettingsManager.UI_ADVANCED else SettingsManager.UI_SIMPLE) }
         })
-        add(SRow.Item("theme", stringResource(R.string.settings_appearance), value = themes.first { it.first == themeValue }.second) { sheet = Sheet.Theme })
+        add(SRow.Item("theme", stringResource(R.string.settings_appearance), value = (themes.firstOrNull { it.first == themeValue } ?: themes.first()).second) { sheet = Sheet.Theme })
         add(SRow.Item("deviceType", stringResource(R.string.settings_device_type),
-            value = deviceTypes.first { it.first == deviceTypeValue }.second,
+            value = (deviceTypes.firstOrNull { it.first == deviceTypeValue } ?: deviceTypes.first()).second,
             description = stringResource(R.string.settings_device_type_desc)) { sheet = Sheet.DeviceType })
         add(SRow.Item("appLanguage", stringResource(R.string.settings_app_language),
             value = appLanguages.firstOrNull { it.first == appLanguageValue }?.second ?: appLanguages[0].second,
@@ -274,7 +274,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         add(SRow.Item("start", stringResource(R.string.settings_start), value = stringResource(if (autoplayLastChannel) R.string.settings_start_last else R.string.settings_start_list),
             description = stringResource(R.string.settings_start_desc)) { sheet = Sheet.StartWith })
         if (isTv) add(SRow.Item("openOnStart", stringResource(R.string.settings_open_on_start),
-            value = openOnStartOptions.first { it.first == openOnStart }.second,
+            value = (openOnStartOptions.firstOrNull { it.first == openOnStart } ?: openOnStartOptions.first()).second,
             description = if (openOnStart != com.fenyx.jtv.AutoStart.OFF && !canAutoOpen)
                 stringResource(R.string.settings_open_on_start_needs, context.packageName)
             else stringResource(R.string.settings_open_on_start_desc)) { sheet = Sheet.OpenOnStart })

@@ -326,7 +326,11 @@ fun GuideScreen(
                 if (channels.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         JText(
-                            if (isLoading || allChannels.isEmpty()) stringResource(R.string.guide_loading_channels) else stringResource(R.string.guide_no_channels_in_category),
+                            when {
+                                isLoading -> stringResource(R.string.guide_loading_channels)
+                                allChannels.isEmpty() -> stringResource(R.string.home_no_channels_found) // load ended empty: not "loading" forever
+                                else -> stringResource(R.string.guide_no_channels_in_category)
+                            },
                             20.sp, color = c.t2,
                         )
                     }
