@@ -212,6 +212,7 @@ fun MainNavigation() {
     val isLoading by mainViewModel.isLoading.collectAsState()
 
     androidx.compose.runtime.LaunchedEffect(autoplayLastChannel, lastChannelId, allChannels, isLoading) {
+        android.util.Log.d("Autoplay", "on=$autoplayLastChannel last=$lastChannelId list=${allChannels.size} loading=$isLoading done=${hasAutoPlayed.value}")
         when (autoplayLastChannel) {
             true -> {
                 // The state copy starts as null; read the stored value so a not-yet-loaded id isn't taken as "none saved" (#38).

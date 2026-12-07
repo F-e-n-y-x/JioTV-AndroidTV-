@@ -374,6 +374,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             Log.d("MainViewModel", "Channels already loaded, skipping fetch")
             return
         }
+        // Loading from the moment it's asked for, not only on the network path: start-with-last-channel
+        // read "not loading + no channels" before the saved list arrived and gave up (#38).
+        _isLoading.value = true
 
         viewModelScope.launch {
             _error.value = null
