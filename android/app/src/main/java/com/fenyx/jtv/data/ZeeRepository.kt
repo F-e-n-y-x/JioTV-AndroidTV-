@@ -854,17 +854,19 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                     val expMatch = Regex("""exp=(\d+)""").find(token)
                     val expSec = expMatch?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
-                    liveTokensMap[cid] = LiveTokenInfo(furl, cookieStr, expSec)
-
-                    // Update existing channel if loaded
-                    val existing = zeeChannelsMap[cid]
-                    if (existing != null && tokenFits(existing, furl)) {
-                        val updated = existing.copy(streamUrl = furl, cookie = cookieStr)
-                        zeeChannelsMap[existing.id] = updated
-                        zeeChannelsMap[existing.channelNumber.toString()] = updated
-                        zeeChannelsMap["zee_${existing.channelNumber}"] = updated
-                        count++
-                    }
+                    // Keyed by the stream's own file, not the feed's channel id: the feed numbers some
+                    // channels differently (it has &Pictures HD as 1839, the app 185), and by id the
+                    // token never reached the channel, whose link then always expired.
+                    liveTokensMap[furl.substringBefore('?')] = LiveTokenInfo(furl, cookieStr, expSec)
+                }
+                for (existing in zeeChannelsMap.values.distinct()) {
+                    val tok = liveTokensMap[existing.streamUrl.substringBefore('?')] ?: continue
+                    if (!tokenFits(existing, tok.streamUrl) || tok.streamUrl == existing.streamUrl) continue
+                    val updated = existing.copy(streamUrl = tok.streamUrl, cookie = tok.cookie)
+                    zeeChannelsMap[existing.id] = updated
+                    zeeChannelsMap[existing.channelNumber.toString()] = updated
+                    zeeChannelsMap["zee_${existing.channelNumber}"] = updated
+                    count++
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to parse cookie json: ${e.message}")
@@ -907,8 +909,8 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
             fetchLiveTokens(context)
             zc = zeeChannelsMap[channelId] ?: zeeChannelsMap[cleanId] ?: zc
 
-            // Check if liveTokensMap has an update for this channel ID
-            val liveTok = liveTokensMap[zc.channelNumber.toString()] ?: liveTokensMap[zc.id]
+            // Check if liveTokensMap has an update for this channel's stream
+            val liveTok = liveTokensMap[zc.streamUrl.substringBefore('?')]
             if (liveTok != null && liveTok.streamUrl != zc.streamUrl && tokenFits(zc, liveTok.streamUrl)) {
                 zc = zc.copy(streamUrl = liveTok.streamUrl, cookie = liveTok.cookie)
                 zeeChannelsMap[zc.id] = zc
