@@ -216,6 +216,9 @@ object JioApiClient {
         return streamUrlCache.put(channelId, data, authData.authToken)
     }
 
+    /** Drops [channelId]'s own-stream memory; true when there was one. */
+    fun forgetOwnStream(channelId: String): Boolean = ownStreamSince.remove(channelId) != null
+
     /** Drops [channelId]'s prefetched URL (e.g. its stream failed). */
     fun invalidateStreamUrl(channelId: String) = streamUrlCache.remove(channelId)
 

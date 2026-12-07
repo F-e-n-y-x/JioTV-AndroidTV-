@@ -131,7 +131,7 @@ class EpgRepository(private val context: Context) {
         val twelveHoursMs = 12 * 60 * 60 * 1000L
 
         if (forceRefresh || !cacheFile.exists() || (System.currentTimeMillis() - cacheFile.lastModified() > twelveHoursMs)) {
-            Log.d(TAG, "Downloading EPG from $urlStr")
+            Log.d(TAG, "Downloading EPG from ${urlStr.substringBefore('?')}") // the query can hold an Xtream login
             _syncStatus.value = EpgSyncStatus.DOWNLOADING
             var connection: HttpURLConnection? = null
             try {

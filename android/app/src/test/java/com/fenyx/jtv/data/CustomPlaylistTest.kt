@@ -106,4 +106,9 @@ class CustomPlaylistTest {
         assertEquals("jwk:$json", lic(json))
         assertEquals("", lic(""))
     }
+
+    @Test fun xtreamLoginWithOddCharactersStaysOneLinkSegment() {
+        val e = CustomPlaylist.xtreamEntry("http://h", "me", "p?s/w rd", "ts", "55", "N", "", "", "G", 0)
+        assertTrue(e.trim().endsWith("http://h/live/me/p%3Fs%2Fw%20rd/55.ts"))
+    }
 }

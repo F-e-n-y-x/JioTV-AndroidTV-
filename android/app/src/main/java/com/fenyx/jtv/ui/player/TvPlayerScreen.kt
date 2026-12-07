@@ -552,10 +552,12 @@ fun TvPlayerScreen(
         onDispose { exoPlayer.removeListener(listener); exoPlayer.removeAnalyticsListener(drmTiming) }
     }
 
-    LaunchedEffect(playingChannel, quality) {
-        retryCount.intValue = 0 // Reset retries on intentional channel/language/quality change
+    LaunchedEffect(playingChannel) {
+        retryCount.intValue = 0 // Reset retries on intentional channel/language change
         playbackError = null
     }
+    // A quality change doesn't reload the stream, so it must not hide an error (that left a black screen).
+    LaunchedEffect(quality) { retryCount.intValue = 0 }
 
     // Keyed on exoPlayer too: if the player is rebuilt (e.g. saved buffer/decoder/tunneling prefs load
     // a moment after open, or the hardware-decoder toggle changes), the NEW instance must be given the
@@ -630,7 +632,9 @@ fun TvPlayerScreen(
                 ownStream.only = retryCount.intValue > 0
                 val own = com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
                 // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
-                if (own.isFailure && ownStream.only && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber)) {
+                // Also when the 15-minute memory sent it to Jio: forget it, so the fallback really asks the third party.
+                if (own.isFailure && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber) &&
+                    (ownStream.only || com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber))) {
                     ownStream.only = false
                     com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
                 } else own
@@ -648,7 +652,8 @@ fun TvPlayerScreen(
                 replayEnded = false
                 keyHeadersHolder.set(if (streamData.isMpd) emptyMap() else streamData.licenseHeaders)
 
-                android.util.Log.d("TvPlayer", "Loading stream: ${finalUrl.substringBefore('?')} (isMpd: ${streamData.isMpd})")
+                // Host only: Xtream links carry the login in the path.
+                android.util.Log.d("TvPlayer", "Loading stream: ${android.net.Uri.parse(finalUrl).host} (isMpd: ${streamData.isMpd})")
 
                 val mediaItemBuilder = MediaItem.Builder()
                     .setUri(finalUrl)
@@ -1520,7 +1525,7 @@ fun TvPlayerScreen(
             com.fenyx.jtv.data.RemoteAction.NumberEntry -> {
                 if (ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu || ov == PlayerOverlay.Browse) ui.overlay = PlayerOverlay.None
                 ui.numberMiss = null
-                ui.number = (currentChannel?.channelNumber?.takeIf { it > 0 } ?: 1).toString().take(4)
+                ui.number = (currentChannel?.shownNo?.takeIf { it > 0 } ?: 1).toString().take(4) // playlist channels: their own number, not 50000+
                 numberPicker = true
                 restartPickerTimer()
             }

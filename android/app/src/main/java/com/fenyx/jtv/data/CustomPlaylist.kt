@@ -92,7 +92,10 @@ object CustomPlaylist {
             val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > FRESH_MS
             val timeout = if (force) SAVE_MS else QUICK_MS
             // Xtream: the panel's API first (what other players use; many panels switch get.php off), get.php as the fallback.
-            val fetched = if (network && (force || stale)) (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(url, timeout) else null
+            // An unreachable Xtream host isn't asked twice (get.php would wait out a second timeout).
+            val fetched = if (network && (force || stale)) {
+                try { (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(url, timeout) } catch (e: java.io.IOException) { null }
+            } else null
             val text = (fetched?.also { file.writeTextAtomically(it) })
                 ?: file.takeIf { it.exists() }?.readText()
             text?.let { numbered(p, ZeeRepository.parseM3u(it, raw = true)) }
@@ -113,6 +116,10 @@ object CustomPlaylist {
         return when {
             k.isEmpty() -> ""
             k.startsWith("{") && "\"keys\"" in k -> "jwk:$k"
+            // Kodi's {"<kid>":"<key>"} map.
+            k.startsWith("{") -> Regex(""""([0-9a-fA-F]{32})"\s*:\s*"([0-9a-fA-F]{32})"""").findAll(k)
+                .joinToString(",") { "${it.groupValues[1]}:${it.groupValues[2]}" }
+                .let { ZeeRepository.clearKeyToJwkJson(it) }.let { if (it.isEmpty()) "" else "jwk:$it" }
             k.startsWith("http://", true) || k.startsWith("https://", true) -> k.substringBefore('|')
             else -> ZeeRepository.clearKeyToJwkJson(k).let { if (it.isEmpty()) "" else "jwk:$it" }
         }
@@ -271,6 +278,8 @@ object CustomPlaylist {
             }
             if (n > 0) out.toString() else null
         }
+    } catch (e: java.io.IOException) {
+        throw e // network down: the caller skips get.php
     } catch (e: Exception) {
         Log.w(TAG, "Xtream API failed: ${e.javaClass.simpleName}")
         null
@@ -280,9 +289,11 @@ object CustomPlaylist {
     internal fun xtreamEntry(base: String, user: String, pass: String, ext: String, id: String, name: String,
                              logo: String, epgId: String, group: String, num: Int): String {
         fun a(s: String) = s.replace("\"", "").replace("\n", " ").trim()
+        // A login with ?, #, / or spaces must not break the link (or the stream-id key in [numbered]).
+        fun seg(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         val chno = if (num > 0) " tvg-chno=\"$num\"" else ""
         return "#EXTINF:-1 tvg-id=\"${a(epgId)}\" tvg-name=\"${a(name)}\" tvg-logo=\"${a(logo)}\" group-title=\"${a(group)}\"$chno,${a(name)}\n" +
-            "$base/live/$user/$pass/$id.$ext\n"
+            "$base/live/${seg(user)}/${seg(pass)}/$id.$ext\n"
     }
 
     /** The live entries of an M3U, as M3U text (null when none); see [download]. */
