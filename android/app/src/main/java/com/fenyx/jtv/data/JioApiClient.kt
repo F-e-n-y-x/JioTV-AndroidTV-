@@ -190,6 +190,17 @@ object JioApiClient {
      * Renewed by every Jio fetch for it (the token loop), so a playing channel never flips source.
      */
     private val ownStreamSince = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Jio's Zee-network channels (Zee, &, Zing). shortcut: Jio's ids as of 2026-12-07; add new Zee
+     * channels here if one shows YRF Music.
+     */
+    internal val ZEE_NETWORK_IDS = setOf(
+        "153", "165", "167", "185", "413", "414", "442", "445", "464", "472", "484", "487", "488", "504",
+        "572", "585", "625", "628", "652", "654", "657", "658", "659", "661", "722", "724", "929", "1351",
+        "1358", "1360", "1691", "1745", "1746", "1751", "1839", "2256", "2742", "2757", "3031", "3051",
+        "3476", "9030",
+    )
     private const val OWN_STREAM_MEMORY_MS = 15 * 60_000L
 
     /**
@@ -1110,6 +1121,9 @@ object JioApiClient {
                     val hlsAlive = manifestAlive(hlsUrl, probeHeaders(hlsUrl))
                     useMpd = !hlsAlive && mpdUrl.isNotEmpty()
                 }
+                // Jio swaps YRF Music into Zee channels' DASH (same bytes as YRF's own stream) while their
+                // HLS still carries the channel (#30, #35, #36): live Zee channels use HLS.
+                if (catchup == null && hlsUsable && channelId in ZEE_NETWORK_IDS) useMpd = false
                 var probed = false
                 if (catchup == null && useMpd) {
                     val mode = streamModeCache[channelId]
