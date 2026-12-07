@@ -99,7 +99,7 @@ A ground-up redesign called **"Everyday"**. It has a calm near-black or light lo
    - Or use ADB:
      ```bash
      adb connect <YOUR_TV_IP>:5555
-     adb install -r JTV-v1.5.8.apk
+     adb install -r JTV-v2.0-beta.36.apk
      ```
 3. **Sign in.** Use your Jio number and OTP, or connect to your own [JTV server](#%EF%B8%8F-companion-server-optional) with an access code.
 

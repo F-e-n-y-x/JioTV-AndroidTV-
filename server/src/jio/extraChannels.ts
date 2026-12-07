@@ -489,7 +489,7 @@ function parseM3u(content: string): ExtraChannel[] {
     } else if (!rawLine.startsWith("#") && (rawLine.startsWith("http://") || rawLine.startsWith("https://"))) {
       let streamUrl = rawLine;
       if (streamUrl.includes("?|")) {
-        const parts = streamUrl.split("?\\|");
+        const parts = streamUrl.split("?|");
         streamUrl = parts[0];
       }
       if (streamUrl.toLowerCase().includes(".mpd")) {
