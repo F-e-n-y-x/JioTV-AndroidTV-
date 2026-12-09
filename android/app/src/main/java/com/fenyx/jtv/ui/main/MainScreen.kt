@@ -73,6 +73,7 @@ import androidx.tv.material3.Text
 import com.fenyx.jtv.data.Channel
 import com.fenyx.jtv.data.EpgProgram
 import com.fenyx.jtv.data.FavoriteOrder
+import com.fenyx.jtv.data.Playlist
 import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
@@ -97,6 +98,18 @@ import kotlinx.coroutines.launch
 /** A category entry shown in the column (TV/tablet) or the chips (phone). */
 private data class Category(val key: String, val label: String, val count: Int)
 
+internal fun buildHomeSources(
+    jioOn: Boolean,
+    ottVisible: Boolean,
+    jioLabel: String,
+    hasJioGroups: Boolean,
+    playlists: List<Playlist>,
+    activePlaylistGroups: Set<String>,
+): List<Pair<String, String>> = buildList {
+    if (jioOn && (ottVisible || hasJioGroups)) add("" to jioLabel)
+    playlists.filter { it.enabled && it.id in activePlaylistGroups }.forEach { add(it.id to it.name) }
+}
+
 /**
  * v2 "Everyday" home (approved round-2 mockups D-tv-home, D-tablet-home, D-phone-home):
  * categories · channel list · preview on TV and wide tablets; chips · list · bottom bar on phones.
@@ -109,6 +122,8 @@ fun MainScreen(
     onSettingsClick: () -> Unit,
     onSearchClick: () -> Unit = {},
     onGuideClick: () -> Unit = {},
+    ottVisible: Boolean = false,
+    onOttClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: MainViewModel = viewModel(),
 ) {
@@ -161,11 +176,10 @@ fun MainScreen(
     // and lists only the chosen source's categories (Favourites / Recent / All still span every source).
     val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
     val jioOn by settingsManager.jioEnabledFlow.collectAsState(initial = true)
-    val sources = remember(groups, playlists, jioOn, ctx) {
-        buildList {
-            if (jioOn && groups.any { !com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) }) add("" to ctx.getString(R.string.playlist_jiotv))
-            playlists.filter { p -> p.enabled && groups.any { com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(it) == p.id } }.forEach { add(it.id to it.name) }
-        }
+    val sources = remember(groups, playlists, jioOn, ottVisible, ctx) {
+        val hasJioGroups = groups.any { !com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) }
+        val activePlaylistGroups = groups.mapNotNullTo(HashSet()) { com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(it) }
+        buildHomeSources(jioOn, ottVisible, ctx.getString(R.string.playlist_jiotv), hasJioGroups, playlists, activePlaylistGroups)
     }
     var pickedSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val source = pickedSource?.takeIf { s -> sources.any { it.first == s } }
@@ -500,9 +514,9 @@ fun MainScreen(
             if (wide) {
                 WideHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
+                    sources = sources, source = source, sourceCounts = sourceCounts, ottVisible = ottVisible, onSource = ::selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null,
-                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
+                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick, onOtt = onOttClick,
                     movingName = movingId?.let { id -> shown.firstOrNull { it.id == id }?.name },
                     movingPos = movingId?.let { id -> shown.indexOfFirst { it.id == id } + 1 } ?: 0, total = shown.size,
                     grid = grid, onViewSelect = onViewSelect,
@@ -547,9 +561,9 @@ fun MainScreen(
             } else {
                 PhoneHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
+                    sources = sources, source = source, sourceCounts = sourceCounts, ottVisible = ottVisible, onSource = ::selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) },
-                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
+                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick, onOtt = onOttClick,
                     grid = grid, onViewSelect = onViewSelect,
                     list = { listContent(TouchRow, true) },
                 )
@@ -587,12 +601,14 @@ private fun WideHome(
     sources: List<Pair<String, String>>,
     source: String,
     sourceCounts: Map<String, Int>,
+    ottVisible: Boolean,
     onSource: (String) -> Unit,
     onSelect: (String) -> Unit,
     selectOnFocus: Boolean,
     onSearch: () -> Unit,
     onGuide: () -> Unit,
     onSettings: () -> Unit,
+    onOtt: () -> Unit = {},
     movingName: String?,
     movingPos: Int,
     total: Int,
@@ -626,7 +642,7 @@ private fun WideHome(
             else SimpleToggle(categories, selected, onSelect, Modifier.padding(end = 20.dp, top = 2.dp))
             // TV: section tabs (Up from the list). Tablet: the left navigation rail does this job.
             if (tv) TvTabs(PhoneTab.Live, { t ->
-                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); else -> {} }
+                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); PhoneTab.Ott -> onOtt(); else -> {} }
             }, Modifier.padding(end = 20.dp, top = 2.dp))
             JtvClock(now)
         }
@@ -648,8 +664,8 @@ private fun WideHome(
                 modifier = Modifier.width(if (tv) 190.dp else 210.dp).fillMaxHeight().focusRestorer().focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                // Sources first (only when there is more than one), then the chosen source's categories.
-                if (sources.size > 1) {
+                // Sources first (when there is more than one or OTT is enabled), then the chosen source's categories.
+                if (sources.size > 1 || ottVisible) {
                     items(sources, key = { "src:" + it.first }) { (id, label) ->
                         // OK picks a source (not focus, unlike categories): Down must be able to pass the
                         // other sources to reach this source's categories.
@@ -657,6 +673,14 @@ private fun WideHome(
                             label, sourceCounts[id] ?: 0, id == source, onClick = { onSource(id) },
                             height = if (tv) 36.dp else 48.dp, fontSize = if (tv) 15.sp else 16.sp,
                         )
+                    }
+                    if (ottVisible) {
+                        item(key = "src:ott") {
+                            CategoryRow(
+                                stringResource(R.string.nav_ott), null, false, onClick = onOtt,
+                                height = if (tv) 36.dp else 48.dp, fontSize = if (tv) 15.sp else 16.sp,
+                            )
+                        }
                     }
                     item(key = "src:divider") {
                         Box(Modifier.padding(vertical = 6.dp, horizontal = 8.dp).fillMaxWidth().height(1.dp).background(c.line))
@@ -715,11 +739,13 @@ private fun PhoneHome(
     sources: List<Pair<String, String>>,
     source: String,
     sourceCounts: Map<String, Int>,
+    ottVisible: Boolean,
     onSource: (String) -> Unit,
     onSelect: (String) -> Unit,
     onSearch: () -> Unit,
     onGuide: () -> Unit,
     onSettings: () -> Unit,
+    onOtt: () -> Unit = {},
     grid: Boolean,
     onViewSelect: (Boolean) -> Unit,
     list: @Composable () -> Unit,
@@ -739,12 +765,17 @@ private fun PhoneHome(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!simple) ViewToggle(grid, onViewSelect) else SimpleToggle(categories, selected, onSelect)
         }
-        if (!simple && sources.size > 1) LazyRow(
+        if (!simple && (sources.size > 1 || ottVisible)) LazyRow(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(sources, key = { "src:" + it.first }) { (id, label) ->
                 CategoryChip(label, sourceCounts[id] ?: 0, id == source) { onSource(id) }
+            }
+            if (ottVisible) {
+                item(key = "src:ott") {
+                    CategoryChip(stringResource(R.string.nav_ott), null, false) { onOtt() }
+                }
             }
         }
         if (!simple) LazyRow(

@@ -57,6 +57,8 @@
     <string name="player_pause">Pause</string>
     <string name="player_previous_channel">Previous channel</string>
     <string name="player_next_channel">Next channel</string>
+    <string name="player_rewind_10s">Rewind 10 seconds</string>
+    <string name="player_forward_10s">Forward 10 seconds</string>
     <string name="player_channels">Channels</string>
     <string name="player_hide_channels">Hide channels</string>
     <string name="player_minimise">Minimise player</string>
@@ -87,6 +89,7 @@
     <string name="player_hint_rewind_forward">rewind / forward</string>
     <string name="player_hint_faster">faster</string>
     <string name="player_hint_play">play</string>
+    <string name="player_hint_play_pause">play/pause</string>
     <string name="player_hint_browse">browse</string>
     <string name="player_hint_watch">watch</string>
     <string name="player_hint_category">category</string>
@@ -129,6 +132,16 @@
     <string name="player_err_all_refused_server">Jio is refusing every channel from the JTV server. Check the Jio number has an active plan with JioTV, the server is on an Indian network without a VPN, or sign in to Jio again on the server.</string>
     <string name="player_err_offline">This channel is offline at Jio right now.</string>
     <string name="player_err_did_not_load">This channel didn\'t load.</string>
+    <string name="player_err_ott_subscription_denied">Active subscription required to play this title.</string>
+    <string name="player_err_ott_content_unavailable">This title is currently unavailable.</string>
+    <string name="player_err_ott_unsupported">This title isn\'t playable with the current playback response.</string>
+    <string name="player_err_ott_drm_failed">Playback license could not be verified for this title.</string>
+    <string name="player_err_ott_timeout">This stream took too long to load.</string>
+    <string name="player_err_ott_did_not_load">This video couldn\'t be loaded right now.</string>
+    <string name="player_err_ott_partner_app">This title requires its official partner app and cannot be played directly here.</string>
+    <string name="player_err_ott_access_refused">The stream server refused access to this playback request.</string>
+    <string name="player_ott_playback_completed">Playback completed</string>
+    <string name="player_ott_replay">Replay</string>
     <string name="player_open_settings">Open settings</string>
     <string name="player_go_live">Go live</string>
 

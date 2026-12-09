@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ott_updating">अपडेट हो रहा है…</string>
+    <string name="ott_loading_providers">OTT प्रोवाइडर लोड हो रहे हैं…</string>
+    <string name="ott_loading_catalogue">कैटलॉग लोड हो रहा है…</string>
+    <string name="ott_fallback_filter_notice">फ़िल्टर किया गया भाग दिखाया जा रहा है (बिना फ़िल्टर कैटलॉग खाली मिला)।</string>
+    <string name="ott_no_providers_title">इस अकाउंट के लिए कोई OTT प्रोवाइडर नहीं मिला।</string>
+    <string name="ott_no_providers_subtitle">सक्रिय सब्सक्रिप्शन और उपलब्ध प्रोवाइडर यहाँ दिखेंगे।</string>
+    <plurals name="ott_no_supported_items">
+        <item quantity="one">कोई समर्थित सामग्री नहीं (%1$d असमर्थित प्रविष्टि)</item>
+        <item quantity="other">कोई समर्थित सामग्री नहीं (%1$d असमर्थित प्रविष्टियाँ)</item>
+    </plurals>
+    <string name="ott_no_items_title">कोई कैटलॉग सामग्री नहीं मिली।</string>
+    <string name="ott_no_items_subtitle">कोई दूसरी कैटेगरी, फ़िल्टर चुनें या फिर कोशिश करें।</string>
+
+    <string name="ott_status_active">सक्रिय</string>
+    <string name="ott_status_plan">प्लान</string>
+    <string name="ott_status_token">टोकन</string>
+    <string name="ott_status_unconfirmed">अपुष्ट</string>
+    <string name="ott_status_unknown">अज्ञात</string>
+    <string name="ott_provider_multiple">एक से अधिक</string>
+    <string name="ott_provider_unavailable">उपलब्ध नहीं</string>
+
+    <string name="ott_all_content">सभी सामग्री</string>
+    <string name="ott_filter_all">सभी</string>
+    <string name="ott_filter_chip">%1$s: %2$s</string>
+    <string name="ott_view_all">सभी देखें</string>
+    <string name="ott_section_empty">इस सेक्शन में कोई सामग्री नहीं है।</string>
+    <string name="ott_section_error">%1$s लोड नहीं हो सका।</string>
+    <string name="ott_retry">फिर कोशिश करें</string>
+
+    <string name="ott_not_directly_playable">ज़रूरी प्लेबैक जानकारी उपलब्ध न होने से यह सामग्री सीधे नहीं चल सकती।</string>
+    <string name="ott_starting">शुरू हो रहा है…</string>
+    <string name="ott_watch_now">अभी देखें</string>
+    <string name="ott_more_like_this">इस जैसी और</string>
+
+    <string name="ott_err_check_connection_retry">अपना कनेक्शन जाँचें या फिर कोशिश करें।</string>
+    <string name="ott_err_auth_expired">सत्र समाप्त हो गया है। कृपया रीफ़्रेश करें या फिर से साइन इन करें।</string>
+    <string name="ott_err_subscription_denied">इस सामग्री के लिए सक्रिय सब्सक्रिप्शन ज़रूरी है।</string>
+    <string name="ott_err_provider_ambiguous_title">%1$s के लिए एक से अधिक कैटलॉग मिले।</string>
+    <string name="ott_err_provider_ambiguous_subtitle">यह पुष्टि नहीं हो सकी कि आपके सब्सक्रिप्शन से कौन-सा कैटलॉग जुड़ा है।</string>
+    <string name="ott_err_provider_unavailable_title">%1$s अभी उपलब्ध नहीं है।</string>
+    <string name="ott_err_provider_unavailable_subtitle">JioTV पर इस प्रोवाइडर का कोई OTT कैटलॉग उपलब्ध नहीं है।</string>
+    <string name="ott_err_unsupported_content">यह सामग्री सीधे प्लेबैक के लिए समर्थित नहीं है।</string>
+    <string name="ott_err_partner_app_title">यह टाइटल आधिकारिक पार्टनर ऐप में ही चलता है।</string>
+    <string name="ott_err_partner_app_subtitle">इसे देखने के लिए पार्टनर ऐप सीधे खोलें।</string>
+    <string name="ott_err_content_unavailable_title">यह टाइटल अभी उपलब्ध नहीं है।</string>
+    <string name="ott_err_content_unavailable_subtitle">कृपया कोई दूसरा टाइटल चुनें या फिर कोशिश करें।</string>
+    <string name="ott_err_rate_limited">बहुत अधिक अनुरोध। कृपया थोड़ी देर बाद फिर कोशिश करें।</string>
+    <string name="ott_err_upstream_unavailable">कैटलॉग सेवा अस्थायी रूप से उपलब्ध नहीं है (%1$d)।</string>
+    <string name="ott_err_network">कैटलॉग लोड करते समय नेटवर्क त्रुटि हुई।</string>
+    <string name="ott_err_invalid_response">कैटलॉग से अनपेक्षित उत्तर मिला।</string>
+</resources>

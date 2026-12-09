@@ -20,7 +20,8 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler { androidx.datastore.preferences.core.emptyPreferences() }
 )
 
-class SettingsManager(private val context: Context) {
+class SettingsManager internal constructor(private val store: DataStore<Preferences>) {
+    constructor(context: Context) : this(context.dataStore)
     companion object {
         private val DEFAULT_LANGUAGE = stringPreferencesKey("default_language")
         private val DEFAULT_QUALITY = stringPreferencesKey("default_quality")
@@ -52,6 +53,7 @@ class SettingsManager(private val context: Context) {
         private val PLAYLISTS = stringPreferencesKey("playlists")
         // JioTV as a source: off for people who skipped setup to use only their own playlists.
         private val JIO_ENABLED = booleanPreferencesKey("jio_enabled")
+        private val OTT_ENABLED = booleanPreferencesKey("ott_enabled")
         private val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
         // When the favourites list last changed (wall clock ms). LAN sync: the newer list wins.
         private val FAVORITES_UPDATED_AT = longPreferencesKey("favorites_updated_at")
@@ -97,121 +99,121 @@ class SettingsManager(private val context: Context) {
         private val SIMPLE_GRID = booleanPreferencesKey("simple_channel_grid")
     }
 
-    val uiModeFlow: Flow<String?> = context.dataStore.data.map { it[UI_MODE] }.distinctUntilChanged()
+    val uiModeFlow: Flow<String?> = store.data.map { it[UI_MODE] }.distinctUntilChanged()
 
-    val simpleGridFlow: Flow<Boolean> = context.dataStore.data.map { it[SIMPLE_GRID] ?: true }.distinctUntilChanged()
+    val simpleGridFlow: Flow<Boolean> = store.data.map { it[SIMPLE_GRID] ?: true }.distinctUntilChanged()
 
     suspend fun setSimpleGrid(grid: Boolean) {
-        context.dataStore.edit { it[SIMPLE_GRID] = grid }
+        store.edit { it[SIMPLE_GRID] = grid }
     }
 
     suspend fun setUiMode(mode: String) {
-        context.dataStore.edit { it[UI_MODE] = mode }
+        store.edit { it[UI_MODE] = mode }
     }
 
-    val recentChannelsFlow: Flow<List<String>> = context.dataStore.data.map { p ->
+    val recentChannelsFlow: Flow<List<String>> = store.data.map { p ->
         p[RECENT_CHANNELS]?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
     }.distinctUntilChanged()
 
-    val accentFlow: Flow<String?> = context.dataStore.data.map { it[ACCENT] }.distinctUntilChanged()
+    val accentFlow: Flow<String?> = store.data.map { it[ACCENT] }.distinctUntilChanged()
 
     suspend fun setAccent(key: String) {
-        context.dataStore.edit { it[ACCENT] = key }
+        store.edit { it[ACCENT] = key }
     }
 
-    val themeModeFlow: Flow<String?> = context.dataStore.data.map { it[THEME_MODE] }.distinctUntilChanged()
+    val themeModeFlow: Flow<String?> = store.data.map { it[THEME_MODE] }.distinctUntilChanged()
 
     suspend fun setThemeMode(mode: String) {
-        context.dataStore.edit { it[THEME_MODE] = mode }
+        store.edit { it[THEME_MODE] = mode }
     }
 
-    val setupModeFlow: Flow<String?> = context.dataStore.data.map { it[SETUP_MODE] }.distinctUntilChanged()
-    val serverUrlFlow: Flow<String> = context.dataStore.data.map { it[SERVER_URL] ?: "" }.distinctUntilChanged()
-    val serverTokenFlow: Flow<String> = context.dataStore.data.map { it[SERVER_TOKEN] ?: "" }.distinctUntilChanged()
+    val setupModeFlow: Flow<String?> = store.data.map { it[SETUP_MODE] }.distinctUntilChanged()
+    val serverUrlFlow: Flow<String> = store.data.map { it[SERVER_URL] ?: "" }.distinctUntilChanged()
+    val serverTokenFlow: Flow<String> = store.data.map { it[SERVER_TOKEN] ?: "" }.distinctUntilChanged()
 
     suspend fun setSetupMode(mode: String?) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             if (mode == null) prefs.remove(SETUP_MODE) else prefs[SETUP_MODE] = mode
         }
     }
 
     suspend fun setServerConfig(url: String, token: String) {
-        context.dataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[SERVER_URL] = url
             prefs[SERVER_TOKEN] = token
         }
     }
 
-    val defaultLanguageFlow: Flow<String> = context.dataStore.data.map { preferences ->
+    val defaultLanguageFlow: Flow<String> = store.data.map { preferences ->
         preferences[DEFAULT_LANGUAGE] ?: "hi"
     }.distinctUntilChanged()
 
-    val defaultQualityFlow: Flow<String> = context.dataStore.data.map { preferences ->
+    val defaultQualityFlow: Flow<String> = store.data.map { preferences ->
         preferences[DEFAULT_QUALITY] ?: "auto"
     }.distinctUntilChanged()
 
-    val hardwareDecoderFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val hardwareDecoderFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[HARDWARE_DECODER] ?: true
     }.distinctUntilChanged()
 
     // Off by default: tunneling causes random black screens on many Amlogic/MediaTek TVs.
-    val tunnelingFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val tunnelingFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[TUNNELING] ?: false
     }.distinctUntilChanged()
 
     // Max playback buffer in seconds. Higher = smoother (rides out network/CDN jitter) at the cost of
     // more RAM and slightly higher channel-zap time. Default 60s.
-    val playbackBufferSecFlow: Flow<Int> = context.dataStore.data.map { preferences ->
+    val playbackBufferSecFlow: Flow<Int> = store.data.map { preferences ->
         preferences[PLAYBACK_BUFFER_SEC] ?: 60
     }.distinctUntilChanged()
 
     // Audio enhancement (applied via AudioEffects on the player session). Defaults to 2 (Medium) so
     // dialogue is clearer out of the box; users who explicitly set a level (incl. 0/Off) keep theirs.
-    val voiceBoostFlow: Flow<Int> = context.dataStore.data.map { preferences ->
+    val voiceBoostFlow: Flow<Int> = store.data.map { preferences ->
         preferences[VOICE_BOOST] ?: 2
     }.distinctUntilChanged()
-    val audioNormalizeFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val audioNormalizeFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[AUDIO_NORMALIZE] ?: false
     }.distinctUntilChanged()
 
-    val lastSelectedCategoryFlow: Flow<String?> = context.dataStore.data.map { preferences ->
+    val lastSelectedCategoryFlow: Flow<String?> = store.data.map { preferences ->
         preferences[LAST_SELECTED_CATEGORY]
     }.distinctUntilChanged()
 
-    val lastUpdateCheckFlow: Flow<Long> = context.dataStore.data.map { preferences ->
+    val lastUpdateCheckFlow: Flow<Long> = store.data.map { preferences ->
         preferences[LAST_UPDATE_CHECK]?.toLongOrNull() ?: 0L
     }.distinctUntilChanged()
 
-    val playerResizeModeFlow: Flow<Int> = context.dataStore.data.map { preferences ->
+    val playerResizeModeFlow: Flow<Int> = store.data.map { preferences ->
         preferences[PLAYER_RESIZE_MODE] ?: 0 // Default: RESIZE_MODE_FIT
     }.distinctUntilChanged()
 
     // On by default: most users want one tile per channel and pick language in the player.
-    val groupLanguageVariantsFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val groupLanguageVariantsFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[GROUP_LANGUAGE_VARIANTS] ?: true
     }.distinctUntilChanged()
 
-    val epgModeFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val epgModeFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[EPG_MODE] ?: false
     }.distinctUntilChanged()
 
-    val channelGridFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val channelGridFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[CHANNEL_GRID] ?: false
     }.distinctUntilChanged()
 
-    val playerBrowserPanelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val playerBrowserPanelFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[PLAYER_BROWSER_STYLE] != "strip"
     }.distinctUntilChanged()
 
     suspend fun setPlayerBrowserPanel(panel: Boolean) {
-        context.dataStore.edit { preferences -> preferences[PLAYER_BROWSER_STYLE] = if (panel) "panel" else "strip" }
+        store.edit { preferences -> preferences[PLAYER_BROWSER_STYLE] = if (panel) "panel" else "strip" }
     }
 
-    val epgUrlFlow: Flow<String> = context.dataStore.data.map { preferences ->
+    val epgUrlFlow: Flow<String> = store.data.map { preferences ->
         preferences[EPG_URL] ?: "https://avkb.short.gy/epg.xml.gz"
     }.distinctUntilChanged()
 
-    val playlistsFlow: Flow<List<Playlist>> = context.dataStore.data.map { p ->
+    val playlistsFlow: Flow<List<Playlist>> = store.data.map { p ->
         Playlist.listFromJson(p[PLAYLISTS]).ifEmpty {
             // Shown until the next write; [setPlaylists] then stores it for good.
             p[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
@@ -219,7 +221,7 @@ class SettingsManager(private val context: Context) {
     }.distinctUntilChanged()
 
     suspend fun setPlaylists(list: List<Playlist>) {
-        context.dataStore.edit {
+        store.edit {
             it[PLAYLISTS] = Playlist.listToJson(list.map(Playlist::normalized)).toString()
             it.remove(CUSTOM_PLAYLIST_URL)
         }
@@ -230,7 +232,7 @@ class SettingsManager(private val context: Context) {
      * its number block goes to the next playlist added, so its old ids would otherwise point there.
      */
     suspend fun removePlaylist(p: Playlist) {
-        context.dataStore.edit { s ->
+        store.edit { s ->
             val rest = Playlist.listFromJson(s[PLAYLISTS]).ifEmpty {
                 s[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
             }.filterNot { it.id == p.id }
@@ -248,23 +250,29 @@ class SettingsManager(private val context: Context) {
     }
 
     /** Null until loaded (the sign-in gate waits for it); true unless the user turned JioTV off. */
-    val jioEnabledFlow: Flow<Boolean> = context.dataStore.data.map { it[JIO_ENABLED] ?: true }.distinctUntilChanged()
+    val jioEnabledFlow: Flow<Boolean> = store.data.map { it[JIO_ENABLED] ?: true }.distinctUntilChanged()
 
     suspend fun setJioEnabled(on: Boolean) {
-        context.dataStore.edit { it[JIO_ENABLED] = on }
+        store.edit { it[JIO_ENABLED] = on }
     }
 
-    val autoplayLastChannelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val ottEnabledFlow: Flow<Boolean> = store.data.map { it[OTT_ENABLED] ?: false }.distinctUntilChanged()
+
+    suspend fun setOttEnabled(enabled: Boolean) {
+        store.edit { it[OTT_ENABLED] = enabled }
+    }
+
+    val autoplayLastChannelFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[AUTOPLAY_LAST_CHANNEL] ?: false
     }.distinctUntilChanged()
 
     /** In the player, Up goes to the next channel number (1 → 2 → 3), like CH+ (issue #5). */
-    val upIsNextChannelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
+    val upIsNextChannelFlow: Flow<Boolean> = store.data.map { preferences ->
         preferences[UP_IS_NEXT_CHANNEL] ?: true
     }.distinctUntilChanged()
 
     /** Settings → Categories: order and hidden ones, stored as newline-separated keys. */
-    val categoryPrefsFlow: Flow<CategoryPrefs> = context.dataStore.data.map { p ->
+    val categoryPrefsFlow: Flow<CategoryPrefs> = store.data.map { p ->
         CategoryPrefs(
             order = p[CATEGORY_ORDER]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
             hidden = p[CATEGORY_HIDDEN]?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty(),
@@ -272,47 +280,47 @@ class SettingsManager(private val context: Context) {
     }.distinctUntilChanged()
 
     suspend fun setCategoryPrefs(prefs: CategoryPrefs) {
-        context.dataStore.edit {
+        store.edit {
             it[CATEGORY_ORDER] = prefs.order.joinToString("\n")
             it[CATEGORY_HIDDEN] = prefs.hidden.joinToString("\n")
         }
     }
 
     /** The update version the user chose to ignore: no automatic popup for it (Settings still offers it). */
-    val ignoredUpdateFlow: Flow<String?> = context.dataStore.data.map { it[IGNORED_UPDATE] }
+    val ignoredUpdateFlow: Flow<String?> = store.data.map { it[IGNORED_UPDATE] }
 
     suspend fun setIgnoredUpdate(version: String) {
-        context.dataStore.edit { it[IGNORED_UPDATE] = version }
+        store.edit { it[IGNORED_UPDATE] = version }
     }
 
     /** Open JTV when the TV turns on: AutoStart.OFF / BOOT / WAKE. */
-    val openOnStartFlow: Flow<String> = context.dataStore.data.map { it[OPEN_ON_START] ?: com.fenyx.jtv.AutoStart.OFF }
+    val openOnStartFlow: Flow<String> = store.data.map { it[OPEN_ON_START] ?: com.fenyx.jtv.AutoStart.OFF }
 
     suspend fun setOpenOnStart(mode: String) {
-        context.dataStore.edit { it[OPEN_ON_START] = mode }
+        store.edit { it[OPEN_ON_START] = mode }
     }
 
     suspend fun setUpIsNextChannel(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[UP_IS_NEXT_CHANNEL] = enabled
         }
     }
 
-    val lastChannelIdFlow: Flow<String?> = context.dataStore.data.map { preferences ->
+    val lastChannelIdFlow: Flow<String?> = store.data.map { preferences ->
         preferences[LAST_CHANNEL_ID]
     }.distinctUntilChanged()
 
-    val lastChannelGroupFlow: Flow<String?> = context.dataStore.data.map { preferences ->
+    val lastChannelGroupFlow: Flow<String?> = store.data.map { preferences ->
         preferences[LAST_CHANNEL_GROUP]
     }.distinctUntilChanged()
 
     /** Languages hidden by the user in Settings → Channels → Channel Languages. */
-    val hiddenLanguagesFlow: Flow<Set<String>> = context.dataStore.data.map { preferences ->
+    val hiddenLanguagesFlow: Flow<Set<String>> = store.data.map { preferences ->
         preferences[HIDDEN_CHANNEL_LANGUAGES]?.split('\n')?.filter { it.isNotBlank() }?.toSet().orEmpty()
     }.distinctUntilChanged()
 
     suspend fun setHiddenLanguages(languages: Set<String>) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[HIDDEN_CHANNEL_LANGUAGES] = languages.joinToString("\n")
         }
     }
@@ -321,14 +329,14 @@ class SettingsManager(private val context: Context) {
      * Favorites in the user's chosen order. The same comma-joined key has always been written in
      * insertion order, so existing installs keep their favorites (oldest first) with no migration.
      */
-    val favoriteOrderFlow: Flow<List<String>> = context.dataStore.data.map { preferences ->
+    val favoriteOrderFlow: Flow<List<String>> = store.data.map { preferences ->
         parseFavorites(preferences[FAVORITE_CHANNELS])
     }
 
     val favoriteChannelsFlow: Flow<Set<String>> = favoriteOrderFlow.map { it.toSet() }
 
     /** Favourites plus when they last changed, for LAN sync. */
-    val favoritesSnapshotFlow: Flow<com.fenyx.jtv.sync.FavoritesSnapshot> = context.dataStore.data.map { p ->
+    val favoritesSnapshotFlow: Flow<com.fenyx.jtv.sync.FavoritesSnapshot> = store.data.map { p ->
         com.fenyx.jtv.sync.FavoritesSnapshot(parseFavorites(p[FAVORITE_CHANNELS]), p[FAVORITES_UPDATED_AT] ?: 0L)
     }
 
@@ -338,7 +346,7 @@ class SettingsManager(private val context: Context) {
      */
     suspend fun applySyncedFavorites(ids: List<String>, updatedAt: Long): Boolean {
         var applied = false
-        context.dataStore.edit { p ->
+        store.edit { p ->
             if (updatedAt > (p[FAVORITES_UPDATED_AT] ?: 0L)) {
                 p[FAVORITE_CHANNELS] = ids.filter { it.isNotBlank() }.distinct().joinToString(",")
                 p[FAVORITES_UPDATED_AT] = updatedAt
@@ -352,7 +360,7 @@ class SettingsManager(private val context: Context) {
         p[FAVORITES_UPDATED_AT] = com.fenyx.jtv.sync.FavoritesSync.nextStamp(p[FAVORITES_UPDATED_AT] ?: 0L, System.currentTimeMillis())
     }
 
-    val authDataFlow: Flow<JioApiClient.AuthData?> = context.dataStore.data.map { preferences ->
+    val authDataFlow: Flow<JioApiClient.AuthData?> = store.data.map { preferences ->
         val ssoToken = preferences[AUTH_SSO_TOKEN]
         if (ssoToken.isNullOrEmpty()) {
             null
@@ -370,110 +378,110 @@ class SettingsManager(private val context: Context) {
     }
 
     suspend fun setDefaultLanguage(language: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[DEFAULT_LANGUAGE] = language
         }
     }
 
     suspend fun setDefaultQuality(quality: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[DEFAULT_QUALITY] = quality
         }
     }
 
     suspend fun setHardwareDecoder(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[HARDWARE_DECODER] = enabled
         }
     }
 
     suspend fun setTunneling(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[TUNNELING] = enabled
         }
     }
 
     suspend fun setPlaybackBufferSec(seconds: Int) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[PLAYBACK_BUFFER_SEC] = seconds
         }
     }
 
     suspend fun setVoiceBoost(level: Int) {
-        context.dataStore.edit { preferences -> preferences[VOICE_BOOST] = level }
+        store.edit { preferences -> preferences[VOICE_BOOST] = level }
     }
 
     suspend fun setAudioNormalize(enabled: Boolean) {
-        context.dataStore.edit { preferences -> preferences[AUDIO_NORMALIZE] = enabled }
+        store.edit { preferences -> preferences[AUDIO_NORMALIZE] = enabled }
     }
 
     suspend fun setLastSelectedCategory(category: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[LAST_SELECTED_CATEGORY] = category
         }
     }
 
     suspend fun setLastUpdateCheck(timestamp: Long) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[LAST_UPDATE_CHECK] = timestamp.toString()
         }
     }
 
     suspend fun setPlayerResizeMode(mode: Int) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[PLAYER_RESIZE_MODE] = mode
         }
     }
 
     suspend fun setGroupLanguageVariants(enabled: Boolean) {
-        context.dataStore.edit { preferences -> preferences[GROUP_LANGUAGE_VARIANTS] = enabled }
+        store.edit { preferences -> preferences[GROUP_LANGUAGE_VARIANTS] = enabled }
     }
 
-    val hideNotInPlanFlow: Flow<Boolean> = context.dataStore.data.map { it[HIDE_NOT_IN_PLAN] ?: false }.distinctUntilChanged()
+    val hideNotInPlanFlow: Flow<Boolean> = store.data.map { it[HIDE_NOT_IN_PLAN] ?: false }.distinctUntilChanged()
 
     /** Turning it off also forgets the learned ids, so channels a plan upgrade added come back. */
     suspend fun setHideNotInPlan(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[HIDE_NOT_IN_PLAN] = enabled
             if (!enabled) preferences.remove(NOT_IN_PLAN_IDS)
         }
     }
 
-    val notInPlanIdsFlow: Flow<Set<String>> = context.dataStore.data.map { preferences ->
+    val notInPlanIdsFlow: Flow<Set<String>> = store.data.map { preferences ->
         preferences[NOT_IN_PLAN_IDS]?.split('\n')?.filter { it.isNotBlank() }?.toSet().orEmpty()
     }.distinctUntilChanged()
 
     suspend fun addNotInPlanChannel(id: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             val ids = preferences[NOT_IN_PLAN_IDS]?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
             if (id !in ids) preferences[NOT_IN_PLAN_IDS] = (ids + id).joinToString("\n")
         }
     }
 
     suspend fun setEpgMode(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[EPG_MODE] = enabled
         }
     }
 
     suspend fun setChannelGrid(grid: Boolean) {
-        context.dataStore.edit { preferences -> preferences[CHANNEL_GRID] = grid }
+        store.edit { preferences -> preferences[CHANNEL_GRID] = grid }
     }
 
     suspend fun setEpgUrl(url: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[EPG_URL] = url
         }
     }
 
     suspend fun setAutoplayLastChannel(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[AUTOPLAY_LAST_CHANNEL] = enabled
         }
     }
 
     suspend fun setLastChannelId(id: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[LAST_CHANNEL_ID] = id
             // Same write also maintains "Recently watched" (move to front, de-duplicated, capped).
             val old = preferences[RECENT_CHANNELS]?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
@@ -482,7 +490,7 @@ class SettingsManager(private val context: Context) {
     }
 
     suspend fun setLastChannelGroup(group: String?) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             if (group != null) {
                 preferences[LAST_CHANNEL_GROUP] = group
             } else {
@@ -493,7 +501,7 @@ class SettingsManager(private val context: Context) {
 
     /** Adds the channel to the END of the favorites order, or removes it. */
     suspend fun toggleFavoriteChannel(channelId: String) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             val list = parseFavorites(preferences[FAVORITE_CHANNELS]).toMutableList()
             if (!list.remove(channelId)) list.add(channelId)
             preferences[FAVORITE_CHANNELS] = list.joinToString(",")
@@ -503,7 +511,7 @@ class SettingsManager(private val context: Context) {
 
     /** Replaces the whole favorites order (used by the reorder / sort-by-category actions). */
     suspend fun setFavoriteOrder(ids: List<String>) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             val joined = ids.filter { it.isNotBlank() }.distinct().joinToString(",")
             if (joined != preferences[FAVORITE_CHANNELS].orEmpty()) {
                 preferences[FAVORITE_CHANNELS] = joined
@@ -517,7 +525,7 @@ class SettingsManager(private val context: Context) {
         else serialized.split(",").filter { it.isNotBlank() }.distinct()
 
     suspend fun saveAuthData(authData: JioApiClient.AuthData) {
-        context.dataStore.edit { preferences ->
+        store.edit { preferences ->
             preferences[AUTH_SSO_TOKEN] = authData.ssoToken
             preferences[AUTH_AUTH_TOKEN] = authData.authToken
             preferences[AUTH_REFRESH_TOKEN] = authData.refreshToken
@@ -528,14 +536,15 @@ class SettingsManager(private val context: Context) {
         }
     }
 
-    val authMobileFlow: Flow<String> = context.dataStore.data.map { it[AUTH_MOBILE] ?: "" }
+    val authMobileFlow: Flow<String> = store.data.map { it[AUTH_MOBILE] ?: "" }
 
     suspend fun setAuthMobile(mobile: String) {
-        context.dataStore.edit { it[AUTH_MOBILE] = mobile }
+        store.edit { it[AUTH_MOBILE] = mobile }
     }
 
     suspend fun clearAuthData() {
-        context.dataStore.edit { preferences ->
+        OttRepository.clearAccountCache()
+        store.edit { preferences ->
             preferences.remove(AUTH_MOBILE)
             preferences.remove(AUTH_SSO_TOKEN)
             preferences.remove(AUTH_AUTH_TOKEN)
@@ -552,24 +561,24 @@ class SettingsManager(private val context: Context) {
     private val pipKey = booleanPreferencesKey("pip_on_leave")
 
     /** The custom remote-button map; absent (or unreadable) = the Standard profile = today's keys. */
-    val remoteKeyMapFlow: Flow<RemoteKeyMap> = context.dataStore.data.map { p ->
+    val remoteKeyMapFlow: Flow<RemoteKeyMap> = store.data.map { p ->
         RemoteKeyMap.fromJson(p[remoteKeysKey]) ?: RemoteKeys.Default
     }.distinctUntilChanged()
 
     suspend fun setRemoteKeyMap(map: RemoteKeyMap) {
-        context.dataStore.edit { it[remoteKeysKey] = map.toJson() }
+        store.edit { it[remoteKeysKey] = map.toJson() }
     }
 
     /** Reset to default: the stored map is removed, so the built-in Standard profile applies. */
     suspend fun resetRemoteKeyMap() {
-        context.dataStore.edit { it.remove(remoteKeysKey) }
+        store.edit { it.remove(remoteKeysKey) }
     }
 
     /** Phone/tablet: go into picture-in-picture when leaving the app while a channel plays. On by default. */
-    val pipOnLeaveFlow: Flow<Boolean> = context.dataStore.data.map { it[pipKey] ?: true }.distinctUntilChanged()
+    val pipOnLeaveFlow: Flow<Boolean> = store.data.map { it[pipKey] ?: true }.distinctUntilChanged()
 
     suspend fun setPipOnLeave(enabled: Boolean) {
-        context.dataStore.edit { it[pipKey] = enabled }
+        store.edit { it[pipKey] = enabled }
     }
 
     // ── Settings backup ──
@@ -582,13 +591,13 @@ class SettingsManager(private val context: Context) {
     )
     private val backupBooleans = listOf(
         HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,
-        CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey,
+        CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey, OTT_ENABLED,
     )
     private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE)
 
     /** The settings the user changed (absent = default, so it isn't written), as plain JSON values. */
     suspend fun exportSettings(): org.json.JSONObject {
-        val p = context.dataStore.data.first()
+        val p = store.data.first()
         return org.json.JSONObject().apply {
             backupStrings.forEach { k -> p[k]?.let { put(k.name, it) } }
             backupBooleans.forEach { k -> p[k]?.let { put(k.name, it) } }
@@ -601,7 +610,7 @@ class SettingsManager(private val context: Context) {
     /** Applies a backup's settings; a value of the wrong type (an edited file) is skipped. Returns how many. */
     suspend fun importSettings(json: org.json.JSONObject): Int {
         var n = 0
-        context.dataStore.edit { p ->
+        store.edit { p ->
             backupStrings.forEach { k -> (json.opt(k.name) as? String)?.let { p[k] = it; n++ } }
             backupBooleans.forEach { k -> (json.opt(k.name) as? Boolean)?.let { p[k] = it; n++ } }
             backupInts.forEach { k -> (json.opt(k.name) as? Int)?.let { p[k] = it; n++ } }

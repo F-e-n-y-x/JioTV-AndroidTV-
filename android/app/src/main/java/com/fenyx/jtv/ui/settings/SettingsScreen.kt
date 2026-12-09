@@ -85,6 +85,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // Playlists: JioTV as a switchable source + the user's own playlists.
     val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = true)
+    val ottEnabled by settingsManager.ottEnabledFlow.collectAsState(initial = false)
     val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistsLoading by mainViewModel.playlistsLoading.collectAsState()
@@ -239,6 +240,10 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 if (!jioEnabled && !signedIn) settingsManager.setSetupMode(null)
                 settingsManager.setJioEnabled(!jioEnabled)
             }
+        })
+        if (jioEnabled) add(SRow.Item("ott", stringResource(R.string.settings_ott), value = onOff(ottEnabled),
+            description = stringResource(if (ottEnabled) R.string.settings_ott_on_desc else R.string.settings_ott_off_desc)) {
+            scope.launch { settingsManager.setOttEnabled(!ottEnabled) }
         })
         playlists.forEach { p ->
             add(SRow.Item("pl_${p.id}", p.name, value = playlistStatus(p, playlistCounts[p.id], playlistsLoading),
@@ -661,7 +666,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update",
-    "jiotv", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
+    "jiotv", "ott", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private sealed interface SRow {

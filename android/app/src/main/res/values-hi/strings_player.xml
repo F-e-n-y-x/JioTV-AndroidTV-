@@ -52,6 +52,8 @@
     <string name="player_pause">रोकें</string>
     <string name="player_previous_channel">पिछला चैनल</string>
     <string name="player_next_channel">अगला चैनल</string>
+    <string name="player_rewind_10s">10 सेकंड पीछे</string>
+    <string name="player_forward_10s">10 सेकंड आगे</string>
     <string name="player_channels">चैनल</string>
     <string name="player_hide_channels">चैनल छिपाएँ</string>
     <string name="player_minimise">प्लेयर छोटा करें</string>
@@ -81,6 +83,7 @@
     <string name="player_hint_rewind_forward">पीछे / आगे</string>
     <string name="player_hint_faster">तेज़</string>
     <string name="player_hint_play">चलाएँ</string>
+    <string name="player_hint_play_pause">चलाएँ/रोकें</string>
     <string name="player_hint_browse">देखें</string>
     <string name="player_hint_watch">चलाएँ</string>
     <string name="player_hint_category">कैटेगरी</string>
@@ -120,6 +123,16 @@
     <string name="player_err_all_refused_server">Jio, JTV सर्वर से कोई भी चैनल नहीं चला रहा। देखें कि Jio नंबर पर JioTV वाला प्लान चालू है, सर्वर बिना VPN के भारत के नेटवर्क पर है, या सर्वर पर Jio में फिर से लॉग इन करें।</string>
     <string name="player_err_offline">यह चैनल अभी Jio पर बंद है।</string>
     <string name="player_err_did_not_load">यह चैनल नहीं चला।</string>
+    <string name="player_err_ott_subscription_denied">यह टाइटल चलाने के लिए सक्रिय सब्सक्रिप्शन ज़रूरी है।</string>
+    <string name="player_err_ott_content_unavailable">यह टाइटल अभी उपलब्ध नहीं है।</string>
+    <string name="player_err_ott_unsupported">मौजूदा प्लेबैक रिस्पॉन्स के साथ यह टाइटल नहीं चल सकता।</string>
+    <string name="player_err_ott_drm_failed">इस टाइटल के लिए प्लेबैक लाइसेंस सत्यापित नहीं हो सका।</string>
+    <string name="player_err_ott_timeout">यह स्ट्रीम लोड होने में बहुत ज़्यादा समय ले रही है।</string>
+    <string name="player_err_ott_did_not_load">यह वीडियो अभी लोड नहीं हो सका।</string>
+    <string name="player_err_ott_partner_app">यह टाइटल अपने आधिकारिक पार्टनर ऐप में ही चलता है और यहाँ सीधे नहीं चलाया जा सकता।</string>
+    <string name="player_err_ott_access_refused">स्ट्रीम सर्वर ने इस प्लेबैक अनुरोध को अस्वीकार कर दिया।</string>
+    <string name="player_ott_playback_completed">प्लेबैक पूरा हुआ</string>
+    <string name="player_ott_replay">दोबारा चलाएँ</string>
     <string name="player_open_settings">सेटिंग्स खोलें</string>
     <string name="player_go_live">लाइव देखें</string>
 
