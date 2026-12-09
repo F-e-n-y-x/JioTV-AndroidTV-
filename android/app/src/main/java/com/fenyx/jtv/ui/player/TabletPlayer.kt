@@ -73,20 +73,22 @@ internal fun TabletLandscapePlayer(
                 }
 
                 // ── Right: channels ──
-                val list = remember(bGroup, d.browseGroups) { d.resolveGroup(bGroup) }
-                val listState = rememberLazyListState()
-                // Open on the playing channel (one row of context above it); tuning from the list
-                // doesn't move it.
-                LaunchedEffect(bGroup, list) {
-                    val i = list.indexOfFirst { it.id == playing?.id }
-                    if (i > 2) listState.scrollToItem(i)
-                }
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxHeight().padding(start = 8.dp),
-                    state = listState,
-                    contentPadding = PaddingValues(bottom = 16.dp),
-                ) {
-                    channelsSection(ui, d, bGroup, list, act)
+                if (!d.isOtt) {
+                    val list = remember(bGroup, d.browseGroups) { d.resolveGroup(bGroup) }
+                    val listState = rememberLazyListState()
+                    // Open on the playing channel (one row of context above it); tuning from the list
+                    // doesn't move it.
+                    LaunchedEffect(bGroup, list) {
+                        val i = list.indexOfFirst { it.id == playing?.id }
+                        if (i > 2) listState.scrollToItem(i)
+                    }
+                    LazyColumn(
+                        Modifier.weight(1f).fillMaxHeight().padding(start = 8.dp),
+                        state = listState,
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                    ) {
+                        channelsSection(ui, d, bGroup, list, act)
+                    }
                 }
             }
             PlayerSheets(ui, d, sheetMaxWidth = 640.dp)

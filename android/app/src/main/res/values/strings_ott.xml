@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ott_updating">Updating…</string>
+    <string name="ott_loading_providers">Loading OTT providers…</string>
+    <string name="ott_loading_catalogue">Loading catalogue…</string>
+    <string name="ott_fallback_filter_notice">Showing filtered subset (unfiltered catalogue returned empty).</string>
+    <string name="ott_no_providers_title">No OTT providers found for this account.</string>
+    <string name="ott_no_providers_subtitle">Active subscriptions and compatible providers will appear here.</string>
+    <plurals name="ott_no_supported_items">
+        <item quantity="one">No supported items (%1$d unsupported entry)</item>
+        <item quantity="other">No supported items (%1$d unsupported entries)</item>
+    </plurals>
+    <string name="ott_no_items_title">No catalogue items found.</string>
+    <string name="ott_no_items_subtitle">Try another category, filter, or retry.</string>
+
+    <string name="ott_status_active">Active</string>
+    <string name="ott_status_plan">Plan</string>
+    <string name="ott_status_token">Token</string>
+    <string name="ott_status_unconfirmed">Unconfirmed</string>
+    <string name="ott_status_unknown">Unknown</string>
+    <string name="ott_provider_multiple">Multiple</string>
+    <string name="ott_provider_unavailable">Unavailable</string>
+
+    <string name="ott_all_content">All Content</string>
+    <string name="ott_filter_all">All</string>
+    <string name="ott_filter_chip">%1$s: %2$s</string>
+    <string name="ott_view_all">View All</string>
+    <string name="ott_section_empty">No items in this section.</string>
+    <string name="ott_section_error">Could not load %1$s.</string>
+    <string name="ott_retry">Retry</string>
+
+    <string name="ott_not_directly_playable">This item cannot be played directly because required playback identifiers are unavailable.</string>
+    <string name="ott_starting">Starting…</string>
+    <string name="ott_watch_now">Watch Now</string>
+    <string name="ott_more_like_this">More Like This</string>
+
+    <string name="ott_err_check_connection_retry">Check your connection or retry.</string>
+    <string name="ott_err_auth_expired">Session expired. Please refresh or sign in again.</string>
+    <string name="ott_err_subscription_denied">Active subscription required for this content.</string>
+    <string name="ott_err_provider_ambiguous_title">%1$s has multiple matching catalogues.</string>
+    <string name="ott_err_provider_ambiguous_subtitle">Could not verify which catalogue belongs to your subscription.</string>
+    <string name="ott_err_provider_unavailable_title">%1$s is currently unavailable.</string>
+    <string name="ott_err_provider_unavailable_subtitle">This provider does not have an OTT catalogue available on JioTV.</string>
+    <string name="ott_err_unsupported_content">This content isn\'t supported for direct playback.</string>
+    <string name="ott_err_partner_app_title">This title requires the official partner app.</string>
+    <string name="ott_err_partner_app_subtitle">Open the partner app directly to watch this title.</string>
+    <string name="ott_err_content_unavailable_title">This title is currently unavailable.</string>
+    <string name="ott_err_content_unavailable_subtitle">Please choose another title or retry.</string>
+    <string name="ott_err_rate_limited">Rate limited. Please retry shortly.</string>
+    <string name="ott_err_upstream_unavailable">Catalogue service temporarily unavailable (%1$d).</string>
+    <string name="ott_err_network">Network error while loading catalogue.</string>
+    <string name="ott_err_invalid_response">Received an unexpected catalogue response.</string>
+</resources>

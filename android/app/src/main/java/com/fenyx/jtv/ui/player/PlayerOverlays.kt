@@ -98,6 +98,10 @@ private val ControlsPausedHint = listOf(
     R.string.player_key_left_right to R.string.player_hint_rewind_forward, R.string.player_key_hold to R.string.player_hint_faster,
     R.string.player_key_ok to R.string.player_hint_play, R.string.player_key_back to R.string.player_hint_hide,
 )
+private val OttControlsHint = listOf(
+    R.string.player_key_left_right to R.string.player_hint_rewind_forward, R.string.player_key_hold to R.string.player_hint_faster,
+    R.string.player_key_ok to R.string.player_hint_play_pause, R.string.player_key_back to R.string.player_hint_hide,
+)
 private val BrowseHint = listOf(
     R.string.player_key_left_right to R.string.player_hint_browse, R.string.player_key_ok to R.string.player_hint_watch,
     R.string.player_key_up_down to R.string.player_hint_category, R.string.player_key_digits to R.string.player_hint_channel_number,
@@ -144,6 +148,8 @@ internal class OverlayData(
     val buffering: Boolean = false,
     /** TV channel browser: true = two-pane panel (default), false = the old tile strip. */
     val browserPanel: Boolean = true,
+    /** True when playing an OTT/VOD item (replaces Live TV controls with seek/back controls). */
+    val isOtt: Boolean = false,
 )
 
 @Composable
@@ -234,7 +240,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                             EpgStrap(strapCh, d.epg, TvStrap, playing = isPlaying, timeshift = if (isPlaying) d.timeshift else null)
                         }
                     }
-                    BottomHint(hints(if (browsing) BrowseHint else BannerHint))
+                    if (!d.isOtt) BottomHint(hints(if (browsing) BrowseHint else BannerHint))
                 }
             }
 
@@ -278,10 +284,10 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val toCentre = Modifier.focusProperties { down = playFr }
-            if (ui.pointerChrome) OverVideoButton(stringResource(R.string.common_back), { act.leave() }, icon = Icons.AutoMirrored.Filled.ArrowBack, modifier = toCentre)
+            if (ui.pointerChrome || d.isOtt) OverVideoButton(stringResource(R.string.common_back), { act.leave() }, icon = Icons.AutoMirrored.Filled.ArrowBack, modifier = toCentre)
             ControlsTitle(d.playing, 18.sp, 520.dp)
             Spacer(Modifier.weight(1f))
-            OverVideoButton(stringResource(R.string.player_channels), { act.openChannelList() }, icon = Icons.AutoMirrored.Filled.List, modifier = toCentre)
+            if (!d.isOtt) OverVideoButton(stringResource(R.string.player_channels), { act.openChannelList() }, icon = Icons.AutoMirrored.Filled.List, modifier = toCentre)
             OverVideoButton(
                 stringResource(R.string.common_settings), { ui.openOptions() }, icon = Icons.Filled.Settings,
                 modifier = toCentre.focusRequester(settingsFr),
@@ -294,6 +300,7 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             side = 56.dp, main = 72.dp, gap = 48.dp,
             playFocus = playFr, upFocus = settingsFr,
             downFocus = if (ts.seekable) barFr else if (ts.hasLiveButton) liveFr else null,
+            isOtt = d.isOtt,
             onPlayFocus = { f ->
                 if (f) ui.focusedControl = ControlFocus.Play
                 else if (ui.focusedControl == ControlFocus.Play) ui.focusedControl = ControlFocus.None
@@ -310,7 +317,11 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             )
             Spacer(Modifier.height(10.dp))
             d.playing?.let { EpgStrap(it, d.epg, TvStrap) }
-            BottomHint(hints(if (paused && ts.seekable) ControlsPausedHint else ControlsHint))
+            BottomHint(hints(when {
+                d.isOtt -> OttControlsHint
+                paused && ts.seekable -> ControlsPausedHint
+                else -> ControlsHint
+            }))
         }
     }
 }
@@ -418,6 +429,7 @@ internal fun OptionsAndMenu(ui: PlayerUi, d: OverlayData, touch: Boolean, panelW
                 onClose = { ui.overlay = PlayerOverlay.None },
                 modifier = Modifier.width(panelWidth).fillMaxHeight().background(c.s1.copy(alpha = 0.92f))
                     .padding(start = 24.dp, end = edge, top = 27.dp, bottom = 27.dp),
+                isOtt = d.isOtt,
             )
         }
         AnimatedVisibility(
@@ -427,6 +439,7 @@ internal fun OptionsAndMenu(ui: PlayerUi, d: OverlayData, touch: Boolean, panelW
             QuickMenu(
                 model = d.model, channel = d.playing, actions = d.actions, touch = touch,
                 onOpenPage = { ui.openOptions(it) }, onClose = { ui.overlay = PlayerOverlay.None },
+                isOtt = d.isOtt,
             )
         }
     }
@@ -435,7 +448,12 @@ internal fun OptionsAndMenu(ui: PlayerUi, d: OverlayData, touch: Boolean, panelW
 // ───────────────────────── Touch, full-screen video (tablet, phone landscape) ─────────────────────────
 
 /** Tap toggles controls, long-press opens the quick menu, horizontal swipe zaps. */
-internal fun Modifier.touchVideoGestures(ui: PlayerUi, actions: State<PlayerActions>, tapToggles: Boolean): Modifier = this
+internal fun Modifier.touchVideoGestures(
+    ui: PlayerUi,
+    actions: State<PlayerActions>,
+    tapToggles: Boolean,
+    canZap: Boolean = true,
+): Modifier = this
     .pointerInput(ui) {
         detectTapGestures(
             onTap = {
@@ -448,15 +466,17 @@ internal fun Modifier.touchVideoGestures(ui: PlayerUi, actions: State<PlayerActi
             onLongPress = { ui.overlay = PlayerOverlay.Menu },
         )
     }
-    .pointerInput(ui) {
-        var total = 0f
-        val threshold = 80.dp.toPx()
-        detectHorizontalDragGestures(
-            onDragStart = { total = 0f },
-            onDragEnd = { if (abs(total) > threshold) actions.value.zap(if (total < 0) 1 else -1) },
-            onHorizontalDrag = { change, dx -> total += dx; change.consume() },
-        )
-    }
+    .then(
+        if (!canZap) Modifier else Modifier.pointerInput(ui) {
+            var total = 0f
+            val threshold = 80.dp.toPx()
+            detectHorizontalDragGestures(
+                onDragStart = { total = 0f },
+                onDragEnd = { if (abs(total) > threshold) actions.value.zap(if (total < 0) 1 else -1) },
+                onHorizontalDrag = { change, dx -> total += dx; change.consume() },
+            )
+        }
+    )
 
 /** Portrait phone video: a downward swipe shrinks the player into the mini player. */
 internal fun Modifier.swipeDownToMinimize(actions: State<PlayerActions>): Modifier = this
@@ -515,7 +535,7 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
                         else OverVideoIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), { act.leave() })
                         ControlsTitle(d.playing, 16.sp, 360.dp)
                         Spacer(Modifier.weight(1f))
-                        OverVideoIcon(Icons.AutoMirrored.Filled.List, stringResource(if (showChannels) R.string.player_hide_channels else R.string.player_channels), {
+                        if (!d.isOtt) OverVideoIcon(Icons.AutoMirrored.Filled.List, stringResource(if (showChannels) R.string.player_hide_channels else R.string.player_channels), {
                             showChannels = !showChannels; ui.bannerToken++
                         })
                         OverVideoIcon(Icons.Filled.Settings, stringResource(R.string.common_settings), { ui.openOptions() })
@@ -527,6 +547,7 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
                         paused = paused, buffering = d.buffering, actions = act,
                         modifier = Modifier.align(Alignment.Center),
                         gap = if (compact) 40.dp else 56.dp,
+                        isOtt = d.isOtt,
                     )
                     // ── Bottom: seek bar + Live, or the channel rail; then the slim info line ──
                     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = pad, end = pad, bottom = pad)) {

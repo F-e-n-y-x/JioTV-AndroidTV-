@@ -89,6 +89,8 @@ internal interface PlayerActions {
     fun fullScreen(on: Boolean) {}
     /** Timeshift: seek within the live window (window coordinates; at the right end = live). */
     fun seekTo(ms: Long) {}
+    /** Relative seek by [deltaMs] from the current position (used by OTT rewind/forward buttons). */
+    fun seekBy(deltaMs: Long) {}
     /** Back to the live point, and play. */
     fun goLive() {}
     /** Replay [p], the show on now, from its start (Jio catch-up); live again when it catches up. */
@@ -112,6 +114,7 @@ internal fun OptionsPanel(
     onPage: (OptionsPage) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isOtt: Boolean = false,
 ) {
     val rowH = if (touch) 60.dp else 52.dp
     val first = remember { FocusRequester() }
@@ -162,7 +165,7 @@ internal fun OptionsPanel(
             OptionsPage.Main -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     // The show on now, from its start: only live (not while replaying) and when Jio can.
-                    val airing = if (channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
+                    val airing = if (!isOtt && channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
                     val startOver = airing?.takeIf { channel != null && com.fenyx.jtv.data.Catchup.startOver(channel, it, com.fenyx.jtv.data.JioClock.nowMs()) != null }
                     if (startOver != null) {
                         OptionRow(
@@ -184,13 +187,13 @@ internal fun OptionsPanel(
                     OptionRow(stringResource(R.string.player_voice_boost), voiceLabel(model.voice), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice))) { open(OptionsPage.Voice) }
                     OptionRow(stringResource(R.string.player_auto_volume), onOff(model.autoVolume), rowH) { actions.toggleAutoVolume() }
                     OptionRow(stringResource(R.string.player_sleep_timer), sleepLabel(model.sleep), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Sleep))) { open(OptionsPage.Sleep) }
-                    OptionRow(stringResource(R.string.player_favourite), onOff(model.favourite), rowH) { actions.toggleFavourite() }
+                    if (!isOtt) OptionRow(stringResource(R.string.player_favourite), onOff(model.favourite), rowH) { actions.toggleFavourite() }
                     if (model.showRefresh) {
                         OptionRow(stringResource(R.string.player_refresh_sign_in), stringResource(if (model.refreshing) R.string.player_refreshing else R.string.player_refresh), rowH) { actions.refreshLogin() }
                     }
                     OptionRow(stringResource(R.string.common_settings), "", rowH) { actions.openSettings() }
                     // LAN sync: send this channel to a paired TV on the same Wi-Fi (phone/tablet only).
-                    if (touch && channel != null) {
+                    if (touch && !isOtt && channel != null) {
                         val tvs by com.fenyx.jtv.sync.LanSync.playTargets.collectAsState()
                         tvs.forEach { tv ->
                             OptionRow(stringResource(R.string.player_play_on, tv.name), "", rowH) {
@@ -282,6 +285,7 @@ internal fun QuickMenu(
     onOpenPage: (OptionsPage) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isOtt: Boolean = false,
 ) {
     val c = Jtv.colors
     val rowH = if (touch) 56.dp else 48.dp
@@ -302,12 +306,17 @@ internal fun QuickMenu(
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OptionRow(stringResource(R.string.player_favourite), onOff(model.favourite), rowH, Modifier.focusRequester(first)) { actions.toggleFavourite() }
-            if (model.langChoices.size > 1) OptionRow(stringResource(R.string.player_language), model.langLabel, rowH) { onOpenPage(OptionsPage.Language) }
-            OptionRow(stringResource(R.string.player_quality), qualityLabel(model.quality), rowH) { onOpenPage(OptionsPage.Quality) }
+            val hasLangChoice = model.langChoices.size > 1
+            if (!isOtt) {
+                OptionRow(stringResource(R.string.player_favourite), onOff(model.favourite), rowH, Modifier.focusRequester(first)) { actions.toggleFavourite() }
+            }
+            if (hasLangChoice) {
+                OptionRow(stringResource(R.string.player_language), model.langLabel, rowH, if (isOtt) Modifier.focusRequester(first) else Modifier) { onOpenPage(OptionsPage.Language) }
+            }
+            OptionRow(stringResource(R.string.player_quality), qualityLabel(model.quality), rowH, if (isOtt && !hasLangChoice) Modifier.focusRequester(first) else Modifier) { onOpenPage(OptionsPage.Quality) }
             OptionRow(stringResource(R.string.player_aspect), aspectLabel(model.aspect), rowH) { onOpenPage(OptionsPage.Aspect) }
             OptionRow(stringResource(if (model.paused) R.string.player_play else R.string.player_pause), "", rowH) { actions.togglePause(); onClose() }
-            OptionRow(stringResource(R.string.player_channel_list), "", rowH) { actions.openChannelList() }
+            if (!isOtt) OptionRow(stringResource(R.string.player_channel_list), "", rowH) { actions.openChannelList() }
             OptionRow(stringResource(R.string.common_settings), "", rowH) { actions.openSettings() }
             if (touch) OptionRow(stringResource(R.string.common_close), "", rowH) { onClose() }
         }
