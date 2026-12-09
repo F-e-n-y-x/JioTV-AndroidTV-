@@ -93,6 +93,9 @@
     <string name="settings_group_languages_desc">हर चैनल एक बार दिखेगा; देखते समय भाषा चुनें</string>
     <string name="settings_hide_not_in_plan">जो चैनल मेरे प्लान में नहीं हैं, उन्हें छिपाएँ</string>
     <string name="settings_hide_not_in_plan_desc">पैसे वाले ऐड-ऑन चैनल और वे चैनल छिपाता है जिन्हें Jio ने आपके प्लान से बाहर बताया</string>
+    <string name="settings_ott">ओटीटी कैटलॉग</string>
+    <string name="settings_ott_on_desc">ओटीटी टैब दिखाता है और Jio से पार्टनर कैटलॉग लोड करता है</string>
+    <string name="settings_ott_off_desc">बंद। चालू करने तक कोई ओटीटी कैटलॉग या नेटवर्क अनुरोध लोड नहीं होता</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">सेटिंग्स और फ़ेवरेट का बैकअप लें</string>
