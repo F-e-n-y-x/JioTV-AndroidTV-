@@ -38,3 +38,23 @@ internal suspend fun <T> fetchWithin(ms: Long, block: suspend () -> Result<T>): 
         Result.failure(e)
     }
 }
+
+/**
+ * #60: a retry is under way and the stream it replaces was the outside (third-party) link, which never
+ * played this zap: that link is dead, so the retry must not go back to it.
+ */
+internal fun outsideLinkFailed(retrying: Boolean, via: String, reachedReady: Boolean): Boolean =
+    retrying && !reachedReady && via.contains("third-party")
+
+/**
+ * Jio's own stream failed for a channel a third-party feed carries: ask the outside link instead? Only
+ * while that link isn't known dead this zap ([outsideFailed]); otherwise Jio's answer (e.g. "not in
+ * your plan") is shown straight away instead of cycling between the two. [forgetOwnMemory] drops the
+ * 15-minute "use Jio's own" memory; it is called only when that memory is why Jio was asked.
+ */
+internal fun retryOutsideLink(
+    thirdPartyChannel: Boolean,
+    outsideFailed: Boolean,
+    ownOnly: Boolean,
+    forgetOwnMemory: () -> Boolean,
+): Boolean = thirdPartyChannel && !outsideFailed && (ownOnly || forgetOwnMemory())

@@ -64,4 +64,37 @@ class ZapRecoveryTest {
         withTimeout(2_000) { while (!cancelled.get()) delay(20) }
         assertTrue(cancelled.get())
     }
+
+    // ── outside (third-party) link, #60 ──
+
+    @Test
+    fun outsideLinkThatNeverPlayedFailsOnRetry() {
+        assertTrue(outsideLinkFailed(retrying = true, via = "third-party", reachedReady = false))
+        assertTrue(outsideLinkFailed(retrying = true, via = "prefetch/third-party", reachedReady = false))
+    }
+
+    @Test
+    fun outsideLinkIsNotBlamedWhenItPlayedOrWasNotInUse() {
+        assertFalse(outsideLinkFailed(retrying = false, via = "third-party", reachedReady = false))
+        assertFalse(outsideLinkFailed(retrying = true, via = "third-party", reachedReady = true))
+        assertFalse(outsideLinkFailed(retrying = true, via = "geturl", reachedReady = false))
+        assertFalse(outsideLinkFailed(retrying = true, via = "", reachedReady = false))
+    }
+
+    @Test
+    fun jioRefusalGoesBackToTheOutsideLinkOnlyWhileItIsNotKnownDead() {
+        var forgot = 0
+        val forget = { forgot++; true }
+        // Retry asked Jio, Jio refused, the outside link never failed: back to it (old behaviour).
+        assertTrue(retryOutsideLink(thirdPartyChannel = true, outsideFailed = false, ownOnly = true, forgetOwnMemory = forget))
+        // The outside link already failed this zap: stay on Jio's answer (no loop).
+        assertFalse(retryOutsideLink(thirdPartyChannel = true, outsideFailed = true, ownOnly = true, forgetOwnMemory = forget))
+        // Not a third-party channel: nothing to go back to.
+        assertFalse(retryOutsideLink(thirdPartyChannel = false, outsideFailed = false, ownOnly = true, forgetOwnMemory = forget))
+        assertEquals(0, forgot)
+        // First try went to Jio only because of the 15-minute memory: forget it and ask the third party.
+        assertTrue(retryOutsideLink(thirdPartyChannel = true, outsideFailed = false, ownOnly = false, forgetOwnMemory = forget))
+        assertEquals(1, forgot)
+        assertFalse(retryOutsideLink(thirdPartyChannel = true, outsideFailed = false, ownOnly = false, forgetOwnMemory = { false }))
+    }
 }

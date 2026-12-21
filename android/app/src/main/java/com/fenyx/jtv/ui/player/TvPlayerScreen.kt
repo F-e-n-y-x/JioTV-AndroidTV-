@@ -293,7 +293,11 @@ fun TvPlayerScreen(
     // zap deadline ended it (no more automatic reloads until Retry or another channel).
     val zap = remember { object {
         var ready = false; var gaveUp = false
-        fun reset() { ready = false; gaveUp = false }
+        /** How the last stream of this zap was fetched (StreamData.via, e.g. "third-party"). */
+        var via = ""
+        /** The outside (third-party) link played nothing this zap: retries stay on Jio's own (#60). */
+        var outsideFailed = false
+        fun reset() { ready = false; gaveUp = false; via = ""; outsideFailed = false }
     } }
     // Bumped by Retry and by the return from the background: each starts a fresh zap deadline.
     var loadAttempt by remember { mutableIntStateOf(0) }
@@ -646,14 +650,19 @@ fun TvPlayerScreen(
                     com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
                 }
             } else {
-                ownStream.only = retryCount.intValue > 0
+                val retrying = retryCount.intValue > 0
+                if (outsideLinkFailed(retrying, zap.via, zap.ready)) zap.outsideFailed = true
+                ownStream.only = retrying || zap.outsideFailed
                 val own = fetchWithin(StreamFetchTimeoutMs) {
                     com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
                 }
                 // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
                 // Also when the 15-minute memory sent it to Jio: forget it, so the fallback really asks the third party.
-                if (own.isFailure && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber) &&
-                    (ownStream.only || com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber))) {
+                // Not when that outside link already failed this zap (Sony Aath, #60): Jio's answer ("not in
+                // your plan", "not provided") is then shown at once instead of cycling between the two.
+                if (own.isFailure && retryOutsideLink(com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber), zap.outsideFailed, ownStream.only) {
+                        com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber)
+                    }) {
                     ownStream.only = false
                     fetchWithin(StreamFetchTimeoutMs) { com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData) }
                 } else own
@@ -665,6 +674,7 @@ fun TvPlayerScreen(
                 val streamData = result.getOrNull()!!
                 val finalUrl = streamData.streamUrl
                 zapT.url = android.os.SystemClock.elapsedRealtime(); zapT.via = streamData.via
+                zap.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
                 tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
