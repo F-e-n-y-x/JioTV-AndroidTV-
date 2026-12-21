@@ -320,16 +320,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return FavoriteOrder.sortedFavorites(pool, order) { it.id }
         }
         if (group == GROUP_ALL_GLOBAL) {
-            return _global.value.channels.ifEmpty { _allChannels.value.sortedBy { it.channelNumber } }
+            return _global.value.channels.ifEmpty { _allChannels.value.sortedWith(com.fenyx.jtv.data.ChannelListOrder) }
         }
         val list = when (group) {
             null, GROUP_ALL -> all
             GROUP_HD -> all.filter { isHdName(it.name) }
             else -> all.filter { it.group == group }
         }
-        if (order.isEmpty()) return list.sortedBy { it.channelNumber }
+        if (order.isEmpty()) return list.sortedWith(com.fenyx.jtv.data.ChannelListOrder)
         val rank = order.withIndex().associate { (i, id) -> id to i }
-        return list.sortedWith(compareBy<Channel> { rank[it.id] ?: Int.MAX_VALUE }.thenBy { it.channelNumber })
+        return list.sortedWith(compareBy<Channel> { rank[it.id] ?: Int.MAX_VALUE }.then(com.fenyx.jtv.data.ChannelListOrder))
     }
 
     // ── Favorites editing ──

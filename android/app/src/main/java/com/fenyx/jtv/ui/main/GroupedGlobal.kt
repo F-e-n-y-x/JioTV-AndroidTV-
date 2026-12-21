@@ -23,7 +23,7 @@ class GroupedGlobal(
 }
 
 fun groupedGlobal(all: List<Channel>, groupOn: Boolean): GroupedGlobal {
-    if (!groupOn || all.isEmpty()) return GroupedGlobal(all.sortedBy { it.channelNumber }, emptyMap())
+    if (!groupOn || all.isEmpty()) return GroupedGlobal(all.sortedWith(com.fenyx.jtv.data.ChannelListOrder), emptyMap())
     val (reps, map) = ChannelLanguage.collapse(all)
-    return GroupedGlobal(reps.sortedBy { it.channelNumber }, map)
+    return GroupedGlobal(reps.sortedWith(com.fenyx.jtv.data.ChannelListOrder), map)
 }

@@ -37,6 +37,14 @@ data class Channel(
 val Channel.shownNo: Int get() = if (dialNumber > 0) dialNumber else channelNumber
 
 /**
+ * List order everywhere a mixed list is shown: Jio's channels by number, then each playlist's channels in
+ * the playlist's own order (its tvg-chno or position). Their internal ids come from a hash, so sorting by
+ * [Channel.channelNumber] scattered a playlist's channels.
+ */
+val ChannelListOrder: Comparator<Channel> =
+    compareBy<Channel> { it.source.isNotEmpty() }.thenBy { it.source }.thenBy { it.shownNo }.thenBy { it.channelNumber }
+
+/**
  * A paid add-on outside the usual Jio plans (v3.1 `business_type` "premium"). [Channel.isPremium] is not
  * this: it is also set on many channels every plan includes.
  */

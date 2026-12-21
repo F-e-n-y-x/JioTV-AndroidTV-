@@ -76,7 +76,7 @@ fun SearchScreen(
     var globalSearch by rememberSaveable { mutableStateOf(true) }
 
     val allSorted = remember(global, rawAllChannels, displayChannels) {
-        global.channels.ifEmpty { (if (rawAllChannels.isNotEmpty()) rawAllChannels else displayChannels).sortedBy { it.channelNumber } }
+        global.channels.ifEmpty { (if (rawAllChannels.isNotEmpty()) rawAllChannels else displayChannels).sortedWith(com.fenyx.jtv.data.ChannelListOrder) }
     }
     val activeChannels = remember(globalSearch, allSorted, rawAllChannels, displayChannels) {
         if (globalSearch && rawAllChannels.isNotEmpty()) allSorted else displayChannels
