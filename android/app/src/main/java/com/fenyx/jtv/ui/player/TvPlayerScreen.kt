@@ -538,6 +538,14 @@ fun TvPlayerScreen(
                 }
                 // Token/cookie expiration (often 403 Forbidden) causes a black screen.
                 // We MUST re-fetch the stream URL entirely, not just retry the same expired URL.
+                // A live Jio channel that never played this zap may be stuck on a learned DASH/HLS choice
+                // that no longer works (slow 9X channels, #56): forget it so the re-fetch checks both again.
+                if (!zap.ready && replay == null) playingRef.value?.let { ch ->
+                    val n = ch.channelNumber.toString()
+                    if (!com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber) &&
+                        !com.fenyx.jtv.data.ZeeRepository.isZeeChannel(n)
+                    ) scope.launch(kotlinx.coroutines.Dispatchers.IO) { com.fenyx.jtv.data.JioApiClient.forgetStreamMode(n) }
+                }
                 if (retryCount.intValue < 5) {
                     retryCount.intValue++
                     // Small backoff so a flapping CDN doesn't get hammered. Driven via the

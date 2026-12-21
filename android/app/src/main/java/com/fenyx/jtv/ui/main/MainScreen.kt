@@ -176,14 +176,17 @@ fun MainScreen(
     }
     val sourceCounts = remember(displayChannels) { displayChannels.groupingBy { it.source }.eachCount() }
     // A playlist with nothing on Home yet says why: still loading, or it couldn't be loaded.
-    val sources = remember(sourceIds, playlists, sourceCounts, playlistCounts, playlistsLoading, isLoading, ctx) {
+    val jioName = stringResource(R.string.playlist_jiotv)
+    val loadingLabel = stringResource(R.string.custom_playlist_loading)
+    val failedLabel = stringResource(R.string.playlist_failed_short)
+    val sources = remember(sourceIds, playlists, sourceCounts, playlistCounts, playlistsLoading, isLoading, jioName, loadingLabel, failedLabel) {
         sourceIds.map { id ->
             val p = playlists.firstOrNull { it.id == id }
-            val name = p?.name ?: ctx.getString(R.string.playlist_jiotv)
+            val name = p?.name ?: jioName
             val status = when {
                 p == null || (sourceCounts[id] ?: 0) > 0 -> null
-                playlistsLoading || isLoading || playlistCounts[id] == null -> ctx.getString(R.string.custom_playlist_loading)
-                else -> ctx.getString(R.string.playlist_failed_short)
+                playlistsLoading || isLoading || playlistCounts[id] == null -> loadingLabel
+                else -> failedLabel
             }
             id to (if (status != null) "$name · $status" else name)
         }
