@@ -161,25 +161,33 @@ fun MainScreen(
     // and lists only the chosen source's categories (Favourites / Recent / All still span every source).
     val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
     val jioOn by settingsManager.jioEnabledFlow.collectAsState(initial = true)
-    val sources = remember(groups, playlists, jioOn, ctx) {
-        buildList {
-            if (jioOn && groups.any { !com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) }) add("" to ctx.getString(R.string.playlist_jiotv))
-            playlists.filter { p -> p.enabled && groups.any { com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(it) == p.id } }.forEach { add(it.id to it.name) }
-        }
-    }
+    val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
+    val playlistsLoading by viewModel.playlistsLoading.collectAsState()
+    val sourceIds = remember(groups, playlists, jioOn) { homeSources(jioOn, groups, playlists) }
     var pickedSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    val source = pickedSource?.takeIf { s -> sources.any { it.first == s } }
-        ?: com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(group) ?: sources.firstOrNull()?.first ?: ""
-    fun sourceOf(g: String) = com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(g) ?: ""
+    val source = shownSource(pickedSource, group, sourceIds)
+    fun sourceOf(g: String) = sourceOfGroup(g)
+    // Picking a source opens its first category: Favourites / Recent / All span every source, so staying
+    // on them made the pick look like it did nothing (#40, #37).
     fun selectSource(s: String) {
-        if (s == source) return
         pickedSource = s
-        // A category of the other source stays selected only if it is one of the shared ones.
-        if (group != MainViewModel.GROUP_ALL && group != MainViewModel.GROUP_FAVORITES && group != MainViewModel.GROUP_RECENT && sourceOf(group) != s) {
-            groups.firstOrNull { sourceOf(it) == s }?.let { viewModel.setSelectedGroup(it) }
-        }
+        if (sourceOf(group) == s && group != MainViewModel.GROUP_ALL && group != MainViewModel.GROUP_FAVORITES && group != MainViewModel.GROUP_RECENT) return
+        firstCategoryOf(s, groups, catPrefs)?.let { viewModel.setSelectedGroup(it) }
     }
     val sourceCounts = remember(displayChannels) { displayChannels.groupingBy { it.source }.eachCount() }
+    // A playlist with nothing on Home yet says why: still loading, or it couldn't be loaded.
+    val sources = remember(sourceIds, playlists, sourceCounts, playlistCounts, playlistsLoading, isLoading, ctx) {
+        sourceIds.map { id ->
+            val p = playlists.firstOrNull { it.id == id }
+            val name = p?.name ?: ctx.getString(R.string.playlist_jiotv)
+            val status = when {
+                p == null || (sourceCounts[id] ?: 0) > 0 -> null
+                playlistsLoading || isLoading || playlistCounts[id] == null -> ctx.getString(R.string.custom_playlist_loading)
+                else -> ctx.getString(R.string.playlist_failed_short)
+            }
+            id to (if (status != null) "$name · $status" else name)
+        }
+    }
     val categories = remember(displayChannels, groups, favoritesList, recentCount, ctx, catPrefs, source, sources.size) {
         val counts = displayChannels.groupingBy { it.group }.eachCount()
         buildList<Category> {
