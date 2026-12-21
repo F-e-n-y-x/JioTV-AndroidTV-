@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1016,6 +1017,9 @@ fun TvPlayerScreen(
         }
     }
     var numberJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Mouse / air-mouse: only real movement (PointerMoveThreshold from where it last counted) shows chrome.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pointerGate = remember(density) { PointerMoveGate(with(density) { PointerMoveThreshold.toPx() }) }
 
     // Phone "Full screen": lock landscape until the phone is actually turned, then hand rotation back
     // to the sensor (so turning it upright again returns to the portrait page). "Exit full screen" does
@@ -1351,6 +1355,8 @@ fun TvPlayerScreen(
 
     /** Back ladder: entry/menu/panel/browse → close; banner → hide; clean video → leave the player. */
     fun backLadder() {
+        // Whatever Back hides, a resting mouse must not bring it straight back: only new movement does.
+        pointerGate.reanchor()
         when {
             ui.number.isNotEmpty() -> { numberJob?.cancel(); ui.number = "" }
             ui.overlay == PlayerOverlay.Menu || ui.overlay == PlayerOverlay.Browse -> ui.overlay = PlayerOverlay.None
@@ -1664,9 +1670,10 @@ fun TvPlayerScreen(
                 .then(if (!mini && pagePlayer && !inPip) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing) else Modifier)
                 .focusRequester(focusRequester)
                 .focusable(enabled = !mini)
-                .then(if (mini) Modifier else Modifier.pointerInput(ui) {
-                    // Mouse / air-mouse: move shows the banner + top bar, wheel zaps, right-click opens the
-                    // quick menu. Touch: any touch while controls show restarts their hide timer.
+                .then(if (mini) Modifier else Modifier.pointerInput(ui, pointerGate) {
+                    // Mouse / air-mouse: a real move (not jitter, see PointerMoveGate) shows the banner +
+                    // top bar, wheel zaps, right-click opens the quick menu; on TV a click on the picture
+                    // opens the controls (below). Touch: any touch while controls show restarts their hide timer.
                     awaitPointerEventScope {
                         var lastWheel = 0L
                         while (true) {
@@ -1675,10 +1682,11 @@ fun TvPlayerScreen(
                             val mouse = ch.type == PointerType.Mouse
                             when (e.type) {
                                 PointerEventType.Move -> if (mouse) {
-                                    if (!ui.pointerChrome) ui.pointerChrome = true
-                                    val ov = ui.overlay
-                                    if (isTv && (ov == PlayerOverlay.None || ov == PlayerOverlay.Banner)) ui.openControls()
-                                    else if (ov == PlayerOverlay.None) ui.showBanner() else ui.bumpThrottled()
+                                    // Jitter and same-place moves neither show chrome nor hold it up (#57, #50).
+                                    if (pointerGate.moved(ch.position.x, ch.position.y)) {
+                                        if (!ui.pointerChrome) ui.pointerChrome = true
+                                        if (ui.overlay == PlayerOverlay.None) ui.showBanner() else ui.bumpThrottled()
+                                    }
                                 } else if (ui.overlay == PlayerOverlay.Banner) ui.bumpThrottled()
                                 PointerEventType.Scroll -> {
                                     val ov = ui.overlay
@@ -1696,6 +1704,33 @@ fun TvPlayerScreen(
                                     ui.overlay = PlayerOverlay.Menu
                                     e.changes.forEach { it.consume() }
                                 } else if (!mouse && ui.overlay == PlayerOverlay.Banner) ui.bumpThrottled()
+                                else -> {}
+                            }
+                        }
+                    }
+                })
+                // TV: a mouse click on the bare picture (not on a button: those consume it) opens the
+                // controls. Main pass, so the buttons under the pointer have had the event first.
+                .then(if (mini || !isTv) Modifier else Modifier.pointerInput(ui) {
+                    awaitPointerEventScope {
+                        var primaryDown = false
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Main)
+                            val ch = e.changes.firstOrNull() ?: continue
+                            if (ch.type != PointerType.Mouse) continue
+                            when (e.type) {
+                                PointerEventType.Press ->
+                                    primaryDown = e.buttons.isPrimaryPressed && !e.buttons.isSecondaryPressed && !ch.isConsumed
+                                PointerEventType.Release -> {
+                                    val click = primaryDown && !ch.isConsumed
+                                    primaryDown = false
+                                    val ov = ui.overlay
+                                    if (click && (ov == PlayerOverlay.None || ov == PlayerOverlay.Banner)) {
+                                        ui.pointerChrome = true
+                                        ui.openControls()
+                                        ch.consume()
+                                    }
+                                }
                                 else -> {}
                             }
                         }
@@ -2239,6 +2274,9 @@ private fun isScheduleFileUrl(url: String): Boolean =
 
 /** A held zap loads the stream once no further zap came for this long. */
 private const val ZapHoldSettleMs = 300L
+
+/** A mouse move shorter than this from where the pointer last counted is jitter (#57, #50). */
+private val PointerMoveThreshold = 24.dp
 
 /** The decoded frame is 16:9-shaped (unknown size counts as wide). Decides the FILL modes' 4:3 widening. */
 internal fun isWideFrame(rawW: Int, rawH: Int, pixelAspect: Float): Boolean {
