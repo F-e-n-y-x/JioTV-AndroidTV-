@@ -274,7 +274,7 @@ fun MainScreen(
         // Wait for another digit only while a longer number in the list could still match (15 → 150, 1500…).
         val reachable = (shown.asSequence() + displayChannels.asSequence()).map { it.shownNo } +
             (if (isFavoritesGroup) (1..shown.size).asSequence() else emptySequence())
-        if (numberEntryCanGrow(digits, reachable.asIterable())) delay(1500)
+        if (numberEntryCanGrow(digits, reachable.asIterable())) delay(settingsManager.numberWaitMsFlow.first().toLong())
         val n = digits.toIntOrNull()
         digits = ""
         // In Favourites the numbers are positions (1, 2, 3…), so 2 is the second favourite (#7).

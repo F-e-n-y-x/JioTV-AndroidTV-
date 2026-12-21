@@ -221,6 +221,8 @@ fun TvPlayerScreen(
     val favoriteChannels by settingsManager.favoriteChannelsFlow.collectAsState(initial = emptySet())
     val playerSetupMode by settingsManager.setupModeFlow.collectAsState(initial = null)
     val upIsNext by settingsManager.upIsNextChannelFlow.collectAsState(initial = true)
+    // Typed channel digits wait this long for the next one (Settings → Channel number wait, #48).
+    val numberWaitMs by settingsManager.numberWaitMsFlow.collectAsState(initial = SettingsManager.NUMBER_WAIT_DEFAULT_MS)
     // "Refresh Login" (server mode) state shown in the right-side overlay.
     var refreshingCreds by remember { mutableStateOf(false) }
 
@@ -1379,7 +1381,7 @@ fun TvPlayerScreen(
 
     fun restartNumberTimer() {
         numberJob?.cancel()
-        numberJob = scope.launch { delay(1_500); commitLatest() }
+        numberJob = scope.launch { delay(numberWaitMs.toLong()); commitLatest() }
     }
 
     /** Into the mini player where the host offers one (rotation is handed back); else leave. */

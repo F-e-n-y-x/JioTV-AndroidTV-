@@ -20,6 +20,11 @@
     <string name="settings_accent_desc">चुनी हुई चीज़ें, चैनल नंबर और प्रोग्रेस इसी रंग में दिखते हैं</string>
     <string name="settings_start">ऐप खुलने पर</string>
     <string name="settings_start_desc">ऐप खोलते ही क्या दिखे</string>
+    <string name="settings_number_wait">चैनल नंबर का इंतज़ार</string>
+    <string name="settings_number_wait_desc">नंबर टाइप करने पर अगले अंक का कितनी देर इंतज़ार हो। OK दबाते ही चैनल बदल जाता है।</string>
+    <string name="settings_number_wait_1_5">1.5 सेकंड</string>
+    <string name="settings_number_wait_3">3 सेकंड</string>
+    <string name="settings_number_wait_5">5 सेकंड</string>
     <string name="settings_start_list">चैनल लिस्ट</string>
     <string name="settings_start_last">पिछला चैनल</string>
     <string name="autostart_permission_title">JTV को अपने आप खुलने दें</string>

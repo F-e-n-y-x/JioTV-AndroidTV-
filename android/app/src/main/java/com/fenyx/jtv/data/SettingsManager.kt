@@ -95,6 +95,13 @@ class SettingsManager(private val context: Context) {
         const val UI_ADVANCED = "advanced"
         // Simple mode's own list/grid choice (Settings → Channel view); absent = grid.
         private val SIMPLE_GRID = booleanPreferencesKey("simple_channel_grid")
+        // Settings → Channel number wait: how long typed digits wait for the next one (#48).
+        private val NUMBER_WAIT_MS = intPreferencesKey("channel_number_wait_ms")
+        const val NUMBER_WAIT_DEFAULT_MS = 3_000
+        val NUMBER_WAIT_CHOICES_MS = listOf(1_500, 3_000, 5_000)
+
+        /** The stored wait, or the default when absent or not one of the choices. */
+        fun numberWaitMs(stored: Int?): Int = stored?.takeIf { it in NUMBER_WAIT_CHOICES_MS } ?: NUMBER_WAIT_DEFAULT_MS
     }
 
     val uiModeFlow: Flow<String?> = context.dataStore.data.map { it[UI_MODE] }.distinctUntilChanged()
@@ -290,6 +297,13 @@ class SettingsManager(private val context: Context) {
 
     suspend fun setOpenOnStart(mode: String) {
         context.dataStore.edit { it[OPEN_ON_START] = mode }
+    }
+
+    /** Typing a channel number (Home and player): wait this long for another digit; OK tunes at once. */
+    val numberWaitMsFlow: Flow<Int> = context.dataStore.data.map { numberWaitMs(it[NUMBER_WAIT_MS]) }.distinctUntilChanged()
+
+    suspend fun setNumberWaitMs(ms: Int) {
+        context.dataStore.edit { it[NUMBER_WAIT_MS] = numberWaitMs(ms) }
     }
 
     suspend fun setUpIsNextChannel(enabled: Boolean) {
@@ -584,7 +598,7 @@ class SettingsManager(private val context: Context) {
         HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,
         CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey,
     )
-    private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE)
+    private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE, NUMBER_WAIT_MS)
 
     /** The settings the user changed (absent = default, so it isn't written), as plain JSON values. */
     suspend fun exportSettings(): org.json.JSONObject {
