@@ -221,7 +221,7 @@ class SettingsManager(private val context: Context) {
     val playlistsFlow: Flow<List<Playlist>> = context.dataStore.data.map { p ->
         Playlist.listFromJson(p[PLAYLISTS]).ifEmpty {
             // Shown until the next write; [setPlaylists] then stores it for good.
-            p[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
+            p[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it, ids = 1).normalized()) }.orEmpty()
         }
     }.distinctUntilChanged()
 
@@ -239,7 +239,7 @@ class SettingsManager(private val context: Context) {
     suspend fun removePlaylist(p: Playlist) {
         context.dataStore.edit { s ->
             val rest = Playlist.listFromJson(s[PLAYLISTS]).ifEmpty {
-                s[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it).normalized()) }.orEmpty()
+                s[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it, ids = 1).normalized()) }.orEmpty()
             }.filterNot { it.id == p.id }
             s[PLAYLISTS] = Playlist.listToJson(rest).toString()
             s.remove(CUSTOM_PLAYLIST_URL)
@@ -251,6 +251,26 @@ class SettingsManager(private val context: Context) {
             }
             s[RECENT_CHANNELS]?.let { r -> s[RECENT_CHANNELS] = withoutPlaylist(r.split(',').filter { it.isNotBlank() }, p).joinToString(",") }
             if (s[LAST_CHANNEL_ID]?.let(p::ownsChannelId) == true) s.remove(LAST_CHANNEL_ID)
+        }
+    }
+
+    /**
+     * Playlist [playlistId] moved from the old 50000-99999 numbering: its favourites, recents and last
+     * channel follow ([moved] = old id -> new id) and it is marked as moved, in one write. Runs once: a
+     * playlist already moved (or removed) is left alone. Not stamped as a favourites change (LAN sync):
+     * the user changed nothing.
+     */
+    suspend fun migratePlaylistIds(playlistId: String, moved: Map<String, String>) {
+        context.dataStore.edit { s ->
+            val list = Playlist.listFromJson(s[PLAYLISTS]).ifEmpty {
+                s[CUSTOM_PLAYLIST_URL]?.takeIf { it.isNotBlank() }?.let { listOf(Playlist(id = "p1", name = "My playlist", url = it, ids = 1).normalized()) }.orEmpty()
+            }
+            if (list.none { it.id == playlistId && it.ids < Playlist.IDS_CURRENT }) return@edit
+            s[FAVORITE_CHANNELS]?.let { f -> s[FAVORITE_CHANNELS] = migrateIds(parseFavorites(f), moved).joinToString(",") }
+            s[RECENT_CHANNELS]?.let { r -> s[RECENT_CHANNELS] = migrateIds(r.split(',').filter { it.isNotBlank() }, moved).joinToString(",") }
+            s[LAST_CHANNEL_ID]?.let { id -> moved[id]?.let { s[LAST_CHANNEL_ID] = it } }
+            s[PLAYLISTS] = Playlist.listToJson(list.map { if (it.id == playlistId) it.copy(ids = Playlist.IDS_CURRENT) else it }).toString()
+            s.remove(CUSTOM_PLAYLIST_URL)
         }
     }
 
