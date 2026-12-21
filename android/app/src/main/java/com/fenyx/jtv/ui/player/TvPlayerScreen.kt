@@ -289,6 +289,14 @@ fun TvPlayerScreen(
     // (which regenerates the cookie). The counter resets after a minute of steady playback (STATE_READY),
     // so a long session can recover indefinitely instead of dying after a fixed number of errors.
     val retryCount = remember { mutableIntStateOf(0) }
+    // This zap's progress. [ready]: reached READY at least once since the zap / Retry. [gaveUp]: the
+    // zap deadline ended it (no more automatic reloads until Retry or another channel).
+    val zap = remember { object {
+        var ready = false; var gaveUp = false
+        fun reset() { ready = false; gaveUp = false }
+    } }
+    // Bumped by Retry and by the return from the background: each starts a fresh zap deadline.
+    var loadAttempt by remember { mutableIntStateOf(0) }
     val retryReset = remember { object { var job: kotlinx.coroutines.Job? = null } }
     var streamRefreshTrigger by remember { mutableIntStateOf(0) }
     // Bumping this re-attaches the audio effect (see the buffering watchdog + AudioEnhancer) to kick a
@@ -501,6 +509,7 @@ fun TvPlayerScreen(
                 // Any non-READY state (incl. a stall) means this READY spell wasn't steady.
                 retryReset.job?.cancel()
                 if (state == Player.STATE_READY) {
+                    zap.ready = true
                     // Playback recovered -> clear any error. Reset the recovery budget only after a minute
                     // of steady playback: resetting on every READY let a play-freeze-reload loop run forever
                     // without ever showing the error.
@@ -557,6 +566,8 @@ fun TvPlayerScreen(
         retryCount.intValue = 0 // Reset retries on intentional channel/language change
         playbackError = null
     }
+    // Per zap (a new channel, replay or Go live): declared before the load effect so it is reset first.
+    LaunchedEffect(playingChannel, activeReplay) { zap.reset() }
     // A quality change doesn't reload the stream, so it must not hide an error (that left a black screen).
     LaunchedEffect(quality) { retryCount.intValue = 0 }
 
@@ -572,6 +583,8 @@ fun TvPlayerScreen(
     val ownStream = remember { object { var only = false } }
     LaunchedEffect(exoPlayer, playingChannel, prefsLoaded, streamRefreshTrigger, activeReplay) {
         if (background.stopped) return@LaunchedEffect
+        // The zap deadline gave up on this channel: stale retries don't reload behind the error.
+        if (zap.gaveUp) return@LaunchedEffect
         val ch = playingChannel
         // Catch-up: replay this programme (from Jio's catch-up CDN) instead of the live stream.
         val cu = activeReplay
@@ -626,20 +639,27 @@ fun TvPlayerScreen(
             val chNumber = ch.channelNumber.toString()
             android.util.Log.d("TvPlayer", "Fetching stream URL for channel $chNumber")
             
+            // Each request is capped (StreamFetchTimeoutMs): a hung request is a failed load, not a spinner.
             val result = if (cu != null) {
                 // The channel the guide entry belongs to (not a language sibling): its srno is for it.
-                com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                fetchWithin(StreamFetchTimeoutMs) {
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                }
             } else {
                 ownStream.only = retryCount.intValue > 0
-                val own = com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                val own = fetchWithin(StreamFetchTimeoutMs) {
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                }
                 // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
                 // Also when the 15-minute memory sent it to Jio: forget it, so the fallback really asks the third party.
                 if (own.isFailure && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber) &&
                     (ownStream.only || com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber))) {
                     ownStream.only = false
-                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+                    fetchWithin(StreamFetchTimeoutMs) { com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData) }
                 } else own
             }
+            // The zap deadline ran out while the address was being fetched: leave its error up.
+            if (zap.gaveUp) return@LaunchedEffect
 
             if (result.isSuccess) {
                 val streamData = result.getOrNull()!!
@@ -794,12 +814,17 @@ fun TvPlayerScreen(
     //   3) finally, surface an actionable error instead of an endless spinner.
     // Reset per channel so every zap gets a fresh recovery budget.
     LaunchedEffect(playingChannel) { kickCount.intValue = 0 }
+    // A channel that never started (no READY yet this zap) gets no audio kicks (they only help a stalled
+    // AudioTrack) and at most one re-fetch, after 12 s so a slow start isn't cut off; the zap deadline
+    // below then ends it with an error instead of a minute or two of spinner.
     LaunchedEffect(isBuffering, playingChannel, streamRefreshTrigger, audioKick) {
         if (isBuffering && playingChannel != null && playbackError == null && !userPaused) {
-            delay(6_000)
-            if (isBuffering && playbackError == null && !userPaused) {
+            val started = zap.ready
+            delay(if (started) 6_000 else 12_000)
+            if (isBuffering && playbackError == null && !userPaused && !zap.gaveUp) {
                 when {
-                    kickCount.intValue < 3 -> {
+                    !started && retryCount.intValue >= 1 -> {} // left to the zap deadline
+                    started && kickCount.intValue < 3 -> {
                         kickCount.intValue++
                         android.util.Log.d("TvPlayer", "Buffering watchdog: audio kick ${kickCount.intValue}")
                         audioKick++
@@ -816,6 +841,22 @@ fun TvPlayerScreen(
                 }
             }
         }
+    }
+
+    // Zap deadline: nothing on screen ZapDeadlineMs after a zap, Retry or the return from the background,
+    // and no error either (a stuck fetch, a stream that never starts): stop and say so. Restarted by
+    // each of those, so a slow channel that does start, catch-up and later stalls are untouched.
+    LaunchedEffect(exoPlayer, playingChannel, activeReplay, prefsLoaded, loadAttempt) {
+        if (!prefsLoaded || playingChannel == null) return@LaunchedEffect
+        zap.ready = false
+        delay(ZapDeadlineMs)
+        if (zap.ready || zap.gaveUp || exoPlayer.playbackState == Player.STATE_READY) return@LaunchedEffect
+        if (playbackError != null || userPaused || background.stopped || replayEnded) return@LaunchedEffect
+        android.util.Log.w("TvPlayer", "Zap deadline: nothing played in ${ZapDeadlineMs / 1000} s, giving up")
+        zap.gaveUp = true
+        exoPlayer.stop()
+        isBuffering = false
+        playbackError = PlayerError(R.string.player_err_did_not_load, ErrorAction.Retry, ErrorAction.NextChannel)
     }
 
     // ─── Transparent token refresh ───
@@ -843,11 +884,13 @@ fun TvPlayerScreen(
             // Same when the player is stopped (background / standby): the return loads a fresh stream.
             if (playbackError != null || exoPlayer.playbackState == Player.STATE_IDLE) continue
             val authData = settingsManager.authDataFlow.first() ?: continue
-            val res = if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
-            ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
-            )
+            val res = fetchWithin(StreamFetchTimeoutMs) {
+                if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
+                ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
+                )
+            }
             if (res.isSuccess) {
                 val newUrl = res.getOrNull()!!.streamUrl
                 val newToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(newUrl)
@@ -978,7 +1021,7 @@ fun TvPlayerScreen(
                     }
                 Lifecycle.Event.ON_START -> {
                     // The load effect re-runs on the trigger (fresh URL) and keeps Settings-on-top silent.
-                    if (background.stopped) { background.stopped = false; streamRefreshTrigger++ }
+                    if (background.stopped) { background.stopped = false; loadAttempt++; streamRefreshTrigger++ }
                     else if (!userPausedState.value) exoPlayer.play()
                     if (!userPausedState.value && !mini) ui.showBanner()
                 }
@@ -1233,6 +1276,8 @@ fun TvPlayerScreen(
     fun doRetry() {
         playbackError = null
         retryCount.intValue = 0
+        zap.gaveUp = false
+        loadAttempt++ // a fresh zap deadline
         isBuffering = true
         streamRefreshTrigger++
     }
