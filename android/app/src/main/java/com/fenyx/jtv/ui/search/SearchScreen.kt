@@ -111,6 +111,9 @@ fun SearchScreen(
     }
 
     var query by rememberSaveable { mutableStateOf("") }
+    // A search from outside the app (assistant "search JTV for …", #34): its words go in the field.
+    val askedQuery = com.fenyx.jtv.AppSearch.query.value
+    LaunchedEffect(askedQuery) { com.fenyx.jtv.AppSearch.takeQuery()?.let { query = it } }
     val results = remember(query, activeChannels) {
         val q = query.trim()
         if (q.isEmpty()) emptyList()

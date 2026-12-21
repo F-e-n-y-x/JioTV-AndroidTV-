@@ -1802,6 +1802,12 @@ fun TvPlayerScreen(
                             ui.number.isEmpty() && !userPaused && ts.scrubMs == null,
                         perform = ::doRemote,
                     )?.let { return@onPreviewKeyEvent it }
+                    // The Search / mic key opens the app's voice search even when the key map has no
+                    // Search button (left unhandled it reached Google's search over the channel, #34).
+                    if (ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_SEARCH) {
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) doRemote(com.fenyx.jtv.data.RemoteAction.Search)
+                        return@onPreviewKeyEvent true
+                    }
                     val k = ev.key
                     val down = ev.type == KeyEventType.KeyDown
                     val isCenter = k == Key.Enter || k == Key.DirectionCenter || k == Key.NumPadEnter
