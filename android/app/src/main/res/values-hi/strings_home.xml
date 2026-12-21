@@ -24,6 +24,7 @@
     <string name="home_title">लाइव TV</string>
     <string name="home_cat_favourites">फ़ेवरेट</string>
     <string name="home_cat_recent">हाल में देखे</string>
+    <string name="home_cat_hd">HD</string>
     <string name="home_cat_all_channels">सभी चैनल</string>
     <string name="home_cat_all">सभी</string>
     <string name="home_header_line">%1$s · %2$s</string>

@@ -28,6 +28,7 @@
     <string name="home_title">Live TV</string>
     <string name="home_cat_favourites">Favourites</string>
     <string name="home_cat_recent">Recent</string>
+    <string name="home_cat_hd">HD</string>
     <string name="home_cat_all_channels">All channels</string>
     <string name="home_cat_all">All</string>
     <string name="home_header_line">%1$s · %2$s</string>

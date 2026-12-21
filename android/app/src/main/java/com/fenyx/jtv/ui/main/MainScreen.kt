@@ -194,8 +194,11 @@ fun MainScreen(
             if (favoritesList.isNotEmpty()) add(Category(MainViewModel.GROUP_FAVORITES, ctx.getString(R.string.home_cat_favourites), favoritesList.size))
             if (recentCount > 0) add(Category(MainViewModel.GROUP_RECENT, ctx.getString(R.string.home_cat_recent), recentCount))
             add(Category(MainViewModel.GROUP_ALL, ctx.getString(R.string.home_cat_all_channels), displayChannels.size))
-            groups.filter { sources.size < 2 || sourceOf(it) == source }
-                .forEach { add(Category(it, Labels.groupRes(it)?.let(ctx::getString) ?: com.fenyx.jtv.data.CustomPlaylist.displayGroup(it), counts[it] ?: 0)) }
+            groups.filter { sources.size < 2 || isSharedCategory(it) || sourceOf(it) == source }
+                .forEach { g ->
+                    val n = if (g == MainViewModel.GROUP_HD) displayChannels.count { isHdName(it.name) } else counts[g] ?: 0
+                    add(Category(g, Labels.groupRes(g)?.let(ctx::getString) ?: com.fenyx.jtv.data.CustomPlaylist.displayGroup(g), n))
+                }
         }.let { list ->
             val byKey = list.associateBy { it.key }
             catPrefs.arrange(list.map { it.key }, MainViewModel.GROUP_ALL).mapNotNull { byKey[it] }

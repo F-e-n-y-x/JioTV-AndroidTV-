@@ -43,6 +43,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val GROUP_FAVORITES: String = "__FAVORITES__"
         const val GROUP_RECENT: String = "__RECENT__"
         const val GROUP_ALL_GLOBAL: String = "__ALL_GLOBAL__"
+        /** Every channel whose name ends in HD / FHD / UHD / 4K, from every category (#45). */
+        const val GROUP_HD: String = "__HD__"
     }
 
     private val settingsManager = SettingsManager(application)
@@ -189,7 +191,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.flowOn(kotlinx.coroutines.Dispatchers.Default).collect { (display, map) ->
                 variantMap = map
                 _displayChannels.value = display
-                val validGroups = display.map { it.group }.distinct().sorted()
+                val validGroups = withHdGroup(display.map { it.group }.distinct().sorted(), display)
                 if (validGroups.isNotEmpty()) _groups.value = validGroups
             }
         }
@@ -320,7 +322,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (group == GROUP_ALL_GLOBAL) {
             return _global.value.channels.ifEmpty { _allChannels.value.sortedBy { it.channelNumber } }
         }
-        val list = if (group == null || group == GROUP_ALL) all else all.filter { it.group == group }
+        val list = when (group) {
+            null, GROUP_ALL -> all
+            GROUP_HD -> all.filter { isHdName(it.name) }
+            else -> all.filter { it.group == group }
+        }
         if (order.isEmpty()) return list.sortedBy { it.channelNumber }
         val rank = order.withIndex().associate { (i, id) -> id to i }
         return list.sortedWith(compareBy<Channel> { rank[it.id] ?: Int.MAX_VALUE }.thenBy { it.channelNumber })
@@ -362,7 +368,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun publishChannels(parsedChannels: List<Channel>) {
         _allChannels.value = parsedChannels
         _channels.value = parsedChannels
-        _groups.value = parsedChannels.map { it.group }.distinct().sorted()
+        _groups.value = withHdGroup(parsedChannels.map { it.group }.distinct().sorted(), parsedChannels)
         hasLoaded = true
 
         // Restore last selected category (accepting the "All"/"Favorites" pseudo-categories),
