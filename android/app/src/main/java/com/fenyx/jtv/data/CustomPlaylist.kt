@@ -134,9 +134,14 @@ object CustomPlaylist {
 
     private fun fileName(p: Playlist) = "$FILE_PREFIX${p.id}.m3u"
 
+    /** [license] prefix for a ClearKey licence server link; [streamData] turns it into keys (never sent to Widevine). */
+    internal const val CLEARKEY_URL = "clearkey-url:"
+
     /**
-     * The player's licence for an entry: `jwk:<json>` for ClearKey (`kid:key` pairs or a JSON key set),
-     * a Widevine licence link (Kodi's `https://…|headers…` keeps only the link), or "" when none.
+     * The player's licence for an entry: `jwk:<json>` for ClearKey (`kid:key` pairs, a `{"kid":"key"}`
+     * map or a JSON key set; hex, dashed UUID or base64 values), a Widevine licence link (Kodi's
+     * `https://…|headers…` keeps only the link; see [licenseHeaders]), [CLEARKEY_URL] + link when
+     * `license_type` says the link is a ClearKey server, or "" when none.
      */
     internal fun license(zc: ZeeChannel): String {
         val k = zc.licenseKey.trim()
@@ -144,12 +149,59 @@ object CustomPlaylist {
             k.isEmpty() -> ""
             k.startsWith("{") && "\"keys\"" in k -> "jwk:$k"
             // Kodi's {"<kid>":"<key>"} map.
-            k.startsWith("{") -> Regex(""""([0-9a-fA-F]{32})"\s*:\s*"([0-9a-fA-F]{32})"""").findAll(k)
-                .joinToString(",") { "${it.groupValues[1]}:${it.groupValues[2]}" }
-                .let { ZeeRepository.clearKeyToJwkJson(it) }.let { if (it.isEmpty()) "" else "jwk:$it" }
-            k.startsWith("http://", true) || k.startsWith("https://", true) -> k.substringBefore('|')
-            else -> ZeeRepository.clearKeyToJwkJson(k).let { if (it.isEmpty()) "" else "jwk:$it" }
+            k.startsWith("{") -> jwkOf(clearKeyPairsOf(k))
+            k.startsWith("http://", true) || k.startsWith("https://", true) ->
+                k.substringBefore('|').let { if (zc.licenseType.contains("clearkey", ignoreCase = true)) CLEARKEY_URL + it else it }
+            else -> jwkOf(k)
         }
+    }
+
+    private fun jwkOf(pairs: String) = ZeeRepository.clearKeyToJwkJson(pairs).let { if (it.isEmpty()) "" else "jwk:$it" }
+
+    /** A `{"<kid>":"<key>", …}` map as `kid:key,…` (32-hex each; entries that aren't 16 bytes are left out). */
+    internal fun clearKeyPairsOf(json: String): String =
+        Regex(""""([^"]+)"\s*:\s*"([^"]+)"""").findAll(json).mapNotNull { m ->
+            val kid = ZeeRepository.normalizeKeyId(m.groupValues[1].trim()) ?: return@mapNotNull null
+            val key = ZeeRepository.normalizeKeyId(m.groupValues[2].trim()) ?: return@mapNotNull null
+            "$kid:$key"
+        }.joinToString(",")
+
+    /** The headers of a Kodi licence link (`https://…|User-Agent=…&Referer=…|R{SSM}|`), for the licence request. */
+    internal fun licenseHeaders(licenseKey: String): Map<String, String> {
+        val k = licenseKey.trim()
+        if (!(k.startsWith("http://", true) || k.startsWith("https://", true)) || '|' !in k) return emptyMap()
+        return ZeeRepository.pipeHeaders(k.substringAfter('|').substringBefore('|')).associate { (n, v) ->
+            when (n) {
+                "user-agent" -> "User-Agent"
+                "referer", "referrer" -> "Referer"
+                "origin" -> "Origin"
+                "cookie" -> "Cookie"
+                "content-type" -> "Content-Type"
+                "authorization" -> "Authorization"
+                else -> n
+            } to v
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    /**
+     * Keys from a ClearKey licence server link, as `jwk:<json>`, or "" (the stream then fails as any
+     * undecryptable one would). Asked once with GET, which is what the simple key servers in IPTV lists
+     * answer (a key set, a `{"kid":"key"}` map or `kid:key` text). Neither the link nor keys are logged.
+     */
+    private fun clearKeyFromServer(url: String, headers: Map<String, String>): String = try {
+        val req = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
+        Net.client.newBuilder().callTimeout(8, TimeUnit.SECONDS).build().newCall(req).execute().use { res ->
+            if (!res.isSuccessful) { Log.w(TAG, "ClearKey server: HTTP ${res.code}"); return "" }
+            val body = res.body?.source()?.let { src -> src.request(65_536); src.buffer.readUtf8(minOf(65_536L, src.buffer.size)) }?.trim().orEmpty()
+            when {
+                body.startsWith("{") && "\"keys\"" in body -> "jwk:$body"
+                body.startsWith("{") -> jwkOf(clearKeyPairsOf(body))
+                else -> jwkOf(body)
+            }
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "ClearKey server failed: ${e.javaClass.simpleName}")
+        ""
     }
 
     private fun toChannel(p: Playlist, zc: ZeeChannel): Channel {
@@ -243,12 +295,16 @@ object CustomPlaylist {
             // No extension (common in IPTV lists): look at the first bytes once.
             else -> kinds[n] ?: withContext(Dispatchers.IO) { sniff(zc.streamUrl, headers) }.also { kinds[n] = it }
         }
+        val licHeaders = headers + licenseHeaders(zc.licenseKey)
+        val lic = license(zc).let { l ->
+            if (l.startsWith(CLEARKEY_URL)) withContext(Dispatchers.IO) { clearKeyFromServer(l.removePrefix(CLEARKEY_URL), licHeaders) } else l
+        }
         return StreamData(
             streamUrl = zc.streamUrl,
-            licenseUrl = license(zc),
+            licenseUrl = lic,
             isMpd = kind == 1,
             headers = headers,
-            licenseHeaders = headers,
+            licenseHeaders = licHeaders,
             detectType = kind == 2,
         )
     }
@@ -370,7 +426,9 @@ object CustomPlaylist {
                     }
                     pending.clear()
                 }
-                line.startsWith("#EXTINF") -> { pending.clear(); pending.add(line) }
+                // Tags may come before #EXTINF (#KODIPROP / #EXTVLCOPT first is common): they belong to
+                // this entry. Only an earlier #EXTINF that never got a link goes, with its tags.
+                line.startsWith("#EXTINF") -> { if (pending.any { it.startsWith("#EXTINF") }) pending.clear(); pending.add(line) }
                 line.startsWith("#") && !line.startsWith("#EXTM3U") -> pending.add(line)
             }
         }

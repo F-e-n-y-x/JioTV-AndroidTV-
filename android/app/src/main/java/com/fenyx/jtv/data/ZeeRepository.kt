@@ -28,7 +28,9 @@ data class ZeeChannel(
     val licenseKey: String = "",
     val isMpd: Boolean = true,
     val language: String = "Hindi",
-    val stbNumber: Int = 0
+    val stbNumber: Int = 0,
+    /** Kodi's `inputstream.adaptive.license_type` ("clearkey", "com.widevine.alpha", …), "" when not given. */
+    val licenseType: String = "",
 )
 
 object ZeeRepository {
@@ -993,6 +995,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         var currentOrigin = ""
         var currentCookie = ""
         var currentManifestType = ""
+        var currentLicenseType = ""
         var currentChno = 0
 
         val lines = m3uContent.lines()
@@ -1012,10 +1015,14 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 currentLicenseKey = trimmed.substringAfter("=")
             } else if (trimmed.startsWith("#KODIPROP:inputstream.adaptive.manifest_type=")) {
                 currentManifestType = trimmed.substringAfter("=")
-            } else if (trimmed.startsWith("#EXTVLCOPT:http-user-agent=")) {
+            } else if (trimmed.startsWith("#KODIPROP:inputstream.adaptive.license_type=", ignoreCase = true)) {
+                currentLicenseType = trimmed.substringAfter("=").trim()
+            } else if (trimmed.startsWith("#EXTVLCOPT:http-user-agent=", ignoreCase = true)) {
                 currentUserAgent = trimmed.substringAfter("=").filter { it != '"' }.trim()
-            } else if (trimmed.startsWith("#EXTVLCOPT:http-referrer=")) {
+            } else if (trimmed.startsWith("#EXTVLCOPT:http-referrer=", ignoreCase = true) || trimmed.startsWith("#EXTVLCOPT:http-referer=", ignoreCase = true)) {
                 currentReferer = trimmed.substringAfter("=").trim()
+            } else if (trimmed.startsWith("#EXTVLCOPT:http-origin=", ignoreCase = true)) {
+                currentOrigin = trimmed.substringAfter("=").trim()
             } else if (trimmed.startsWith("#EXTVLCOPT:http-extra-headers=Origin:")) {
                 currentOrigin = trimmed.substringAfter("Origin:").trim()
             } else if (trimmed.startsWith("#EXTVLCOPT:http-cookie=")) {
@@ -1036,11 +1043,13 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                     val parts = cleanUrl.split("|")
                     cleanUrl = parts[0]
                     val paramsStr = parts.getOrNull(1).orEmpty()
-                    paramsStr.split("&").forEach { p ->
-                        if (p.startsWith("cookie=")) currentCookie = p.substringAfter("cookie=")
-                        if (p.startsWith("referer=")) currentReferer = p.substringAfter("referer=")
-                        if (p.startsWith("origin=")) currentOrigin = p.substringAfter("origin=")
-                        if (p.startsWith("user-agent=")) currentUserAgent = p.substringAfter("user-agent=")
+                    pipeHeaders(paramsStr, decode = raw).forEach { (k, v) ->
+                        when (k) {
+                            "cookie" -> currentCookie = v
+                            "referer", "referrer" -> currentReferer = v
+                            "origin" -> currentOrigin = v
+                            "user-agent" -> currentUserAgent = v
+                        }
                     }
                 }
                 if (cleanUrl.endsWith("?")) cleanUrl = cleanUrl.dropLast(1)
@@ -1091,7 +1100,8 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                         licenseKey = currentLicenseKey,
                         isMpd = currentManifestType.equals("mpd", ignoreCase = true) || cleanUrl.contains(".mpd"),
                         language = finalLang,
-                        stbNumber = if (raw) currentChno else finalStb
+                        stbNumber = if (raw) currentChno else finalStb,
+                        licenseType = currentLicenseType,
                     )
                 )
 
@@ -1107,12 +1117,26 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 currentOrigin = ""
                 currentCookie = ""
                 currentManifestType = ""
+                currentLicenseType = ""
                 currentChno = 0
                 index++
             }
         }
         return list
     }
+
+    /**
+     * Kodi's `link|Name=value&Name=value` headers: names lower-cased; with [decode] (users' playlists)
+     * values are URL-decoded (one that isn't valid %-encoding is kept as written). The bundled feeds'
+     * cookies are taken exactly as written.
+     */
+    internal fun pipeHeaders(params: String, decode: Boolean = true): List<Pair<String, String>> =
+        params.split('&').mapNotNull { p ->
+            val k = p.substringBefore('=', "").trim().lowercase()
+            if (k.isEmpty()) return@mapNotNull null
+            val raw = p.substringAfter('=')
+            k to (if (decode && '%' in raw) runCatching { java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrDefault(raw) else raw)
+        }
 
     private fun parseTagValue(line: String, tagName: String): String {
         val pattern = "$tagName=\""
@@ -1152,13 +1176,46 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
     private val HEX_128 = Regex("[0-9a-fA-F]{32}")
 
-    /** The `kid:key` pairs of [clearKeyStr] whose kid and key are both 32 hex chars (16 bytes). */
+    /**
+     * The `kid:key` pairs of [clearKeyStr] whose kid and key are both 16 bytes, as 32 lower-case hex
+     * chars: hex, a dashed UUID, or base64 / base64url (playlists use all of them).
+     */
     internal fun validClearKeyPairs(clearKeyStr: String): List<Pair<String, String>> =
         clearKeyStr.split(",").mapNotNull { pair ->
-            val parts = pair.trim().split(":").map { it.trim() }
-            if (parts.size == 2 && HEX_128.matches(parts[0]) && HEX_128.matches(parts[1])) parts[0] to parts[1]
+            val parts = pair.trim().split(":").map { normalizeKeyId(it.trim()) }
+            if (parts.size == 2 && parts[0] != null && parts[1] != null) parts[0]!! to parts[1]!!
             else null.also { if (pair.isNotBlank()) Log.w(TAG, "Skipping malformed ClearKey pair") }
         }
+
+    /** A 16-byte key or key id as 32 lower-case hex chars, or null. */
+    internal fun normalizeKeyId(s: String): String? {
+        val noDash = if (s.length == 36 && s.count { it == '-' } == 4) s.replace("-", "") else s
+        if (HEX_128.matches(noDash)) return noDash.lowercase()
+        return base64Bytes(s)?.takeIf { it.size == 16 }?.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Base64 or base64url (padding optional) to bytes, or null; android.util.Base64 is a stub in tests. */
+    private fun base64Bytes(s: String): ByteArray? {
+        val t = s.trimEnd('=')
+        if (t.isEmpty() || t.length % 4 == 1) return null
+        val out = java.io.ByteArrayOutputStream()
+        var buf = 0
+        var bits = 0
+        for (ch in t) {
+            val v = when (ch) {
+                in 'A'..'Z' -> ch - 'A'
+                in 'a'..'z' -> ch - 'a' + 26
+                in '0'..'9' -> ch - '0' + 52
+                '+', '-' -> 62
+                '/', '_' -> 63
+                else -> return null
+            }
+            buf = (buf shl 6) or v
+            bits += 6
+            if (bits >= 8) { bits -= 8; out.write((buf shr bits) and 0xFF) }
+        }
+        return out.toByteArray()
+    }
 
     private fun hexToBytes(hex: String): ByteArray =
         ByteArray(hex.length / 2) { i -> ((Character.digit(hex[2 * i], 16) shl 4) + Character.digit(hex[2 * i + 1], 16)).toByte() }
