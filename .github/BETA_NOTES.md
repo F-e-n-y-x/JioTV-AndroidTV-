@@ -5,6 +5,7 @@
 ## New in beta 38
 - **Sony channels start much faster (#55, #56, #60).** Sony SAB, Sony Aath and other channels whose outside link has stopped working took 11–20 seconds or failed. The app now spots a dead link within a few seconds, plays Jio's own stream, and remembers the dead link for a few hours, even after a restart. In testing, Sony SAB started in about 3 seconds.
 - **Faster channel changes (new).** While you watch, the app gets the channels above and below ready, so Up and Down change channel faster. It uses a little more data. Settings → **Fast channel switching**: Auto (default) turns it on for devices with enough memory and not on mobile data; you can also turn it On or Off.
+- **Auto volume evens out loud adverts.** With **Auto volume** on (player Options), loud adverts and sudden peaks are brought down and quiet dialogue brought up, on Android 9 and newer. Older devices keep the simple volume lift.
 - **A channel that won't load says so.** Instead of spinning for a minute or more, the player shows "This channel didn't load" with a **Next channel** button after about 25 seconds.
 - **A mouse no longer keeps the controls on screen (#57, #50).** On TV, small or resting mouse movements are ignored; move the mouse properly or click to show the controls. Back now hides them and leaves as expected.
 - **Voice search (#34).** The remote's Search or mic button opens JTV's search and starts listening, also while a channel is playing. Searches from the TV's assistant open in JTV too.
