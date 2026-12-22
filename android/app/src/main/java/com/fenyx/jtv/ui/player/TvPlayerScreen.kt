@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -220,6 +221,8 @@ fun TvPlayerScreen(
     val favoriteChannels by settingsManager.favoriteChannelsFlow.collectAsState(initial = emptySet())
     val playerSetupMode by settingsManager.setupModeFlow.collectAsState(initial = null)
     val upIsNext by settingsManager.upIsNextChannelFlow.collectAsState(initial = true)
+    // Typed channel digits wait this long for the next one (Settings → Channel number wait, #48).
+    val numberWaitMs by settingsManager.numberWaitMsFlow.collectAsState(initial = SettingsManager.NUMBER_WAIT_DEFAULT_MS)
     // "Refresh Login" (server mode) state shown in the right-side overlay.
     var refreshingCreds by remember { mutableStateOf(false) }
 
@@ -288,6 +291,18 @@ fun TvPlayerScreen(
     // (which regenerates the cookie). The counter resets after a minute of steady playback (STATE_READY),
     // so a long session can recover indefinitely instead of dying after a fixed number of errors.
     val retryCount = remember { mutableIntStateOf(0) }
+    // This zap's progress. [ready]: reached READY at least once since the zap / Retry. [gaveUp]: the
+    // zap deadline ended it (no more automatic reloads until Retry or another channel).
+    val zap = remember { object {
+        var ready = false; var gaveUp = false
+        /** How the last stream of this zap was fetched (StreamData.via, e.g. "third-party"). */
+        var via = ""
+        /** The outside (third-party) link played nothing this zap: retries stay on Jio's own (#60). */
+        var outsideFailed = false
+        fun reset() { ready = false; gaveUp = false; via = ""; outsideFailed = false }
+    } }
+    // Bumped by Retry and by the return from the background: each starts a fresh zap deadline.
+    var loadAttempt by remember { mutableIntStateOf(0) }
     val retryReset = remember { object { var job: kotlinx.coroutines.Job? = null } }
     var streamRefreshTrigger by remember { mutableIntStateOf(0) }
     // Bumping this re-attaches the audio effect (see the buffering watchdog + AudioEnhancer) to kick a
@@ -303,6 +318,8 @@ fun TvPlayerScreen(
     val tunnelingPref by settingsManager.tunnelingFlow.collectAsState(initial = null)
     val hardwareOnlyPref by settingsManager.hardwareDecoderFlow.collectAsState(initial = null)
     val bufferSecPref by settingsManager.playbackBufferSecFlow.collectAsState(initial = null)
+    // Settings → Fast channel switching (FastZap); decides at construction whether a preloader is built.
+    val fastZapPref by settingsManager.fastZapModeFlow.collectAsState(initial = null)
 
     // Audio enhancement settings + the effect engine.
     val voiceBoost by settingsManager.voiceBoostFlow.collectAsState(initial = 2)
@@ -313,27 +330,32 @@ fun TvPlayerScreen(
     val tunnelingOn = tunnelingPref
     val hardwareOnly = hardwareOnlyPref
     val bufferSec = bufferSecPref
-    if (tunnelingOn == null || hardwareOnly == null || bufferSec == null) {
+    val fastZapMode = fastZapPref
+    if (tunnelingOn == null || hardwareOnly == null || bufferSec == null || fastZapMode == null) {
         Box(modifier.fillMaxSize().background(Color.Black))
         return
     }
-    val dialogueProcessor = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref) {
+    val dialogueProcessor = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref, fastZapPref) {
         com.fenyx.jtv.player.DialogueAudioProcessor()
     }
 
     // ExoPlayer is built using our custom factory to ensure Android TV optimizations. Keyed on the
     // settings that can only be applied at construction so changing any of them rebuilds the player;
     // the DisposableEffect below releases the previous instance when that happens.
-    val exoPlayer = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref) {
+    val builtPlayer = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref, fastZapPref) {
         com.fenyx.jtv.player.JioExoPlayerFactory.create(
             context,
             language,
             tunneling = tunnelingOn,
             hardwareOnly = hardwareOnly,
             maxBufferSec = bufferSec,
-            dialogueProcessor = dialogueProcessor
+            dialogueProcessor = dialogueProcessor,
+            fastZap = com.fenyx.jtv.player.ZapPreloader.deviceAllows(context, fastZapMode),
         )
     }
+    val exoPlayer = builtPlayer.player
+    // Fast channel switching: preloads the zap neighbours (null when off or the device can't afford it).
+    val zapPreloader = builtPlayer.preloader
 
     LaunchedEffect(resizeMode, exoPlayer) {
         val targetScaling = if (resizeMode == 3 || resizeMode == 4 || resizeMode == 6) {
@@ -369,33 +391,9 @@ fun TvPlayerScreen(
     val httpDataSourceFactory = remember {
         OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.client)
     }
-    // Applies the latest Akamai token to EVERY request (manifest + segments) two ways, because Jio
-    // authorizes segments via BOTH the URL query token AND a `Cookie: __hdnea__=...` header:
-    //   1) rewrite the `__hdnea__` query param in the URL (if present), and
-    //   2) override the Cookie header with the fresh token.
-    // So the CDN never sees an expired token -> no 403 -> no reload. With no fresh token yet, the
-    // original (still-valid) request is used unchanged.
+    // The playing stream's freshest token on every request (see jioTokenDataSourceFactory).
     val resolvingDataSourceFactory = remember {
-        androidx.media3.datasource.ResolvingDataSource.Factory(httpDataSourceFactory) { dataSpec ->
-            val token = tokenHolder.get()
-            val keyHeaders = keyHeadersHolder.get()
-            if (keyHeaders.isNotEmpty() && isHlsKeyUri(dataSpec.uri.toString())) {
-                dataSpec.withRequestHeaders(keyHeaders)
-            } else if (token.isEmpty()) {
-                dataSpec
-            } else {
-                val marker = "__hdnea__="
-                var spec = dataSpec
-                val uriStr = spec.uri.toString()
-                val i = uriStr.indexOf(marker)
-                if (i >= 0) {
-                    spec = spec.withUri(android.net.Uri.parse(uriStr.substring(0, i) + marker + token))
-                }
-                val headers = HashMap(spec.httpRequestHeaders)
-                headers["Cookie"] = marker + token
-                spec.withRequestHeaders(headers)
-            }
-        }
+        jioTokenDataSourceFactory(httpDataSourceFactory, { tokenHolder.get() }, { keyHeadersHolder.get() })
     }
     val mediaSourceFactory = remember {
         DefaultMediaSourceFactory(context)
@@ -500,6 +498,7 @@ fun TvPlayerScreen(
                 // Any non-READY state (incl. a stall) means this READY spell wasn't steady.
                 retryReset.job?.cancel()
                 if (state == Player.STATE_READY) {
+                    zap.ready = true
                     // Playback recovered -> clear any error. Reset the recovery budget only after a minute
                     // of steady playback: resetting on every READY let a play-freeze-reload loop run forever
                     // without ever showing the error.
@@ -522,6 +521,14 @@ fun TvPlayerScreen(
                 }
                 // Token/cookie expiration (often 403 Forbidden) causes a black screen.
                 // We MUST re-fetch the stream URL entirely, not just retry the same expired URL.
+                // A live Jio channel that never played this zap may be stuck on a learned DASH/HLS choice
+                // that no longer works (slow 9X channels, #56): forget it so the re-fetch checks both again.
+                if (!zap.ready && replay == null) playingRef.value?.let { ch ->
+                    val n = ch.channelNumber.toString()
+                    if (!com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber) &&
+                        !com.fenyx.jtv.data.ZeeRepository.isZeeChannel(n)
+                    ) scope.launch(kotlinx.coroutines.Dispatchers.IO) { com.fenyx.jtv.data.JioApiClient.forgetStreamMode(n) }
+                }
                 if (retryCount.intValue < 5) {
                     retryCount.intValue++
                     // Small backoff so a flapping CDN doesn't get hammered. Driven via the
@@ -556,6 +563,8 @@ fun TvPlayerScreen(
         retryCount.intValue = 0 // Reset retries on intentional channel/language change
         playbackError = null
     }
+    // Per zap (a new channel, replay or Go live): declared before the load effect so it is reset first.
+    LaunchedEffect(playingChannel, activeReplay) { zap.reset() }
     // A quality change doesn't reload the stream, so it must not hide an error (that left a black screen).
     LaunchedEffect(quality) { retryCount.intValue = 0 }
 
@@ -571,6 +580,8 @@ fun TvPlayerScreen(
     val ownStream = remember { object { var only = false } }
     LaunchedEffect(exoPlayer, playingChannel, prefsLoaded, streamRefreshTrigger, activeReplay) {
         if (background.stopped) return@LaunchedEffect
+        // The zap deadline gave up on this channel: stale retries don't reload behind the error.
+        if (zap.gaveUp) return@LaunchedEffect
         val ch = playingChannel
         // Catch-up: replay this programme (from Jio's catch-up CDN) instead of the live stream.
         val cu = activeReplay
@@ -607,6 +618,7 @@ fun TvPlayerScreen(
             }
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
+            zapPreloader?.dropHanded()
             // After stop/clear: their (synchronous) IDLE callback would clear it again.
             isBuffering = true
 
@@ -625,25 +637,38 @@ fun TvPlayerScreen(
             val chNumber = ch.channelNumber.toString()
             android.util.Log.d("TvPlayer", "Fetching stream URL for channel $chNumber")
             
+            // Each request is capped (StreamFetchTimeoutMs): a hung request is a failed load, not a spinner.
             val result = if (cu != null) {
                 // The channel the guide entry belongs to (not a language sibling): its srno is for it.
-                com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                fetchWithin(StreamFetchTimeoutMs) {
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                }
             } else {
-                ownStream.only = retryCount.intValue > 0
-                val own = com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                val retrying = retryCount.intValue > 0
+                if (outsideLinkFailed(retrying, zap.via, zap.ready)) zap.outsideFailed = true
+                ownStream.only = retrying || zap.outsideFailed
+                val own = fetchWithin(StreamFetchTimeoutMs) {
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                }
                 // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
                 // Also when the 15-minute memory sent it to Jio: forget it, so the fallback really asks the third party.
-                if (own.isFailure && com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber) &&
-                    (ownStream.only || com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber))) {
+                // Not when that outside link already failed this zap (Sony Aath, #60): Jio's answer ("not in
+                // your plan", "not provided") is then shown at once instead of cycling between the two.
+                if (own.isFailure && retryOutsideLink(com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber), zap.outsideFailed, ownStream.only) {
+                        com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber)
+                    }) {
                     ownStream.only = false
-                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData)
+                    fetchWithin(StreamFetchTimeoutMs) { com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData) }
                 } else own
             }
+            // The zap deadline ran out while the address was being fetched: leave its error up.
+            if (zap.gaveUp) return@LaunchedEffect
 
             if (result.isSuccess) {
                 val streamData = result.getOrNull()!!
                 val finalUrl = streamData.streamUrl
                 zapT.url = android.os.SystemClock.elapsedRealtime(); zapT.via = streamData.via
+                zap.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
                 tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
@@ -655,43 +680,13 @@ fun TvPlayerScreen(
                 // Host only: Xtream links carry the login in the path.
                 android.util.Log.d("TvPlayer", "Loading stream: ${android.net.Uri.parse(finalUrl).host} (isMpd: ${streamData.isMpd})")
 
-                val mediaItemBuilder = MediaItem.Builder()
-                    .setUri(finalUrl)
-                    .setMimeType(when {
-                        streamData.isMpd -> MimeTypes.APPLICATION_MPD
-                        streamData.detectType -> null // own playlist (e.g. Xtream MPEG-TS): detect from the stream
-                        else -> MimeTypes.APPLICATION_M3U8
-                    })
-                    // What the MediaSession shows ("now playing"). Live: the channel only, since a show title
-                    // set here would go stale at the next programme (no reload). Catch-up: the replayed show.
-                    .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().apply {
-                        val name = currentChannel?.name ?: ch.name
-                        if (cu != null) setTitle(cu.title).setArtist(name) else setTitle(name)
-                    }.build())
-                    // Play ~20s behind the live edge so brief network/CDN jitter is absorbed by the
-                    // buffer instead of starving the player and causing a rebuffer (the "loading").
-                    .setLiveConfiguration(
-                        MediaItem.LiveConfiguration.Builder()
-                            .setTargetOffsetMs(20000)
-                            .build()
-                    )
-
+                // What the MediaSession shows ("now playing"). Live: the channel only, since a show title
+                // set here would go stale at the next programme (no reload). Catch-up: the replayed show.
+                val mediaItemBuilder = jioMediaItemBuilder(streamData, androidx.media3.common.MediaMetadata.Builder().apply {
+                    val name = currentChannel?.name ?: ch.name
+                    if (cu != null) setTitle(cu.title).setArtist(name) else setTitle(name)
+                }.build())
                 val isJwk = streamData.licenseUrl.startsWith("jwk:")
-                if (streamData.isMpd && streamData.licenseUrl.isNotEmpty() && !isJwk) {
-                    val drmConfig = MediaItem.DrmConfiguration.Builder(androidx.media3.common.C.WIDEVINE_UUID)
-                        .setLicenseUri(streamData.licenseUrl)
-                        .setLicenseRequestHeaders(streamData.licenseHeaders)
-                        // Don't hard-block the pipeline on the Widevine license round-trip: render any
-                        // clear leading segments while the key is still being fetched. Shaves the
-                        // license RTT off every channel zap. The device already does secure hardware
-                        // (L1) decode, so protected segments still wait for their key as required.
-                        .setPlayClearContentWithoutKey(true)
-                        // NOTE: multiSession is deliberately left at the default (false). Enabling it
-                        // spun up a fresh Widevine session on every key rotation, and logcat showed the
-                        // resulting CryptoHal/CDM churn contributing to the mid-playback hitch.
-                        .build()
-                    mediaItemBuilder.setDrmConfiguration(drmConfig)
-                }
 
                 httpDataSourceFactory.setDefaultRequestProperties(streamData.headers)
                 ts.reset()
@@ -709,7 +704,10 @@ fun TvPlayerScreen(
                         .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
                         .createMediaSource(mediaItemBuilder.build())
                 } else {
-                    mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+                    // Fast channel switching: the neighbour preloaded from this very URL, if any.
+                    val preloaded = if (cu == null) zapPreloader?.take(chNumber, finalUrl) else null
+                    if (preloaded != null) zapT.via += "+preloaded"
+                    preloaded ?: mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
                 }
 
                 withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -733,7 +731,7 @@ fun TvPlayerScreen(
                 android.util.Log.e("TvPlayer", "Failed to fetch stream: $fetchErr")
                 // No stream for this channel: drop the old one so its last frame doesn't sit under the
                 // new channel's name and error (issue #4).
-                withContext(kotlinx.coroutines.Dispatchers.Main) { exoPlayer.clearMediaItems() }
+                withContext(kotlinx.coroutines.Dispatchers.Main) { exoPlayer.clearMediaItems(); zapPreloader?.dropHanded() }
                 // Jio refusing the channel, or its stream being gone from the CDN, won't fix itself in
                 // the next few seconds — say so at once instead of retrying 5x and then blaming the login.
                 if (cu != null && fetchEx !is com.fenyx.jtv.data.JioApiClient.SessionExpiredException &&
@@ -793,12 +791,17 @@ fun TvPlayerScreen(
     //   3) finally, surface an actionable error instead of an endless spinner.
     // Reset per channel so every zap gets a fresh recovery budget.
     LaunchedEffect(playingChannel) { kickCount.intValue = 0 }
+    // A channel that never started (no READY yet this zap) gets no audio kicks (they only help a stalled
+    // AudioTrack) and at most one re-fetch, after 12 s so a slow start isn't cut off; the zap deadline
+    // below then ends it with an error instead of a minute or two of spinner.
     LaunchedEffect(isBuffering, playingChannel, streamRefreshTrigger, audioKick) {
         if (isBuffering && playingChannel != null && playbackError == null && !userPaused) {
-            delay(6_000)
-            if (isBuffering && playbackError == null && !userPaused) {
+            val started = zap.ready
+            delay(if (started) 6_000 else 12_000)
+            if (isBuffering && playbackError == null && !userPaused && !zap.gaveUp) {
                 when {
-                    kickCount.intValue < 3 -> {
+                    !started && retryCount.intValue >= 1 -> {} // left to the zap deadline
+                    started && kickCount.intValue < 3 -> {
                         kickCount.intValue++
                         android.util.Log.d("TvPlayer", "Buffering watchdog: audio kick ${kickCount.intValue}")
                         audioKick++
@@ -815,6 +818,22 @@ fun TvPlayerScreen(
                 }
             }
         }
+    }
+
+    // Zap deadline: nothing on screen ZapDeadlineMs after a zap, Retry or the return from the background,
+    // and no error either (a stuck fetch, a stream that never starts): stop and say so. Restarted by
+    // each of those, so a slow channel that does start, catch-up and later stalls are untouched.
+    LaunchedEffect(exoPlayer, playingChannel, activeReplay, prefsLoaded, loadAttempt) {
+        if (!prefsLoaded || playingChannel == null) return@LaunchedEffect
+        zap.ready = false
+        delay(ZapDeadlineMs)
+        if (zap.ready || zap.gaveUp || exoPlayer.playbackState == Player.STATE_READY) return@LaunchedEffect
+        if (playbackError != null || userPaused || background.stopped || replayEnded) return@LaunchedEffect
+        android.util.Log.w("TvPlayer", "Zap deadline: nothing played in ${ZapDeadlineMs / 1000} s, giving up")
+        zap.gaveUp = true
+        exoPlayer.stop()
+        isBuffering = false
+        playbackError = PlayerError(R.string.player_err_did_not_load, ErrorAction.Retry, ErrorAction.NextChannel)
     }
 
     // ─── Transparent token refresh ───
@@ -842,11 +861,13 @@ fun TvPlayerScreen(
             // Same when the player is stopped (background / standby): the return loads a fresh stream.
             if (playbackError != null || exoPlayer.playbackState == Player.STATE_IDLE) continue
             val authData = settingsManager.authDataFlow.first() ?: continue
-            val res = if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
-            ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
-            )
+            val res = fetchWithin(StreamFetchTimeoutMs) {
+                if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
+                ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
+                )
+            }
             if (res.isSuccess) {
                 val newUrl = res.getOrNull()!!.streamUrl
                 val newToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(newUrl)
@@ -865,12 +886,16 @@ fun TvPlayerScreen(
         }
     }
 
-    // ─── Zap prefetch ───
+    // ─── Zap prefetch / fast channel switching ───
     // Once the channel has been playing for ~1.5 s, resolve the stream URL of the channel a zap up and
     // a zap down would land on (same wrap-around as doZap, same language feed the zap would pick), so
-    // that zap skips the geturl round trip. Network only: no second player, no decoder. Sequential on
-    // IO and cancelled as soon as the channel changes. JioApiClient keeps at most 6 entries, each until
-    // its token is ~20 s from expiry, and never caches recorded-schedule (SonyLIV) files.
+    // that zap skips the geturl round trip. Sequential on IO and cancelled as soon as the channel
+    // changes. JioApiClient keeps at most 6 entries, each until its token is ~20 s from expiry, and
+    // never caches recorded-schedule (SonyLIV) files.
+    // With fast channel switching (zapPreloader != null) each neighbour is also preloaded from that URL
+    // (manifest, DRM keys, a few seconds of media; no second player or decoder), and the round repeats
+    // every FastZap.RECHECK_MS so a renewed URL gets a fresh preload. Not during catch-up or schedule
+    // files, and in Auto not on a metered network.
     LaunchedEffect(exoPlayer, playingChannel, currentChannels, currentIndex, prefsLoaded, streamRefreshTrigger) {
         val playing = playingChannel ?: return@LaunchedEffect
         if (!prefsLoaded) return@LaunchedEffect
@@ -878,16 +903,58 @@ fun TvPlayerScreen(
         delay(1_500)
         if (exoPlayer.playbackState != Player.STATE_READY || playbackError != null) return@LaunchedEffect
         val list = currentChannels
+        // (list index, channel number the zap would ask for)
         val targets = com.fenyx.jtv.data.zapNeighbourIndices(currentIndex, list.size)
-            .mapNotNull { list.getOrNull(it) }
-            .map { ch -> variantsFor(ch.id).firstOrNull { it.langCode == language }?.channel ?: ch }
-            .map { it.channelNumber.toString() }
-            .filter { it != playing.channelNumber.toString() }
-            .distinct()
-        for (id in targets) {
-            val auth = settingsManager.authDataFlow.first() ?: return@LaunchedEffect
-            val ok = com.fenyx.jtv.data.JioApiClient.prefetchStreamUrl(context, id, auth)
-            android.util.Log.d("TvPlayer", "Prefetch $id: ${if (ok) "cached" else "skipped"}")
+            .mapNotNull { i -> list.getOrNull(i)?.let { i to it } }
+            .map { (i, ch) -> i to (variantsFor(ch.id).firstOrNull { it.langCode == language }?.channel ?: ch) }
+            .map { (i, ch) -> Triple(i, ch.channelNumber.toString(), ch.name) }
+            .filter { it.second != playing.channelNumber.toString() }
+            .distinctBy { it.second }
+        val pre = zapPreloader
+        var round = 0
+        while (true) {
+            // Only while this channel plays in the foreground: not behind Settings/Guide, not stopped in
+            // the background or standby, not on an error, catch-up or schedule file.
+            val preloadNow = pre != null && activeReplay == null && !vodItem && isActiveState.value &&
+                !background.stopped && playbackError == null &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                com.fenyx.jtv.data.FastZap.mayPreloadNow(fastZapMode, com.fenyx.jtv.player.ZapPreloader.meteredNow(context))
+            // Later rounds exist only to renew preloads: with preloading paused, ask Jio for nothing.
+            if (round++ > 0 && !preloadNow) {
+                pre?.prune(emptySet(), exoPlayer.currentMediaItem)
+                delay(com.fenyx.jtv.data.FastZap.RECHECK_MS)
+                continue
+            }
+            pre?.setPlaying(currentIndex)
+            for ((index, id, name) in targets) {
+                val auth = settingsManager.authDataFlow.first() ?: return@LaunchedEffect
+                val ok = com.fenyx.jtv.data.JioApiClient.prefetchStreamUrl(context, id, auth)
+                android.util.Log.d("TvPlayer", "Prefetch $id: ${if (ok) "cached" else "skipped"}")
+                if (!ok || !preloadNow || pre == null) continue
+                val sd = com.fenyx.jtv.data.JioApiClient.peekPrefetched(id, auth) ?: continue
+                if (!com.fenyx.jtv.data.FastZap.canPreload(sd)) continue
+                pre.preload(id, sd.streamUrl, index, currentIndex, exoPlayer) { handedOver ->
+                    // Its own token and AES-key headers until a zap plays it, then the live holders
+                    // (which the zap has just filled with this same stream's values).
+                    val ownToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(sd.streamUrl)
+                    val ownKeyHeaders: Map<String, String> = if (sd.isMpd) emptyMap() else sd.licenseHeaders
+                    val dataSource = jioTokenDataSourceFactory(
+                        OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.client).setDefaultRequestProperties(sd.headers),
+                        { if (handedOver.get()) tokenHolder.get() else ownToken },
+                        { if (handedOver.get()) keyHeadersHolder.get() else ownKeyHeaders },
+                    )
+                    DefaultMediaSourceFactory(context)
+                        .setDataSourceFactory(dataSource)
+                        .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
+                        .createMediaSource(
+                            jioMediaItemBuilder(sd, androidx.media3.common.MediaMetadata.Builder().setTitle(name).build())
+                                .setMediaId(id).build()
+                        )
+                }
+            }
+            pre?.prune(if (preloadNow) targets.map { it.second }.toSet() else emptySet(), exoPlayer.currentMediaItem)
+            if (pre == null) break
+            delay(com.fenyx.jtv.data.FastZap.RECHECK_MS)
         }
     }
 
@@ -941,12 +1008,13 @@ fun TvPlayerScreen(
     }
 
     // Release the player when it is replaced (hardware-decoder toggle) or the screen leaves.
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(builtPlayer) {
         onDispose {
             exoPlayer.volume = 0f
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
             exoPlayer.release()
+            builtPlayer.preloader?.release()
         }
     }
 
@@ -974,10 +1042,12 @@ fun TvPlayerScreen(
                     else {
                         exoPlayer.stop()
                         background.stopped = true
+                        // Nothing stays preloaded in the background (ON_START loads afresh).
+                        zapPreloader?.prune(emptySet(), null)
                     }
                 Lifecycle.Event.ON_START -> {
                     // The load effect re-runs on the trigger (fresh URL) and keeps Settings-on-top silent.
-                    if (background.stopped) { background.stopped = false; streamRefreshTrigger++ }
+                    if (background.stopped) { background.stopped = false; loadAttempt++; streamRefreshTrigger++ }
                     else if (!userPausedState.value) exoPlayer.play()
                     if (!userPausedState.value && !mini) ui.showBanner()
                 }
@@ -1016,6 +1086,9 @@ fun TvPlayerScreen(
         }
     }
     var numberJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Mouse / air-mouse: only real movement (PointerMoveThreshold from where it last counted) shows chrome.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pointerGate = remember(density) { PointerMoveGate(with(density) { PointerMoveThreshold.toPx() }) }
 
     // Phone "Full screen": lock landscape until the phone is actually turned, then hand rotation back
     // to the sensor (so turning it upright again returns to the portrait page). "Exit full screen" does
@@ -1229,6 +1302,8 @@ fun TvPlayerScreen(
     fun doRetry() {
         playbackError = null
         retryCount.intValue = 0
+        zap.gaveUp = false
+        loadAttempt++ // a fresh zap deadline
         isBuffering = true
         streamRefreshTrigger++
     }
@@ -1320,7 +1395,7 @@ fun TvPlayerScreen(
 
     fun restartNumberTimer() {
         numberJob?.cancel()
-        numberJob = scope.launch { delay(1_500); commitLatest() }
+        numberJob = scope.launch { delay(numberWaitMs.toLong()); commitLatest() }
     }
 
     /** Into the mini player where the host offers one (rotation is handed back); else leave. */
@@ -1351,6 +1426,8 @@ fun TvPlayerScreen(
 
     /** Back ladder: entry/menu/panel/browse → close; banner → hide; clean video → leave the player. */
     fun backLadder() {
+        // Whatever Back hides, a resting mouse must not bring it straight back: only new movement does.
+        pointerGate.reanchor()
         when {
             ui.number.isNotEmpty() -> { numberJob?.cancel(); ui.number = "" }
             ui.overlay == PlayerOverlay.Menu || ui.overlay == PlayerOverlay.Browse -> ui.overlay = PlayerOverlay.None
@@ -1664,9 +1741,10 @@ fun TvPlayerScreen(
                 .then(if (!mini && pagePlayer && !inPip) Modifier.windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing) else Modifier)
                 .focusRequester(focusRequester)
                 .focusable(enabled = !mini)
-                .then(if (mini) Modifier else Modifier.pointerInput(ui) {
-                    // Mouse / air-mouse: move shows the banner + top bar, wheel zaps, right-click opens the
-                    // quick menu. Touch: any touch while controls show restarts their hide timer.
+                .then(if (mini) Modifier else Modifier.pointerInput(ui, pointerGate) {
+                    // Mouse / air-mouse: a real move (not jitter, see PointerMoveGate) shows the banner +
+                    // top bar, wheel zaps, right-click opens the quick menu; on TV a click on the picture
+                    // opens the controls (below). Touch: any touch while controls show restarts their hide timer.
                     awaitPointerEventScope {
                         var lastWheel = 0L
                         while (true) {
@@ -1675,10 +1753,11 @@ fun TvPlayerScreen(
                             val mouse = ch.type == PointerType.Mouse
                             when (e.type) {
                                 PointerEventType.Move -> if (mouse) {
-                                    if (!ui.pointerChrome) ui.pointerChrome = true
-                                    val ov = ui.overlay
-                                    if (isTv && (ov == PlayerOverlay.None || ov == PlayerOverlay.Banner)) ui.openControls()
-                                    else if (ov == PlayerOverlay.None) ui.showBanner() else ui.bumpThrottled()
+                                    // Jitter and same-place moves neither show chrome nor hold it up (#57, #50).
+                                    if (pointerGate.moved(ch.position.x, ch.position.y)) {
+                                        if (!ui.pointerChrome) ui.pointerChrome = true
+                                        if (ui.overlay == PlayerOverlay.None) ui.showBanner() else ui.bumpThrottled()
+                                    }
                                 } else if (ui.overlay == PlayerOverlay.Banner) ui.bumpThrottled()
                                 PointerEventType.Scroll -> {
                                     val ov = ui.overlay
@@ -1701,6 +1780,33 @@ fun TvPlayerScreen(
                         }
                     }
                 })
+                // TV: a mouse click on the bare picture (not on a button: those consume it) opens the
+                // controls. Main pass, so the buttons under the pointer have had the event first.
+                .then(if (mini || !isTv) Modifier else Modifier.pointerInput(ui) {
+                    awaitPointerEventScope {
+                        var primaryDown = false
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Main)
+                            val ch = e.changes.firstOrNull() ?: continue
+                            if (ch.type != PointerType.Mouse) continue
+                            when (e.type) {
+                                PointerEventType.Press ->
+                                    primaryDown = e.buttons.isPrimaryPressed && !e.buttons.isSecondaryPressed && !ch.isConsumed
+                                PointerEventType.Release -> {
+                                    val click = primaryDown && !ch.isConsumed
+                                    primaryDown = false
+                                    val ov = ui.overlay
+                                    if (click && (ov == PlayerOverlay.None || ov == PlayerOverlay.Banner)) {
+                                        ui.pointerChrome = true
+                                        ui.openControls()
+                                        ch.consume()
+                                    }
+                                }
+                                else -> {}
+                            }
+                        }
+                    }
+                })
                 .onPreviewKeyEvent { ev ->
                     // Mini: the bar's own buttons may hold focus; never zap / open menus from there.
                     if (mini) return@onPreviewKeyEvent false
@@ -1712,6 +1818,12 @@ fun TvPlayerScreen(
                             ui.number.isEmpty() && !userPaused && ts.scrubMs == null,
                         perform = ::doRemote,
                     )?.let { return@onPreviewKeyEvent it }
+                    // The Search / mic key opens the app's voice search even when the key map has no
+                    // Search button (left unhandled it reached Google's search over the channel, #34).
+                    if (ev.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_SEARCH) {
+                        if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) doRemote(com.fenyx.jtv.data.RemoteAction.Search)
+                        return@onPreviewKeyEvent true
+                    }
                     val k = ev.key
                     val down = ev.type == KeyEventType.KeyDown
                     val isCenter = k == Key.Enter || k == Key.DirectionCenter || k == Key.NumPadEnter
@@ -2219,12 +2331,89 @@ private fun android.content.Context.findActivity(): ComponentActivity? {
     return null
 }
 
+/**
+ * The [MediaItem] for a resolved stream: type, ~20 s live offset and the Widevine licence (ClearKey
+ * `jwk:` licences are handled by the caller with their own DRM session manager).
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun jioMediaItemBuilder(
+    streamData: com.fenyx.jtv.data.JioApiClient.StreamData,
+    metadata: androidx.media3.common.MediaMetadata,
+): MediaItem.Builder {
+    val builder = MediaItem.Builder()
+        .setUri(streamData.streamUrl)
+        .setMimeType(when {
+            streamData.isMpd -> MimeTypes.APPLICATION_MPD
+            streamData.detectType -> null // own playlist (e.g. Xtream MPEG-TS): detect from the stream
+            else -> MimeTypes.APPLICATION_M3U8
+        })
+        .setMediaMetadata(metadata)
+        // Play ~20s behind the live edge so brief network/CDN jitter is absorbed by the
+        // buffer instead of starving the player and causing a rebuffer (the "loading").
+        .setLiveConfiguration(
+            MediaItem.LiveConfiguration.Builder()
+                .setTargetOffsetMs(20000)
+                .build()
+        )
+    if (streamData.isMpd && streamData.licenseUrl.isNotEmpty() && !streamData.licenseUrl.startsWith("jwk:")) {
+        val drmConfig = MediaItem.DrmConfiguration.Builder(androidx.media3.common.C.WIDEVINE_UUID)
+            .setLicenseUri(streamData.licenseUrl)
+            .setLicenseRequestHeaders(streamData.licenseHeaders)
+            // Don't hard-block the pipeline on the Widevine license round-trip: render any
+            // clear leading segments while the key is still being fetched. Shaves the
+            // license RTT off every channel zap. The device already does secure hardware
+            // (L1) decode, so protected segments still wait for their key as required.
+            .setPlayClearContentWithoutKey(true)
+            // NOTE: multiSession is deliberately left at the default (false). Enabling it
+            // spun up a fresh Widevine session on every key rotation, and logcat showed the
+            // resulting CryptoHal/CDM churn contributing to the mid-playback hitch.
+            .build()
+        builder.setDrmConfiguration(drmConfig)
+    }
+    return builder
+}
+
 /** AES-128 key URIs of Jio's non-DRM "Fallback" HLS (same rule the companion server uses). */
 private val JIO_KEY_HOST = Regex("(^|//)tv\\.media\\.jio\\.com/", RegexOption.IGNORE_CASE)
 
 private fun isHlsKeyUri(uri: String): Boolean =
     uri.contains(".pkey", ignoreCase = true) || uri.contains("aes128.key", ignoreCase = true) ||
         JIO_KEY_HOST.containsMatchIn(uri)
+
+/**
+ * Applies the stream's current Akamai token to EVERY request (manifest + segments) two ways, because Jio
+ * authorizes segments via BOTH the URL query token AND a `Cookie: __hdnea__=...` header:
+ *   1) rewrite the `__hdnea__` query param in the URL (if present), and
+ *   2) override the Cookie header with the token.
+ * So the CDN never sees an expired token -> no 403 -> no reload. With no token yet, the original
+ * (still-valid) request is used unchanged. AES-128 key requests of the non-DRM HLS get [keyHeaders]
+ * instead (they authenticate like the licence server, not like the CDN).
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun jioTokenDataSourceFactory(
+    upstream: androidx.media3.datasource.DataSource.Factory,
+    token: () -> String,
+    keyHeaders: () -> Map<String, String>,
+) = androidx.media3.datasource.ResolvingDataSource.Factory(upstream) { dataSpec ->
+    val t = token()
+    val kh = keyHeaders()
+    if (kh.isNotEmpty() && isHlsKeyUri(dataSpec.uri.toString())) {
+        dataSpec.withRequestHeaders(kh)
+    } else if (t.isEmpty()) {
+        dataSpec
+    } else {
+        val marker = "__hdnea__="
+        var spec = dataSpec
+        val uriStr = spec.uri.toString()
+        val i = uriStr.indexOf(marker)
+        if (i >= 0) {
+            spec = spec.withUri(android.net.Uri.parse(uriStr.substring(0, i) + marker + t))
+        }
+        val headers = HashMap(spec.httpRequestHeaders)
+        headers["Cookie"] = marker + t
+        spec.withRequestHeaders(headers)
+    }
+}
 
 /** TV: "Paused / Press OK to continue" once the controls layer has been closed while paused. */
 @Composable
@@ -2239,6 +2428,9 @@ private fun isScheduleFileUrl(url: String): Boolean =
 
 /** A held zap loads the stream once no further zap came for this long. */
 private const val ZapHoldSettleMs = 300L
+
+/** A mouse move shorter than this from where the pointer last counted is jitter (#57, #50). */
+private val PointerMoveThreshold = 24.dp
 
 /** The decoded frame is 16:9-shaped (unknown size counts as wide). Decides the FILL modes' 4:3 widening. */
 internal fun isWideFrame(rawW: Int, rawH: Int, pixelAspect: Float): Boolean {

@@ -80,6 +80,7 @@
             android:exported="true"
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -94,6 +95,13 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/json" />
             </intent-filter>
+            <!-- "Search JTV for …" (assistant / system search): opens Search with the words (#34). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.searchable"
+                android:resource="@xml/searchable" />
         </activity>
 
         <provider

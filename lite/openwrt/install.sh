@@ -1,13 +1,13 @@
 #!/bin/sh
 # jtv-lite installer for OpenWrt (busybox ash).
-#   install:   wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/v2-lab/lite/openwrt/install.sh | sh
+#   install:   wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/main/lite/openwrt/install.sh | sh
 #   uninstall: wget -qO- .../install.sh | sh -s uninstall [--purge]   (--purge also deletes /etc/jtv-lite)
 set -e
 
 VERSION=0.1.0
 REPO=F-e-n-y-x/JioTV-AndroidTV-
 BIN_URL="https://github.com/$REPO/releases/download/lite-v$VERSION"
-INIT_URL="https://raw.githubusercontent.com/$REPO/v2-lab/lite/openwrt/jtv-lite.init"
+INIT_URL="https://raw.githubusercontent.com/$REPO/main/lite/openwrt/jtv-lite.init"
 PORT=29180
 
 die() { echo "jtv-lite: $*" >&2; exit 1; }

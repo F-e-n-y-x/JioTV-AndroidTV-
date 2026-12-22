@@ -16,7 +16,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 
 /**
  * Self-hosted crash and ANR reports, no third-party library.
@@ -118,7 +117,9 @@ object CrashReports {
                 out = try { p.inputStream.bufferedReader().readLines().takeLast(LOG_LINES).joinToString("\n") } catch (_: Exception) { "" }
             }.apply { isDaemon = true; start() }
             reader.join(1500)
-            if (!p.waitFor(100, TimeUnit.MILLISECONDS)) p.destroy()
+            // Process.waitFor(timeout) is API 26+ and minSdk is 24, so probe exitValue() instead.
+            val exited = try { p.exitValue(); true } catch (_: IllegalThreadStateException) { false }
+            if (!exited) p.destroy()
             out
         } catch (_: Throwable) { "" }
     }

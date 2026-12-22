@@ -21,6 +21,8 @@ data class Playlist(
     val format: String = "ts",
     val enabled: Boolean = true,
     val block: Int = 0,
+    /** How its channel ids are numbered: 1 = the old 50000-99999 blocks (saved ids not moved yet), [IDS_CURRENT] = now. */
+    val ids: Int = IDS_CURRENT,
 ) {
     val isXtream get() = kind == XTREAM
 
@@ -33,8 +35,11 @@ data class Playlist(
     /** First channel number of this playlist's block (see [CustomPlaylist]). */
     val firstNumber get() = CustomPlaylist.FIRST + block * CustomPlaylist.BLOCK
 
-    /** True for a stored channel id ("50123") from this playlist's number block. */
-    fun ownsChannelId(id: String): Boolean = id.toIntOrNull()?.let { it in firstNumber until firstNumber + CustomPlaylist.BLOCK } == true
+    /** True for a stored channel id from this playlist's number block (or its block in the old 50000-99999 range). */
+    fun ownsChannelId(id: String): Boolean = id.toIntOrNull()?.let {
+        it in firstNumber until firstNumber + CustomPlaylist.BLOCK ||
+            it in CustomPlaylist.LEGACY_FIRST + block * CustomPlaylist.LEGACY_BLOCK until CustomPlaylist.LEGACY_FIRST + (block + 1) * CustomPlaylist.LEGACY_BLOCK
+    } == true
 
     /**
      * An M3U link that is really an Xtream one (`…/get.php?username=…&password=…`) as an Xtream login,
@@ -64,13 +69,15 @@ data class Playlist(
     fun toJson(withPassword: Boolean = true): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("kind", kind).put("url", url)
         .put("server", server).put("user", user).put("pass", if (withPassword) pass else "")
-        .put("format", format).put("enabled", enabled).put("block", block)
+        .put("format", format).put("enabled", enabled).put("block", block).put("ids", ids)
 
     companion object {
         const val M3U = "m3u"
         const val XTREAM = "xtream"
-        /** 10 playlists x 5,000 numbers fill 50000-99999 (see [CustomPlaylist]). */
+        /** 10 playlists, each with its own block of numbers (see [CustomPlaylist]). */
         const val MAX = 10
+        /** Channel ids numbered in the 1,000,000+ blocks (beta 38); stored playlists without "ids" are older. */
+        const val IDS_CURRENT = 2
         private val XTREAM_LINK = Regex("^(https?://[^/?#]+)(/[^?#]*?)?/get\\.php\\?(.*)$", RegexOption.IGNORE_CASE)
 
         fun fromJson(o: JSONObject): Playlist? {
@@ -86,6 +93,7 @@ data class Playlist(
                 format = if (o.optString("format") == "m3u8") "m3u8" else "ts",
                 enabled = o.optBoolean("enabled", true),
                 block = o.optInt("block", 0).coerceIn(0, MAX - 1),
+                ids = o.optInt("ids", 1),
             )
         }
 
@@ -143,3 +151,6 @@ fun mergeRestoredPlaylists(current: List<Playlist>, restored: List<Playlist>): L
 
 /** [ids] without the ones from playlist [p]'s number block (favourites / recents after removing it). */
 fun withoutPlaylist(ids: List<String>, p: Playlist): List<String> = ids.filterNot { p.ownsChannelId(it) }
+
+/** [ids] with every id found in [moved] (old id -> new id) replaced, order kept, duplicates dropped. */
+fun migrateIds(ids: List<String>, moved: Map<String, String>): List<String> = ids.map { moved[it] ?: it }.distinct()

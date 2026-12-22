@@ -43,6 +43,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val GROUP_FAVORITES: String = "__FAVORITES__"
         const val GROUP_RECENT: String = "__RECENT__"
         const val GROUP_ALL_GLOBAL: String = "__ALL_GLOBAL__"
+        /** Every channel whose name ends in HD / FHD / UHD / 4K, from every category (#45). */
+        const val GROUP_HD: String = "__HD__"
     }
 
     private val settingsManager = SettingsManager(application)
@@ -77,7 +79,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Language feeds collapsed under the given representative channel id ([] when it isn't a family). */
     fun variantsFor(channelId: String): List<com.fenyx.jtv.data.ChannelLanguage.Variant> =
-        variantMap[channelId] ?: emptyList()
+        variantMap[channelId] ?: _global.value.variants[channelId] ?: emptyList()
+
+    // Every channel (no language / plan filter), grouped like Home when "Group language versions" is on:
+    // Search and the player list opened from it ([GROUP_ALL_GLOBAL]) use this, so they don't list
+    // History TV18 HD / Hindi / Tamil / Telugu separately (#62).
+    private val _global = MutableStateFlow(GroupedGlobal.EMPTY)
+    val global: StateFlow<GroupedGlobal> = _global.asStateFlow()
 
     private val _channels = MutableStateFlow<List<Channel>>(emptyList())
     val channels: StateFlow<List<Channel>> = _channels.asStateFlow()
@@ -183,9 +191,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.flowOn(kotlinx.coroutines.Dispatchers.Default).collect { (display, map) ->
                 variantMap = map
                 _displayChannels.value = display
-                val validGroups = display.map { it.group }.distinct().sorted()
+                val validGroups = withHdGroup(display.map { it.group }.distinct().sorted(), display)
                 if (validGroups.isNotEmpty()) _groups.value = validGroups
             }
+        }
+        viewModelScope.launch {
+            combine(_allChannels, settingsManager.groupLanguageVariantsFlow.distinctUntilChanged()) { all, groupOn -> groupedGlobal(all, groupOn) }
+                .flowOn(kotlinx.coroutines.Dispatchers.Default).collect { _global.value = it }
         }
         // Playlists or the JioTV switch changed (Settings, the phone page, a restored backup): reload the
         // list from one place. The first value is skipped: the normal startup load covers it.
@@ -308,12 +320,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return FavoriteOrder.sortedFavorites(pool, order) { it.id }
         }
         if (group == GROUP_ALL_GLOBAL) {
-            return _allChannels.value.sortedBy { it.channelNumber }
+            return _global.value.channels.ifEmpty { _allChannels.value.sortedWith(com.fenyx.jtv.data.ChannelListOrder) }
         }
-        val list = if (group == null || group == GROUP_ALL) all else all.filter { it.group == group }
-        if (order.isEmpty()) return list.sortedBy { it.channelNumber }
+        val list = when (group) {
+            null, GROUP_ALL -> all
+            GROUP_HD -> all.filter { isHdName(it.name) }
+            else -> all.filter { it.group == group }
+        }
+        if (order.isEmpty()) return list.sortedWith(com.fenyx.jtv.data.ChannelListOrder)
         val rank = order.withIndex().associate { (i, id) -> id to i }
-        return list.sortedWith(compareBy<Channel> { rank[it.id] ?: Int.MAX_VALUE }.thenBy { it.channelNumber })
+        return list.sortedWith(compareBy<Channel> { rank[it.id] ?: Int.MAX_VALUE }.then(com.fenyx.jtv.data.ChannelListOrder))
     }
 
     // ── Favorites editing ──
@@ -352,7 +368,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun publishChannels(parsedChannels: List<Channel>) {
         _allChannels.value = parsedChannels
         _channels.value = parsedChannels
-        _groups.value = parsedChannels.map { it.group }.distinct().sorted()
+        _groups.value = withHdGroup(parsedChannels.map { it.group }.distinct().sorted(), parsedChannels)
         hasLoaded = true
 
         // Restore last selected category (accepting the "All"/"Favorites" pseudo-categories),

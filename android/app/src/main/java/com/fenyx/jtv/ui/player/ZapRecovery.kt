@@ -1,0 +1,60 @@
+package com.fenyx.jtv.ui.player
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** A channel that has shown nothing this long after the zap (or Retry) stops loading and says so. */
+internal const val ZapDeadlineMs = 25_000L
+
+/** One stream-address request (outside link + Jio's geturl) may take this long, then it counts as failed. */
+internal const val StreamFetchTimeoutMs = 12_000L
+
+class StreamFetchTimeoutException(ms: Long) : Exception("No stream address after ${ms / 1000} s")
+
+/** Where [fetchWithin] runs the request, so a thread stuck in a blocking read can't hold the caller. */
+private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+/**
+ * Runs [block] (a stream-address request) for at most [ms]. A timeout, or an exception, comes back as a
+ * failed Result, so the player treats it like any other failed load. The request runs apart from the
+ * caller: Jio's requests block their thread (HttpURLConnection) and would otherwise hold the caller
+ * past the timeout. Cancelling the caller (a zap) still cancels the request.
+ */
+internal suspend fun <T> fetchWithin(ms: Long, block: suspend () -> Result<T>): Result<T> {
+    val job = fetchScope.async { block() }
+    return try {
+        withTimeoutOrNull(ms) { job.await() } ?: run {
+            job.cancel()
+            Result.failure(StreamFetchTimeoutException(ms))
+        }
+    } catch (e: CancellationException) {
+        job.cancel()
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
+/**
+ * #60: a retry is under way and the stream it replaces was the outside (third-party) link, which never
+ * played this zap: that link is dead, so the retry must not go back to it.
+ */
+internal fun outsideLinkFailed(retrying: Boolean, via: String, reachedReady: Boolean): Boolean =
+    retrying && !reachedReady && via.contains("third-party")
+
+/**
+ * Jio's own stream failed for a channel a third-party feed carries: ask the outside link instead? Only
+ * while that link isn't known dead this zap ([outsideFailed]); otherwise Jio's answer (e.g. "not in
+ * your plan") is shown straight away instead of cycling between the two. [forgetOwnMemory] drops the
+ * 15-minute "use Jio's own" memory; it is called only when that memory is why Jio was asked.
+ */
+internal fun retryOutsideLink(
+    thirdPartyChannel: Boolean,
+    outsideFailed: Boolean,
+    ownOnly: Boolean,
+    forgetOwnMemory: () -> Boolean,
+): Boolean = thirdPartyChannel && !outsideFailed && (ownOnly || forgetOwnMemory())

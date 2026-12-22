@@ -45,6 +45,13 @@ class StreamUrlCache(
         return if (e.authToken == authToken && nowSec() < e.expiresAtSec) e.data else null
     }
 
+    /** A still-valid entry resolved with [authToken], left in place for the zap's [take] (or null). */
+    @Synchronized
+    fun peek(channelId: String, authToken: String): JioApiClient.StreamData? {
+        val e = map[channelId] ?: return null
+        return if (e.authToken == authToken && nowSec() < e.expiresAtSec) e.data else null
+    }
+
     /** True when a still-valid entry for [authToken] exists (doesn't consume it). */
     @Synchronized
     fun hasValid(channelId: String, authToken: String): Boolean {

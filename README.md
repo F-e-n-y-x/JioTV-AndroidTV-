@@ -92,14 +92,14 @@ A ground-up redesign called **"Everyday"**. It has a calm near-black or light lo
 ## 📥 Install
 
 1. Download the APK:
-   - **Latest:** `JTV-v2.0-beta.37.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+   - **Latest:** `JTV-v2.0-beta.38.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
    - **Older 1.5.x:** `JTV-v1.5.x.apk` from [Releases](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases).
 2. **Install it on your TV.**
    - The easiest way is to copy it to a USB stick and open it with a file manager such as **X-plore** or **File Commander**.
    - Or use ADB:
      ```bash
      adb connect <YOUR_TV_IP>:5555
-     adb install -r JTV-v2.0-beta.37.apk
+     adb install -r JTV-v2.0-beta.38.apk
      ```
 3. **Sign in.** Use your Jio number and OTP, or connect to your own [JTV server](#%EF%B8%8F-companion-server-optional) with an access code.
 
@@ -183,7 +183,7 @@ docker run -d --name jtv-server --restart unless-stopped -p 29180:29180 \
 **JTV lite** on an OpenWrt router (download it for other machines from [Releases](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/tag/lite-v0.1.0); details in [`lite/README.md`](lite/README.md)):
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/v2-lab/lite/openwrt/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/main/lite/openwrt/install.sh | sh
 ```
 
 Then open `http://<server-ip>:29180`, set a password, sign in to Jio with your number and OTP, and
@@ -201,7 +201,7 @@ cd JioTV-AndroidTV-/android
 ./gradlew assembleDebug        # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The v2 beta lives on the [`v2-lab`](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/tree/v2-lab) branch.
+All development happens on `main`; every release is built from it.
 
 <details>
 <summary><b>Signed release builds</b></summary>

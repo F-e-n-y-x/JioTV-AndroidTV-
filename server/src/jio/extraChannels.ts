@@ -672,7 +672,8 @@ export async function loadExtraChannels(force = false): Promise<void> {
     // Apply tokens
     for (const [cid, info] of liveCookiesMap) {
       const ch = extraChannelsMap.get(cid);
-      if (ch) {
+      // Same rule as fetchLiveTokens: the feed may only renew the channel's own DASH file.
+      if (ch && tokenFits(ch, info.streamUrl)) {
         ch.streamUrl = info.streamUrl;
         ch.cookie = info.cookie;
       }

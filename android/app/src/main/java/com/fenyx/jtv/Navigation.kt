@@ -306,6 +306,25 @@ fun MainNavigation() {
         }
     }
 
+    // Search started outside the screens (#34): the Search / mic key no screen took, or a search intent.
+    // Opened once signed in and past autoplay, the same way the player's Search button does.
+    val searchAsk by AppSearch.pending.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(searchAsk, hasAutoPlayed.value, authData != null, jioEnabled) {
+        val req = searchAsk ?: return@LaunchedEffect
+        if ((authData == null && jioEnabled != false) || !hasAutoPlayed.value) return@LaunchedEffect
+        AppSearch.pending.value = null
+        if (req.query != null) AppSearch.query.value = req.query else mainViewModel.requestVoiceSearch()
+        if (isTv) {
+            if (backStack.lastOrNull() !is Search) {
+                if (backStack.lastOrNull() is Player) pop() // like the player's Search button: Back then goes to Live
+                backStack.add(Search)
+            }
+        } else {
+            session.value = session.value?.copy(mini = true)
+            onTab(PhoneTab.Search)
+        }
+    }
+
     // Signing out ends any player session (it must not reappear after the next sign-in) and removes
     // the Watch Next entry.
     val hadAuth = remember { mutableStateOf(false) }

@@ -40,6 +40,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** An assistant / system search for "…" in JTV: open Search with those words (#34). */
+    private fun handleSearchIntent(intent: android.content.Intent?) {
+        val q = AppSearch.queryFrom(intent?.action, intent?.getStringExtra(android.app.SearchManager.QUERY)) ?: return
+        intent?.action = null // consumed: an activity re-creation must not search again
+        AppSearch.ask(q)
+    }
+
+    /**
+     * The remote's Search / mic key that no screen took (e.g. focus was nowhere, or a key map without
+     * Search): the default here opens Google's global search over the app, which closes with no
+     * results in JTV. Open JTV's own voice search instead (#34).
+     */
+    override fun onSearchRequested(): Boolean {
+        AppSearch.ask(null)
+        return true
+    }
+
     // ── Picture-in-picture (phone/tablet; see ui/player/Pip.kt) ──
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
@@ -73,11 +90,13 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         handleBackupIntent(intent)
+        handleSearchIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleBackupIntent(intent)
+        if (savedInstanceState == null) handleSearchIntent(intent)
         // Restarts the standby watcher after an app update or if the system stopped it.
         lifecycleScope.launch {
             AutoStart.sync(applicationContext, com.fenyx.jtv.data.SettingsManager(applicationContext).openOnStartFlow.first())

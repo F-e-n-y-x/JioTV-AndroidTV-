@@ -137,6 +137,7 @@ object JioApiClient {
         synchronized(streamModeCache) {
             if (streamModesLoaded) return
             try {
+                modesDir = context.filesDir
                 val f = java.io.File(context.filesDir, STREAM_MODE_FILE)
                 if (f.exists()) {
                     val now = System.currentTimeMillis()
@@ -159,11 +160,50 @@ object JioApiClient {
 
     /** Remembers [mode] for [channelId] in memory and on disk (atomic rewrite of a tiny file). */
     private fun rememberStreamMode(context: android.content.Context, channelId: String, mode: String) {
+        sessionModes.remove(channelId)
         streamModeCache[channelId] = mode
         streamModeLearnedAt[channelId] = System.currentTimeMillis()
+        saveStreamModes(context.filesDir)
+    }
+
+    /**
+     * Choices from an unsure probe (the DASH didn't answer but HLS did): used for this session only,
+     * for [SESSION_MODE_TTL_MS], never written to disk. Value = mode to when it was picked.
+     */
+    private val sessionModes = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+    private const val SESSION_MODE_TTL_MS = 30 * 60_000L
+    /** The app's files dir, known once [ensureStreamModesLoaded] ran (lets [forgetStreamMode] skip a Context). */
+    @Volatile private var modesDir: java.io.File? = null
+
+    /** The DASH/HLS choice in force for [channelId]: saved, else this session's, else null (probe). */
+    private fun learnedMode(channelId: String): String? =
+        streamModeCache[channelId] ?: sessionModes[channelId]
+            ?.takeIf { System.currentTimeMillis() - it.second in 0 until SESSION_MODE_TTL_MS }?.first
+
+    private fun rememberMode(context: android.content.Context, channelId: String, mode: String, how: Remember) {
+        when (how) {
+            Remember.DISK -> rememberStreamMode(context, channelId, mode)
+            Remember.SESSION -> sessionModes[channelId] = mode to System.currentTimeMillis()
+            Remember.NONE -> Unit
+        }
+    }
+
+    /**
+     * Forgets the DASH/HLS choice learned for [channelId] (memory and disk), so its next play probes both
+     * again. For the player to call when a stream that used a learned choice fails to play. True when
+     * there was one.
+     */
+    fun forgetStreamMode(channelId: String): Boolean {
+        val session = sessionModes.remove(channelId) != null
+        val saved = streamModeCache.remove(channelId) != null
+        streamModeLearnedAt.remove(channelId)
+        if (saved) modesDir?.let { saveStreamModes(it) }
+        return saved || session
+    }
+
+    private fun saveStreamModes(dir: java.io.File) {
         try {
             synchronized(streamModeCache) {
-                val dir = context.filesDir
                 val tmp = java.io.File(dir, "$STREAM_MODE_FILE.tmp")
                 tmp.writeText(buildString {
                     streamModeCache.forEach { (id, m) ->
@@ -211,47 +251,106 @@ object JioApiClient {
      */
     suspend fun prefetchStreamUrl(context: android.content.Context, channelId: String, authData: AuthData): Boolean {
         if (streamUrlCache.hasValid(channelId, authData.authToken)) return true
-        val data = getStreamUrl(context, channelId, authData, allowRefreshRetry = false, useCache = false)
+        val data = resolveStreamUrl(context, channelId, authData, allowRefreshRetry = false, useCache = false, prefetch = true)
             .getOrNull() ?: return false
         return streamUrlCache.put(channelId, data, authData.authToken)
     }
 
-    /** Drops [channelId]'s own-stream memory; true when there was one. */
-    fun forgetOwnStream(channelId: String): Boolean = ownStreamSince.remove(channelId) != null
+    /**
+     * Drops [channelId]'s own-stream memory and its dead-outside-link mark (not its relay's), so the next
+     * play checks the outside link again; true when there was own-stream memory.
+     */
+    fun forgetOwnStream(channelId: String): Boolean {
+        if (dead { clearChannel(channelId) }) saveDeadLinks()
+        return ownStreamSince.remove(channelId) != null
+    }
+
+    /** [channelId]'s prefetched stream, left in the cache for the zap (fast channel switching preloads it). */
+    fun peekPrefetched(channelId: String, authData: AuthData): StreamData? = streamUrlCache.peek(channelId, authData.authToken)
 
     /** Drops [channelId]'s prefetched URL (e.g. its stream failed). */
     fun invalidateStreamUrl(channelId: String) = streamUrlCache.remove(channelId)
 
     /**
-     * True when [url] answers 2xx with something that looks like an HLS/DASH manifest. A network error
-     * counts as alive (let the player try and report it) so a flaky probe never blocks a good channel.
+     * Checks a Jio manifest. On the shared OkHttp client: the connection it opens to the CDN goes back
+     * to the pool and is reused by the player's own manifest request right after. A connection error or
+     * timeout is UNKNOWN (never learned as "this format is dead" or "alive").
      */
-    private fun manifestAlive(url: String, headers: Map<String, String>): Boolean {
-        // On the shared OkHttp client: the connection this opens to the CDN (HTTP/2 where offered)
-        // goes back to the pool and is reused by the player's own manifest request right after.
-        // Only the first bytes are read; closing the response releases the connection.
-        return try {
-            val req = okhttp3.Request.Builder().url(url).apply {
-                headers.forEach { (k, v) -> header(k, v) }
-            }.build()
-            Net.client.newBuilder()
-                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-                .newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return false
-                    val head = resp.body?.source()?.let { src ->
-                        src.request(256)
-                        val buf = src.buffer
-                        buf.readByteArray(minOf(256L, buf.size))
-                    } ?: return false
-                    if (head.isEmpty()) return false
-                    val text = String(head, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\n', '\r', '\t')
-                    text.startsWith("#EXTM3U") || text.startsWith("<?xml") || text.startsWith("<MPD")
-                }
-        } catch (e: java.io.IOException) {
-            Log.w(TAG, "Manifest probe failed (treating as alive): ${e.message}")
-            true
+    private suspend fun probeJio(url: String, headers: Map<String, String>): Verdict =
+        LinkProbe.probe(url, headers, JIO_PROBE_TIMEOUT_MS).forJio()
+
+    private const val JIO_PROBE_TIMEOUT_MS = 5_000L
+    /** Once HLS answered OK, how much longer the DASH probe may take before HLS is used this session. */
+    private const val DASH_GRACE_MS = 1_500L
+
+    // ── Dead outside links (#55, #56, #60) ──
+
+    /** How long an outside link is checked before giving up on it for this zap (slow is not dead). */
+    private const val OUTSIDE_PROBE_TIMEOUT_MS = 3_000L
+    private const val DEAD_HOST_TTL_MS = 6 * 60 * 60_000L
+    private const val DEAD_CHANNEL_TTL_MS = 2 * 60 * 60_000L
+    /** A relay marked dead longer ago than this is re-checked in the background (at most this often). */
+    private const val DEAD_HOST_RECHECK_MS = 30 * 60_000L
+    private const val DEAD_LINKS_FILE = "dead_links.tsv"
+
+    private val deadLinks = DeadLinkStore(DEAD_HOST_TTL_MS, DEAD_CHANNEL_TTL_MS)
+    @Volatile private var deadLinksDir: java.io.File? = null
+    private val hostRecheckAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    private fun <T> dead(block: DeadLinkStore.() -> T): T = synchronized(deadLinks) { deadLinks.block() }
+
+    private fun ensureDeadLinksLoaded(context: android.content.Context) {
+        if (deadLinksDir != null) return
+        synchronized(deadLinks) {
+            if (deadLinksDir != null) return
+            val dir = context.filesDir
+            try {
+                val f = java.io.File(dir, DEAD_LINKS_FILE)
+                if (f.exists()) deadLinks.load(f.readText(), System.currentTimeMillis())
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't read dead outside links: ${e.message}")
+            }
+            deadLinksDir = dir
+        }
+    }
+
+    private fun saveDeadLinks() {
+        val dir = deadLinksDir ?: return
+        try {
+            synchronized(deadLinks) {
+                java.io.File(dir, DEAD_LINKS_FILE).writeTextAtomically(deadLinks.serialize(System.currentTimeMillis()))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't save dead outside links: ${e.message}")
+        }
+    }
+
+    private fun markOutsideDead(channelId: String, host: String?, outcome: ProbeOutcome) {
+        val now = System.currentTimeMillis()
+        dead { if (outcome.blamesHost && host != null) markHost(host, now) else markChannel(channelId, now) }
+        saveDeadLinks()
+        Log.i(TAG, "Outside link for $channelId dead (${outcome.code}${if (outcome.networkError) ", unreachable" else ""}) on $host" +
+            if (outcome.blamesHost) ": skipping that host" else "")
+    }
+
+    private fun clearOutsideDead(channelId: String, host: String?) {
+        if (dead { clear(channelId, host) }) saveDeadLinks()
+    }
+
+    /** A relay marked dead a while ago gets one quiet check; an OK answer clears its mark. */
+    private fun maybeRecheckHost(host: String, link: StreamData) {
+        val now = System.currentTimeMillis()
+        val markedAt = dead { hostMarkedAt(host, now) } ?: return
+        if (now - markedAt < DEAD_HOST_RECHECK_MS) return
+        val last = hostRecheckAt[host]
+        if (last != null && now - last < DEAD_HOST_RECHECK_MS) return
+        hostRecheckAt[host] = now
+        background.launch {
+            if (LinkProbe.probe(link.streamUrl, link.headers, OUTSIDE_PROBE_TIMEOUT_MS).verdict == Verdict.ALIVE) {
+                Log.i(TAG, "Outside host $host answers again")
+                if (dead { clear("", host) }) saveDeadLinks()
+            }
         }
     }
 
@@ -959,6 +1058,18 @@ object JioApiClient {
         // false = Jio's own stream even for a channel a third-party feed carries (the player's retry
         // after that stream failed: dead SonyLIV links, broken third-party entries).
         thirdParty: Boolean = true
+    ): Result<StreamData> = resolveStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, useCache, thirdParty)
+
+    /** [getStreamUrl]; [prefetch] = a zap-neighbour prefetch, which never falls back to Jio for a dead outside link. */
+    private suspend fun resolveStreamUrl(
+        context: android.content.Context,
+        channelId: String,
+        authData: AuthData,
+        allowRefreshRetry: Boolean = true,
+        catchup: CatchupParams? = null,
+        useCache: Boolean = true,
+        thirdParty: Boolean = true,
+        prefetch: Boolean = false,
     ): Result<StreamData> = withContext(Dispatchers.IO) {
         try {
             // Own playlist: its own stream, never Jio's geturl (no Jio token or header goes to its host).
@@ -977,6 +1088,14 @@ object JioApiClient {
                     return@withContext Result.success(it.copy(via = "prefetch/${it.via}"))
                 }
             }
+            // Set when the outside link is dead: Jio's own stream is used straight away (and remembered
+            // like the player's own-stream retry) instead of the player finding out over ~15 s.
+            var fellBack = false
+            // Skipped on a remembered mark without asking: tried after all if Jio has nothing.
+            var skippedLink: StreamData? = null
+            // Unreachable (not an HTTP answer): only blamed on the relay once Jio proves we're online.
+            var unconfirmed: ProbeOutcome? = null
+            var outsideHost: String? = null
             // Catch-up always goes through Jio's geturl: the third-party feed is live only.
             if (catchup == null && !ownOnly && ZeeRepository.isZeeChannel(channelId)) {
                 // No forced refresh: getStreamDataForChannel re-fetches the live tokens itself once the
@@ -988,11 +1107,73 @@ object JioApiClient {
                 )
                 // An expired third-party token falls through to Jio's own geturl: Jio carries many of
                 // these channels itself (Zee 24 Taas, issue #15), and the third-party tokens often die.
-                if (streamData != null && !isStreamTokenExpired(streamData.streamUrl)) {
+                // The token loop (useCache = false, not a prefetch) of a playing outside stream keeps its
+                // source: switching it to Jio's URL mid-play would hand the player a token for another file.
+                if (streamData != null && !isStreamTokenExpired(streamData.streamUrl) && !useCache && !prefetch) {
                     return@withContext Result.success(streamData.copy(via = "third-party"))
                 }
-                Log.i(TAG, "Third-party stream for $channelId unusable, trying Jio's own")
+                if (streamData != null && !isStreamTokenExpired(streamData.streamUrl)) {
+                    ensureDeadLinksLoaded(context)
+                    val host = LinkProbe.hostOf(streamData.streamUrl)
+                    outsideHost = host
+                    if (dead { isDead(channelId, host, System.currentTimeMillis()) }) {
+                        Log.i(TAG, "Outside link for $channelId known dead ($host), using Jio's own")
+                        if (host != null) maybeRecheckHost(host, streamData)
+                        skippedLink = streamData
+                        fellBack = true
+                    } else {
+                        // Ask the link first (one quick round trip; its connection is pooled for the
+                        // player): a relay answering 500 used to cost ~15 s of player retries.
+                        val outcome = LinkProbe.probe(streamData.streamUrl, streamData.headers, OUTSIDE_PROBE_TIMEOUT_MS)
+                        if (outcome.verdict != Verdict.DEAD) {
+                            return@withContext Result.success(streamData.copy(via = "third-party"))
+                        }
+                        if (outcome.networkError) unconfirmed = outcome else markOutsideDead(channelId, host, outcome)
+                        fellBack = true
+                    }
+                    // A prefetch only learns the mark; the real zap asks Jio (keeps prefetches from
+                    // counting Jio refusals toward "all channels refused").
+                    if (prefetch) return@withContext Result.failure(ChannelUnavailableException("Outside link dead"))
+                } else {
+                    Log.i(TAG, "Third-party stream for $channelId unusable, trying Jio's own")
+                }
             }
+            val jio = jioStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, thirdParty, ownOnly || fellBack)
+            if (jio.isSuccess) {
+                unconfirmed?.let { markOutsideDead(channelId, outsideHost, it) }
+                return@withContext jio
+            }
+            // Jio has nothing for it either: a link skipped on an old mark may be back, so ask it now.
+            val link = skippedLink
+            if (link != null && LinkProbe.probe(link.streamUrl, link.headers, OUTSIDE_PROBE_TIMEOUT_MS).verdict != Verdict.DEAD) {
+                clearOutsideDead(channelId, outsideHost)
+                return@withContext Result.success(link.copy(via = "third-party"))
+            }
+            jio
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception in getStreamUrl", e)
+            Result.failure(e)
+        }
+    }
+
+    /** One immediate geturl retry for a server error (5xx); 4xx answers have their own handling. */
+    internal fun retryGeturlNow(responseCode: Int, alreadyRetried: Boolean): Boolean =
+        responseCode in 500..599 && !alreadyRetried
+
+    /** Jio's own geturl path of [getStreamUrl]. [ownOnly] = a third-party channel playing Jio's stream. */
+    private suspend fun jioStreamUrl(
+        context: android.content.Context,
+        channelId: String,
+        authData: AuthData,
+        allowRefreshRetry: Boolean,
+        catchup: CatchupParams?,
+        thirdParty: Boolean,
+        ownOnly: Boolean,
+        serverRetried: Boolean = false,
+    ): Result<StreamData> {
+        try {
             ensureStreamModesLoaded(context)
             val url = URL("https://jiotvapi.media.jio.com/playback/apis/v1.1/geturl")
             val connection = url.openConnection() as HttpURLConnection
@@ -1049,14 +1230,14 @@ object JioApiClient {
                 if (refreshResult.isSuccess) {
                     val newAuthData = com.fenyx.jtv.data.SettingsManager(context).authDataFlow.first()
                     if (newAuthData != null) {
-                        return@withContext getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = catchup, thirdParty = thirdParty)
+                        return getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = catchup, thirdParty = thirdParty)
                     }
                 } else if (refreshResult.exceptionOrNull() is RefreshRejectedException) {
-                    return@withContext Result.failure(SessionExpiredException(sessionExpiredMessage(mode)))
+                    return Result.failure(SessionExpiredException(sessionExpiredMessage(mode)))
                 }
             } else if (tokenExpired) {
                 val mode = com.fenyx.jtv.data.SettingsManager(context).setupModeFlow.first()
-                return@withContext Result.failure(SessionExpiredException(sessionExpiredMessage(mode)))
+                return Result.failure(SessionExpiredException(sessionExpiredMessage(mode)))
             }
 
             // 403 from geturl is per channel: Jio refuses this one (e.g. most Zee Entertainment
@@ -1067,13 +1248,13 @@ object JioApiClient {
                 // showId with "Sony Srno data is not mapped". Retry once with programId = srno.
                 if (catchup != null && catchup.programId != catchup.srno &&
                     body403.contains("Srno data is not mapped", ignoreCase = true)) {
-                    return@withContext getStreamUrl(context, channelId, authData, allowRefreshRetry = false,
+                    return getStreamUrl(context, channelId, authData, allowRefreshRetry = false,
                         catchup = catchup.copy(programId = catchup.srno), useCache = false)
                 }
                 // Not in the user's plan: a plan answer, not a refusal, so it never counts toward "all refused".
                 if (isNotInPlanBody(body403)) {
                     if (catchup == null) SettingsManager(context).addNotInPlanChannel(channelId)
-                    return@withContext Result.failure(ChannelNotInPlanException(
+                    return Result.failure(ChannelNotInPlanException(
                         com.fenyx.jtv.i18n.UiText.of(com.fenyx.jtv.R.string.error_not_in_plan)))
                 }
                 if (catchup == null) refusedInARow.add(channelId)
@@ -1083,15 +1264,15 @@ object JioApiClient {
                         if (refreshCredentials(context, failedAuthToken = authData.authToken).isSuccess) {
                             val newAuthData = com.fenyx.jtv.data.SettingsManager(context).authDataFlow.first()
                             if (newAuthData != null) {
-                                return@withContext getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = null, thirdParty = thirdParty)
+                                return getStreamUrl(context, channelId, newAuthData, allowRefreshRetry = false, catchup = null, thirdParty = thirdParty)
                             }
                         }
                     }
-                    return@withContext Result.failure(AllChannelsRefusedException(
+                    return Result.failure(AllChannelsRefusedException(
                         "Jio refused ${refusedInARow.size} different channels in a row (HTTP 403)."
                     ))
                 }
-                return@withContext Result.failure(ChannelBlockedException(
+                return Result.failure(ChannelBlockedException(
                     "Jio isn't providing this channel right now (it refused the stream request). " +
                     "This is on Jio's side, not a login problem. Try another channel."
                 ))
@@ -1121,7 +1302,8 @@ object JioApiClient {
                 // Catch-up: clear VOD HLS first, but verify it is alive; if dead/404 (e.g. Sony YAY / Sony channels),
                 // fall back to Widevine DASH (MPD) so replay succeeds!
                 if (catchup != null && hlsUsable && !hlsUrl.contains("paywall", ignoreCase = true)) {
-                    val hlsAlive = manifestAlive(hlsUrl, probeHeaders(hlsUrl))
+                    // Only a definite "dead" counts: a slow or failed check still tries the clear HLS.
+                    val hlsAlive = probeJio(hlsUrl, probeHeaders(hlsUrl)) != Verdict.DEAD
                     useMpd = !hlsAlive && mpdUrl.isNotEmpty()
                 }
                 // Jio swaps YRF Music into Zee channels' DASH (same bytes as YRF's own stream) while their
@@ -1129,46 +1311,53 @@ object JioApiClient {
                 if (catchup == null && hlsUsable && channelId in ZEE_NETWORK_IDS) useMpd = false
                 var probed = false
                 if (catchup == null && useMpd) {
-                    val mode = streamModeCache[channelId]
+                    val mode = learnedMode(channelId)
                     if (mode == "hls" && hlsUsable) {
                         useMpd = false
                     } else if (mode == null) {
-                        // Check DASH and HLS at the SAME time (was one after the other): the first open
-                        // of a channel waits for one round trip instead of two.
+                        // Check DASH and HLS at the SAME time: the first open of a channel waits for one
+                        // round trip instead of two. Once HLS answers OK, DASH gets [DASH_GRACE_MS] more,
+                        // not the full timeout (a hanging DASH made 9X channels slow every time).
                         probed = true
-                        val (mpdAlive, hlsAlive) = kotlinx.coroutines.coroutineScope {
-                            val m = async(Dispatchers.IO) { manifestAlive(mpdUrl, probeHeaders(mpdUrl)) }
-                            val h = async(Dispatchers.IO) { hlsUsable && manifestAlive(hlsUrl, probeHeaders(hlsUrl)) }
-                            m.await() to h.await()
+                        val (mpdV, hlsV) = kotlinx.coroutines.coroutineScope {
+                            val m = async(Dispatchers.IO) { probeJio(mpdUrl, probeHeaders(mpdUrl)) }
+                            val h = async(Dispatchers.IO) { if (hlsUsable) probeJio(hlsUrl, probeHeaders(hlsUrl)) else null }
+                            val hv = h.await()
+                            val mv = if (hv == Verdict.ALIVE) {
+                                kotlinx.coroutines.withTimeoutOrNull(DASH_GRACE_MS) { m.await() }
+                                    ?: Verdict.UNKNOWN.also { m.cancel() }
+                            } else m.await()
+                            mv to hv
                         }
-                        if (mpdAlive) {
-                            rememberStreamMode(context, channelId, "mpd")
-                        } else if (hlsAlive) {
-                            Log.i(TAG, "DASH is dead for $channelId, using HLS")
-                            rememberStreamMode(context, channelId, "hls")
-                            useMpd = false
-                        } else {
-                            return@withContext Result.failure(ChannelUnavailableException(
+                        val choice = chooseLiveMode(mpdV, hlsV)
+                        if (choice == null) {
+                            forgetStreamMode(channelId)
+                            return Result.failure(ChannelUnavailableException(
                                 "This channel is offline on Jio's servers right now (its stream isn't there). " +
                                 "It's a Jio-side problem, not your login. Try again later or pick another channel."
                             ))
                         }
+                        if (!choice.useMpd) Log.i(TAG, "DASH is $mpdV for $channelId, using HLS (${choice.remember})")
+                        useMpd = choice.useMpd
+                        rememberMode(context, channelId, if (useMpd) "mpd" else "hls", choice.remember)
                     }
-                } else if (catchup == null && hlsUsable && streamModeCache[channelId] == null) {
+                } else if (catchup == null && hlsUsable && learnedMode(channelId) == null) {
                     probed = true
-                    if (!manifestAlive(hlsUrl, probeHeaders(hlsUrl))) {
-                        return@withContext Result.failure(ChannelUnavailableException(
+                    val choice = chooseLiveMode(null, probeJio(hlsUrl, probeHeaders(hlsUrl)))
+                    if (choice == null) {
+                        forgetStreamMode(channelId)
+                        return Result.failure(ChannelUnavailableException(
                             "This channel is offline on Jio's servers right now (its stream isn't there). " +
                             "It's a Jio-side problem, not your login. Try again later or pick another channel."
                         ))
                     }
-                    rememberStreamMode(context, channelId, "hls")
+                    rememberMode(context, channelId, "hls", choice.remember)
                 }
 
                 val isMpd = useMpd
                 val streamUrl = if (isMpd) mpdUrl else hlsUrl
                 if (isStreamTokenExpired(streamUrl)) {
-                    return@withContext Result.failure(ChannelUnavailableException(STREAM_EXPIRED_MESSAGE))
+                    return Result.failure(ChannelUnavailableException(STREAM_EXPIRED_MESSAGE))
                 }
                 val licenseUrl = if (isMpd) mpdKey else ""
 
@@ -1221,7 +1410,7 @@ object JioApiClient {
                 }
 
                 if (ownOnly && catchup == null && ZeeRepository.isZeeChannel(channelId)) ownStreamSince[channelId] = System.currentTimeMillis()
-                Result.success(StreamData(
+                return Result.success(StreamData(
                     streamUrl = streamUrl,
                     licenseUrl = licenseUrl,
                     isMpd = isMpd,
@@ -1229,13 +1418,22 @@ object JioApiClient {
                     licenseHeaders = licenseHeaders,
                     via = (if (ownOnly) "jio-own" else "jio") + (if (isMpd) "-dash" else "-hls") + (if (probed) "+probe" else ""),
                 ))
+            } else if (retryGeturlNow(responseCode, serverRetried)) {
+                // A one-off 5xx from Jio's playback service (e.g. a Varnish "backend read error"):
+                // ask again once at once instead of failing the zap into the player's slower retry.
+                Log.w(TAG, "getStreamUrl $responseCode, retrying once")
+                connection.disconnect()
+                kotlinx.coroutines.delay(300)
+                return jioStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, thirdParty, ownOnly, serverRetried = true)
             } else {
                 Log.e(TAG, "getStreamUrl failed: $responseCode")
-                Result.failure(Exception("Failed to get stream URL: $responseCode"))
+                return Result.failure(Exception("Failed to get stream URL: $responseCode"))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Exception in getStreamUrl", e)
-            Result.failure(e)
+            return Result.failure(e)
         }
     }
 }

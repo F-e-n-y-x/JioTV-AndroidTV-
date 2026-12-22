@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -38,8 +39,9 @@ object JioExoPlayerFactory {
         tunneling: Boolean = false,
         hardwareOnly: Boolean = true,
         maxBufferSec: Int = 60,
-        dialogueProcessor: androidx.media3.common.audio.AudioProcessor? = null
-    ): ExoPlayer {
+        dialogueProcessor: androidx.media3.common.audio.AudioProcessor? = null,
+        fastZap: Boolean = false,
+    ): Built {
         // Amlogic Audio Sync Fix + optional dialogue (center-channel) processor. We insert the
         // processor via DefaultAudioProcessorChain so the built-in Sonic processor (used by the live
         // speed control) is preserved.
@@ -92,24 +94,25 @@ object JioExoPlayerFactory {
             /* bandwidthFraction = */ 0.9f
         )
 
-        val trackSelector = DefaultTrackSelector(context, adaptiveFactory)
-        trackSelector.parameters = trackSelector.buildUponParameters()
-            .setPreferredAudioLanguage(preferredAudioLang)
-            .setTunnelingEnabled(tunneling)
-            // ─── The "picture glitches for a second mid-programme" fix ───
-            // On these boxes every ABR resolution change tears down and re-initialises the SECURE AVC
-            // decoder and renegotiates the Widevine session. Logcat during a 720p->1080p switch showed
-            // repeated CryptoHal re-init, "WIDEVINE_FLOW_CONTROL Command 16505: 43993 us" (a 44ms
-            // block), OMX "MS.AVC.Decoder.secure ... ParamPortDefinition ERROR", and the AudioTrack
-            // being recreated. That is the visible hitch.
-            //
-            // Secure decoders on MediaTek/Amlogic TV SoCs don't support seamless adaptation, so we
-            // refuse switches that would not be seamless: ABR holds its rendition instead of glitching.
-            // For a LIVE TV app a rock-steady picture beats chasing the last rung of bitrate.
-            .setAllowVideoNonSeamlessAdaptiveness(false)
-            // Quality bounds (min AND max) are applied per-selection in TvPlayerScreen so an explicit
-            // user choice is a FLOOR as well as a ceiling.
-            .build()
+        fun newTrackSelector(ctx: Context) = DefaultTrackSelector(ctx, adaptiveFactory).also { trackSelector ->
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setPreferredAudioLanguage(preferredAudioLang)
+                .setTunnelingEnabled(tunneling)
+                // ─── The "picture glitches for a second mid-programme" fix ───
+                // On these boxes every ABR resolution change tears down and re-initialises the SECURE AVC
+                // decoder and renegotiates the Widevine session. Logcat during a 720p->1080p switch showed
+                // repeated CryptoHal re-init, "WIDEVINE_FLOW_CONTROL Command 16505: 43993 us" (a 44ms
+                // block), OMX "MS.AVC.Decoder.secure ... ParamPortDefinition ERROR", and the AudioTrack
+                // being recreated. That is the visible hitch.
+                //
+                // Secure decoders on MediaTek/Amlogic TV SoCs don't support seamless adaptation, so we
+                // refuse switches that would not be seamless: ABR holds its rendition instead of glitching.
+                // For a LIVE TV app a rock-steady picture beats chasing the last rung of bitrate.
+                .setAllowVideoNonSeamlessAdaptiveness(false)
+                // Quality bounds (min AND max) are applied per-selection in TvPlayerScreen so an explicit
+                // user choice is a FLOOR as well as a ceiling.
+                .build()
+        }
 
         // Buffering tuned for smooth LIVE playback on a wired connection. Large buffers ride out CDN
         // stalls at the live edge (the main cause of mid-view "loading" + black flashes). largeHeap is
@@ -151,8 +154,7 @@ object JioExoPlayerFactory {
             .setProportionalControlFactor(0.1f)
             .build()
 
-        return ExoPlayer.Builder(context, renderersFactory)
-            .setTrackSelector(trackSelector)
+        val playerBuilder = ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setBandwidthMeter(bandwidthMeter)
             .setLivePlaybackSpeedControl(liveSpeedControl)
@@ -162,6 +164,26 @@ object JioExoPlayerFactory {
             // theoretical CPU saving isn't worth risking a steady picture on a live TV app. Revisit
             // only with an on-device A/B on the weakest TV box.
             .experimentalSetDynamicSchedulingEnabled(false)
-            .build()
+        if (!fastZap) return Built(playerBuilder.setTrackSelector(newTrackSelector(context)).build(), null)
+
+        // Fast channel switching: the preload manager builds the player so both share the playback
+        // thread, load control, renderers, bandwidth meter and track-selector config; a preloaded source
+        // can then be handed to the player as is. buildExoPlayer() replaces those parts on the builder
+        // with the preload builder's, which are the same objects as above.
+        val selectors = java.util.Collections.synchronizedList(mutableListOf<DefaultTrackSelector>())
+        lateinit var preloader: ZapPreloader
+        val pmBuilder = DefaultPreloadManager.Builder(context) { rank: Int ->
+            if (rank == preloader.currentIndex) DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
+            else DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(com.fenyx.jtv.data.FastZap.PRELOAD_MS)
+        }
+            .setRenderersFactory(renderersFactory)
+            .setLoadControl(loadControl)
+            .setBandwidthMeter(bandwidthMeter)
+            .setTrackSelectorFactory { ctx -> newTrackSelector(ctx).also { selectors.add(it) } }
+        preloader = ZapPreloader(pmBuilder.build(), selectors)
+        return Built(pmBuilder.buildExoPlayer(playerBuilder), preloader)
     }
+
+    /** The player, and its [ZapPreloader] when fast channel switching is on. */
+    class Built(val player: ExoPlayer, val preloader: ZapPreloader?)
 }

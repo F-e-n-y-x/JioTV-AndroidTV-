@@ -34,7 +34,7 @@ MIPS (24Kc/74Kc/1004Kc, either endian) and x86-64 work. ARMv5/v6 are not support
 **One-line install** (run on the router over SSH):
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/v2-lab/lite/openwrt/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/main/lite/openwrt/install.sh | sh
 ```
 
 The installer picks the right binary, installs it to `/usr/bin/jtv-lite` along with the procd

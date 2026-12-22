@@ -69,17 +69,20 @@ fun SearchScreen(
     val isPhone = Jtv.form == FormFactor.Phone
     val displayChannels by viewModel.displayChannels.collectAsState()
     val rawAllChannels by viewModel.allChannels.collectAsState()
+    // Every channel, language copies grouped as on Home when that setting is on (#62); the same list
+    // (and fallback) the player gets for GROUP_ALL_GLOBAL, so the index below points at the same channel.
+    val global by viewModel.global.collectAsState()
 
     var globalSearch by rememberSaveable { mutableStateOf(true) }
 
-    val activeChannels = remember(globalSearch, rawAllChannels, displayChannels) {
-        if (globalSearch && rawAllChannels.isNotEmpty()) rawAllChannels.sortedBy { it.channelNumber } else displayChannels
+    val allSorted = remember(global, rawAllChannels, displayChannels) {
+        global.channels.ifEmpty { (if (rawAllChannels.isNotEmpty()) rawAllChannels else displayChannels).sortedWith(com.fenyx.jtv.data.ChannelListOrder) }
+    }
+    val activeChannels = remember(globalSearch, allSorted, rawAllChannels, displayChannels) {
+        if (globalSearch && rawAllChannels.isNotEmpty()) allSorted else displayChannels
     }
     val indexMap = remember(activeChannels) { activeChannels.withIndex().associate { (i, c) -> c.id to i } }
 
-    val allSorted = remember(rawAllChannels, displayChannels) {
-        (if (rawAllChannels.isNotEmpty()) rawAllChannels else displayChannels).sortedBy { it.channelNumber }
-    }
     val globalIndexMap = remember(allSorted) { allSorted.withIndex().associate { (i, c) -> c.id to i } }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -92,10 +95,15 @@ fun SearchScreen(
         if (rawAllChannels.isNotEmpty()) rawAllChannels else displayChannels
     }
     val byId = remember(globalPool) { globalPool.associateBy { it.id } }
-    val recents = remember(recentIds, byId) { recentIds.mapNotNull { byId[it] } }
-    val favourites = remember(favoriteOrder, byId) { favoriteOrder.mapNotNull { byId[it] } }
+    // Grouped language copies show (and play) as their family's one entry.
+    val byShownId = remember(allSorted) { allSorted.associateBy { it.id } }
+    fun shown(id: String) = byShownId[global.representativeOf(id)] ?: byId[id]
+    val recents = remember(recentIds, byId, byShownId, global) { recentIds.mapNotNull(::shown).distinctBy { it.id } }
+    val favourites = remember(favoriteOrder, byId, byShownId, global) { favoriteOrder.mapNotNull(::shown).distinctBy { it.id } }
 
-    fun playChannel(ch: Channel) {
+    fun playChannel(hit: Channel) {
+        // A saved favourite / recent may be a language copy that is grouped now: play its family's entry.
+        val ch = global.representativeOf(hit.id).let { id -> if (id == hit.id) hit else allSorted.firstOrNull { it.id == id } ?: hit }
         if (globalSearch) {
             val idx = indexMap[ch.id] ?: globalIndexMap[ch.id] ?: 0
             onChannelClick(idx, MainViewModel.GROUP_ALL_GLOBAL)
@@ -111,6 +119,9 @@ fun SearchScreen(
     }
 
     var query by rememberSaveable { mutableStateOf("") }
+    // A search from outside the app (assistant "search JTV for …", #34): its words go in the field.
+    val askedQuery = com.fenyx.jtv.AppSearch.query.value
+    LaunchedEffect(askedQuery) { com.fenyx.jtv.AppSearch.takeQuery()?.let { query = it } }
     val results = remember(query, activeChannels) {
         val q = query.trim()
         if (q.isEmpty()) emptyList()

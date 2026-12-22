@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local beta release, no GitHub Actions: builds the signed APK, pushes the branch and tag, publishes the
-# pre-release with .github/BETA_NOTES.md, then deletes the older beta pre-releases (their tags stay).
+# release (marked Latest) with .github/BETA_NOTES.md, then deletes the older beta pre-releases (their tags stay).
 # Bump versionName/versionCode in app/build.gradle.kts and commit before running.
 # DRY_RUN=1 ./release-beta.sh   prints the publish and delete steps without running them.
 set -euo pipefail
@@ -35,7 +35,7 @@ grep -q "^## New in" "$NOTES" || { echo "No '## New in' section in BETA_NOTES.md
 run git push origin "$BRANCH"
 run git tag "$TAG"
 run git push origin "$TAG"
-run gh release create "$TAG" "$OUT" --title "JTV $TAG" --notes-file "$NOTES" --prerelease --target "$BRANCH"
+run gh release create "$TAG" "$OUT" --title "JTV $TAG" --notes-file "$NOTES" --latest --target "$BRANCH"
 
 # One beta at a time: delete the other beta pre-releases (same rule as build-apk.yml). Stable is never touched.
 gh release list -L 100 --json tagName,isPrerelease -q '.[] | select(.isPrerelease) | .tagName' |
