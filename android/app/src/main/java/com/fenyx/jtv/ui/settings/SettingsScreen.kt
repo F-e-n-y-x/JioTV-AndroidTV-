@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Which second-level picker / dialog is open. */
-private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, NumberWait, EpgUrl, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
+private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, NumberWait, EpgUrl, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
 
 /**
  * Settings, v2 "Everyday": a plain two-level list. Section labels, then rows of *label + current
@@ -79,6 +79,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val tunneling by settingsManager.tunnelingFlow.collectAsState(initial = false)
     val playbackBufferSec by settingsManager.playbackBufferSecFlow.collectAsState(initial = 60)
     val numberWaitMs by settingsManager.numberWaitMsFlow.collectAsState(initial = com.fenyx.jtv.data.SettingsManager.NUMBER_WAIT_DEFAULT_MS)
+    val fastZapMode by settingsManager.fastZapModeFlow.collectAsState(initial = com.fenyx.jtv.data.FastZap.MODE_AUTO)
     val playerResizeMode by settingsManager.playerResizeModeFlow.collectAsState(initial = 0)
     val epgMode by settingsManager.epgModeFlow.collectAsState(initial = false)
     val epgUrl by settingsManager.epgUrlFlow.collectAsState(initial = "https://avkb.short.gy/epg.xml.gz")
@@ -160,6 +161,11 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         60 to stringResource(R.string.settings_buffer_60),
         90 to stringResource(R.string.settings_buffer_90),
         120 to stringResource(R.string.settings_buffer_120)
+    )
+    val fastZapOptions = listOf(
+        com.fenyx.jtv.data.FastZap.MODE_AUTO to stringResource(R.string.settings_fast_zap_auto),
+        com.fenyx.jtv.data.FastZap.MODE_ON to stringResource(R.string.settings_fast_zap_on),
+        com.fenyx.jtv.data.FastZap.MODE_OFF to stringResource(R.string.settings_fast_zap_off),
     )
     val numberWaitOptions = listOf(
         1_500 to stringResource(R.string.settings_number_wait_1_5),
@@ -297,6 +303,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         add(SRow.Item("buffer", stringResource(R.string.settings_buffer), value = bufferOptions.find { it.first == playbackBufferSec }?.second
             ?: pluralStringResource(R.plurals.settings_buffer_seconds, playbackBufferSec, playbackBufferSec),
             description = stringResource(R.string.settings_buffer_desc)) { sheet = Sheet.Buffer })
+        add(SRow.Item("fastZap", stringResource(R.string.settings_fast_zap),
+            value = (fastZapOptions.firstOrNull { it.first == fastZapMode } ?: fastZapOptions.first()).second,
+            description = stringResource(R.string.settings_fast_zap_desc)) { sheet = Sheet.FastZap })
         if (Jtv.isTv) add(SRow.Item("browser", stringResource(R.string.settings_browser_style),
             value = stringResource(if (browserPanel) R.string.settings_browser_panel else R.string.settings_browser_strip),
             description = stringResource(R.string.settings_browser_style_desc)) { sheet = Sheet.BrowserStyle })
@@ -570,6 +579,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             }
             Sheet.Buffer -> PickerDialog(stringResource(R.string.settings_buffer), bufferOptions.map { it.first.toString() to it.second }, playbackBufferSec.toString(),
                 onSelect = { v -> scope.launch { settingsManager.setPlaybackBufferSec(v.toInt()) }; sheet = Sheet.None },
+                onDismiss = { sheet = Sheet.None })
+            Sheet.FastZap -> PickerDialog(stringResource(R.string.settings_fast_zap), fastZapOptions, fastZapMode,
+                onSelect = { v -> scope.launch { settingsManager.setFastZapMode(v) }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
             Sheet.NumberWait -> PickerDialog(stringResource(R.string.settings_number_wait), numberWaitOptions.map { it.first.toString() to it.second }, numberWaitMs.toString(),
                 onSelect = { v -> scope.launch { settingsManager.setNumberWaitMs(v.toInt()) }; sheet = Sheet.None },

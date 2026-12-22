@@ -97,6 +97,8 @@ class SettingsManager(private val context: Context) {
         private val SIMPLE_GRID = booleanPreferencesKey("simple_channel_grid")
         // Settings → Channel number wait: how long typed digits wait for the next one (#48).
         private val NUMBER_WAIT_MS = intPreferencesKey("channel_number_wait_ms")
+        // Settings → Fast channel switching (FastZap): auto / on / off. Not in backups: it suits a device.
+        private val FAST_ZAP_MODE = stringPreferencesKey("fast_zap_mode")
         const val NUMBER_WAIT_DEFAULT_MS = 3_000
         val NUMBER_WAIT_CHOICES_MS = listOf(1_500, 3_000, 5_000)
 
@@ -324,6 +326,13 @@ class SettingsManager(private val context: Context) {
 
     suspend fun setNumberWaitMs(ms: Int) {
         context.dataStore.edit { it[NUMBER_WAIT_MS] = numberWaitMs(ms) }
+    }
+
+    /** Settings → Fast channel switching: [FastZap.MODE_AUTO] (default), [FastZap.MODE_ON] or [FastZap.MODE_OFF]. */
+    val fastZapModeFlow: Flow<String> = context.dataStore.data.map { FastZap.mode(it[FAST_ZAP_MODE]) }.distinctUntilChanged()
+
+    suspend fun setFastZapMode(mode: String) {
+        context.dataStore.edit { it[FAST_ZAP_MODE] = FastZap.mode(mode) }
     }
 
     suspend fun setUpIsNextChannel(enabled: Boolean) {

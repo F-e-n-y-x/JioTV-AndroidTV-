@@ -52,6 +52,24 @@ class StreamUrlCacheTest {
     }
 
     @Test
+    fun peekLeavesTheEntryForTheZap() {
+        val c = cache()
+        val d = live("1", now + 120)
+        c.put("1", d, "tok")
+        assertEquals(d, c.peek("1", "tok"))
+        assertEquals(d, c.take("1", "tok"))
+    }
+
+    @Test
+    fun peekIgnoresExpiredOrOtherTokenEntries() {
+        val c = cache()
+        c.put("1", live("1", now + 120), "tok")
+        assertNull(c.peek("1", "other"))
+        now += 100
+        assertNull(c.peek("1", "tok"))
+    }
+
+    @Test
     fun entryFromAnOlderAccessTokenIsNotServed() {
         val c = cache()
         c.put("1", live("1", now + 120), "old")

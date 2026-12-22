@@ -20,6 +20,11 @@
     <string name="settings_accent_desc">Used for highlights, the channel number and progress</string>
     <string name="settings_start">Start with</string>
     <string name="settings_start_desc">What you see when the app opens</string>
+    <string name="settings_fast_zap">Fast channel switching</string>
+    <string name="settings_fast_zap_desc">Gets the channels above and below ready while you watch, so Up and Down change channel faster. Uses a little more data. Auto: only on devices with enough memory and not on mobile data.</string>
+    <string name="settings_fast_zap_auto">Auto</string>
+    <string name="settings_fast_zap_on">On</string>
+    <string name="settings_fast_zap_off">Off</string>
     <string name="settings_number_wait">Channel number wait</string>
     <string name="settings_number_wait_desc">How long a typed number waits for the next digit. OK changes channel at once.</string>
     <string name="settings_number_wait_1_5">1.5 seconds</string>

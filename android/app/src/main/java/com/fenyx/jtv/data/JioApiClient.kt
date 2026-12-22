@@ -265,6 +265,9 @@ object JioApiClient {
         return ownStreamSince.remove(channelId) != null
     }
 
+    /** [channelId]'s prefetched stream, left in the cache for the zap (fast channel switching preloads it). */
+    fun peekPrefetched(channelId: String, authData: AuthData): StreamData? = streamUrlCache.peek(channelId, authData.authToken)
+
     /** Drops [channelId]'s prefetched URL (e.g. its stream failed). */
     fun invalidateStreamUrl(channelId: String) = streamUrlCache.remove(channelId)
 
