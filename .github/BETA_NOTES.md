@@ -1,8 +1,26 @@
-# JTV 2.0 beta 37
+# JTV 2.0 beta 38
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.37.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.38.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 37
+## New in beta 38
+- **Sony channels start much faster (#55, #56, #60).** Sony SAB, Sony Aath and other channels whose outside link has stopped working took 11–20 seconds or failed. The app now spots a dead link within a few seconds, plays Jio's own stream, and remembers the dead link for a few hours, even after a restart. In testing, Sony SAB started in about 3 seconds.
+- **A channel that won't load says so.** Instead of spinning for a minute or more, the player shows "This channel didn't load" with a **Next channel** button after about 25 seconds.
+- **A mouse no longer keeps the controls on screen (#57, #50).** On TV, small or resting mouse movements are ignored; move the mouse properly or click to show the controls. Back now hides them and leaves as expected.
+- **Voice search (#34).** The remote's Search or mic button opens JTV's search and starts listening, also while a channel is playing. Searches from the TV's assistant open in JTV too.
+- **Channel number wait (#48).** Settings → **Channel number wait** sets how long the app waits for the next digit when you type a channel number: 1.5, 3 (default) or 5 seconds.
+- **Big playlists load whole (#40).** A playlist can now hold up to 20,000 channels (it was 3,000), and its channels are listed in the playlist's own order.
+- **Every playlist on Home (#37, #40).** Home shows a button for each playlist, with "Loading…" or "Couldn't load" when needed. Picking one shows that playlist's channels.
+- **More DRM playlists play.** Playlists that put licence keys, headers or ClearKey details in other common formats now play.
+- **Search groups language copies (#62).** Channels like History TV18 HD Hindi, Tamil and Telugu show as one result.
+- **New "HD" category (#45)** on Home, with every HD channel.
+- **Fixes:** crash reports work on Android 7; a channel that fails before it starts checks both of Jio's stream types again on retry.
+- **Server (Docker):** the outside token feed only updates a channel's own stream when the server starts. Rebuild your server to get this.
+
+---
+
+## Earlier betas
+
+### Beta 37
 - **Zee channels no longer show YRF Music (#30, #35, #36).** For some Zee channels (&Pictures HD, &TV HD, Zee Bangla, Zee Marathi, Zee Yuva, Zee Cinemalu, Zing), Jio sends YRF Music inside their high-quality stream. The app now plays Jio's other stream for Zee channels, which shows the real channel. It goes up to 720p; channels the outside Zee source carries still start in 1080p.
 - **&Pictures HD and &Pictures use the 1080p outside stream again.** The outside source numbers these two the other way round from the app, so since beta 36 their links always expired and they fell back to Jio. Fixed.
 - **Start with last channel works again (#38).** Since beta 35 the app often opened the channel list instead of playing your last channel. Fixed.
@@ -17,10 +35,6 @@
   - Xtream passwords are no longer written to the device log.
 - **Library updates:** OkHttp 4.12.1 (security fix), Compose and Baseline Profile updates.
 - **Server (Docker):** the outside token feed can no longer move a channel onto another stream, and the stream proxy no longer accepts look-alike web addresses. Rebuild your server to get these.
-
----
-
-## Earlier betas
 
 ### Beta 36
 - **Sony channels play again (#33).** Sony Aath, Sony SAB HD, SET HD, Sony PIX HD, Sony Pal, Sony Marathi and several Sony Sports Ten channels stopped with "The picture stopped". A source the app uses for Sony channels started sending links the app couldn't play. Fixed.
