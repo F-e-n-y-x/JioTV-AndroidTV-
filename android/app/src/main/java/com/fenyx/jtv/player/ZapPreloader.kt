@@ -97,6 +97,17 @@ class ZapPreloader internal constructor(
         manager.invalidate()
     }
 
+    /**
+     * Drops the sources a zap took. Call it once the player has let go of them (after `stop()` or
+     * `clearMediaItems()`): a source preloaded before stays prepared after the player releases it until
+     * the manager removes it, and would otherwise keep refreshing its live manifest with the next
+     * channel's token.
+     */
+    fun dropHanded() {
+        handedItems.forEach { manager.remove(it) }
+        handedItems.clear()
+    }
+
     /** Drops preloads not in [keep] and sources a zap took that are no longer playing. */
     fun prune(keep: Set<String>, playing: MediaItem?) {
         entries.keys.filter { it !in keep }.forEach { k -> entries.remove(k)?.let { completed.remove(it.item); manager.remove(it.item) } }

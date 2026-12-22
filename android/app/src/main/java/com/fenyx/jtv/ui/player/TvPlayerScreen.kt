@@ -335,7 +335,7 @@ fun TvPlayerScreen(
         Box(modifier.fillMaxSize().background(Color.Black))
         return
     }
-    val dialogueProcessor = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref) {
+    val dialogueProcessor = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref, fastZapPref) {
         com.fenyx.jtv.player.DialogueAudioProcessor()
     }
 
@@ -618,6 +618,7 @@ fun TvPlayerScreen(
             }
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
+            zapPreloader?.dropHanded()
             // After stop/clear: their (synchronous) IDLE callback would clear it again.
             isBuffering = true
 
@@ -730,7 +731,7 @@ fun TvPlayerScreen(
                 android.util.Log.e("TvPlayer", "Failed to fetch stream: $fetchErr")
                 // No stream for this channel: drop the old one so its last frame doesn't sit under the
                 // new channel's name and error (issue #4).
-                withContext(kotlinx.coroutines.Dispatchers.Main) { exoPlayer.clearMediaItems() }
+                withContext(kotlinx.coroutines.Dispatchers.Main) { exoPlayer.clearMediaItems(); zapPreloader?.dropHanded() }
                 // Jio refusing the channel, or its stream being gone from the CDN, won't fix itself in
                 // the next few seconds — say so at once instead of retrying 5x and then blaming the login.
                 if (cu != null && fetchEx !is com.fenyx.jtv.data.JioApiClient.SessionExpiredException &&
@@ -910,9 +911,20 @@ fun TvPlayerScreen(
             .filter { it.second != playing.channelNumber.toString() }
             .distinctBy { it.second }
         val pre = zapPreloader
+        var round = 0
         while (true) {
+            // Only while this channel plays in the foreground: not behind Settings/Guide, not stopped in
+            // the background or standby, not on an error, catch-up or schedule file.
             val preloadNow = pre != null && activeReplay == null && !vodItem && isActiveState.value &&
+                !background.stopped && playbackError == null &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
                 com.fenyx.jtv.data.FastZap.mayPreloadNow(fastZapMode, com.fenyx.jtv.player.ZapPreloader.meteredNow(context))
+            // Later rounds exist only to renew preloads: with preloading paused, ask Jio for nothing.
+            if (round++ > 0 && !preloadNow) {
+                pre?.prune(emptySet(), exoPlayer.currentMediaItem)
+                delay(com.fenyx.jtv.data.FastZap.RECHECK_MS)
+                continue
+            }
             pre?.setPlaying(currentIndex)
             for ((index, id, name) in targets) {
                 val auth = settingsManager.authDataFlow.first() ?: return@LaunchedEffect
@@ -1030,6 +1042,8 @@ fun TvPlayerScreen(
                     else {
                         exoPlayer.stop()
                         background.stopped = true
+                        // Nothing stays preloaded in the background (ON_START loads afresh).
+                        zapPreloader?.prune(emptySet(), null)
                     }
                 Lifecycle.Event.ON_START -> {
                     // The load effect re-runs on the trigger (fresh URL) and keeps Settings-on-top silent.
