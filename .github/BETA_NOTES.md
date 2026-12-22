@@ -15,7 +15,8 @@
 - **More DRM playlists play.** Playlists that put licence keys, headers or ClearKey details in other common formats now play.
 - **Search groups language copies (#62).** Channels like History TV18 HD Hindi, Tamil and Telugu show as one result.
 - **New "HD" category (#45)** on Home, with every HD channel.
-- **Fixes:** crash reports work on Android 7; a channel that fails before it starts checks both of Jio's stream types again on retry.
+- **Fixes:** crash reports work on Android 7; a channel that fails before it starts checks both of Jio's stream types again on retry; a brief error from Jio's stream service is asked again at once instead of failing the channel change.
+- **Library updates:** Media3 1.11.2, Kotlin 2.5.0.
 - **Server (Docker):** the outside token feed only updates a channel's own stream when the server starts. Rebuild your server to get this.
 
 ---
