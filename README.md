@@ -183,7 +183,7 @@ docker run -d --name jtv-server --restart unless-stopped -p 29180:29180 \
 **JTV lite** on an OpenWrt router (download it for other machines from [Releases](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/tag/lite-v0.1.0); details in [`lite/README.md`](lite/README.md)):
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/v2-lab/lite/openwrt/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/F-e-n-y-x/JioTV-AndroidTV-/main/lite/openwrt/install.sh | sh
 ```
 
 Then open `http://<server-ip>:29180`, set a password, sign in to Jio with your number and OTP, and
@@ -201,7 +201,7 @@ cd JioTV-AndroidTV-/android
 ./gradlew assembleDebug        # → app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The v2 beta lives on the [`v2-lab`](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/tree/v2-lab) branch.
+All development happens on `main`; every release is built from it.
 
 <details>
 <summary><b>Signed release builds</b></summary>
