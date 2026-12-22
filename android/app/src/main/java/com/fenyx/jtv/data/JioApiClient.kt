@@ -1158,6 +1158,10 @@ object JioApiClient {
         }
     }
 
+    /** One immediate geturl retry for a server error (5xx); 4xx answers have their own handling. */
+    internal fun retryGeturlNow(responseCode: Int, alreadyRetried: Boolean): Boolean =
+        responseCode in 500..599 && !alreadyRetried
+
     /** Jio's own geturl path of [getStreamUrl]. [ownOnly] = a third-party channel playing Jio's stream. */
     private suspend fun jioStreamUrl(
         context: android.content.Context,
@@ -1167,6 +1171,7 @@ object JioApiClient {
         catchup: CatchupParams?,
         thirdParty: Boolean,
         ownOnly: Boolean,
+        serverRetried: Boolean = false,
     ): Result<StreamData> {
         try {
             ensureStreamModesLoaded(context)
@@ -1413,6 +1418,13 @@ object JioApiClient {
                     licenseHeaders = licenseHeaders,
                     via = (if (ownOnly) "jio-own" else "jio") + (if (isMpd) "-dash" else "-hls") + (if (probed) "+probe" else ""),
                 ))
+            } else if (retryGeturlNow(responseCode, serverRetried)) {
+                // A one-off 5xx from Jio's playback service (e.g. a Varnish "backend read error"):
+                // ask again once at once instead of failing the zap into the player's slower retry.
+                Log.w(TAG, "getStreamUrl $responseCode, retrying once")
+                connection.disconnect()
+                kotlinx.coroutines.delay(300)
+                return jioStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, thirdParty, ownOnly, serverRetried = true)
             } else {
                 Log.e(TAG, "getStreamUrl failed: $responseCode")
                 return Result.failure(Exception("Failed to get stream URL: $responseCode"))
