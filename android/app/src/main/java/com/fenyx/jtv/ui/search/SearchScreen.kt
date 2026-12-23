@@ -422,6 +422,9 @@ private fun CenterNote(text: String, modifier: Modifier) {
     }
 }
 
+private val NUMBER_W = 68.dp
+private val NUMBER_W_COMPACT = 54.dp
+
 /** Same row shape as the home channel list: number, logo plate, name, category underneath. */
 @Composable
 private fun SearchRow(channel: Channel, compact: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
@@ -439,7 +442,8 @@ private fun SearchRow(channel: Channel, compact: Boolean, modifier: Modifier, on
         ) {
             Text(
                 if (channel.channelNumber > 0) channel.channelNumber.toString() else "",
-                modifier = Modifier.width(if (compact) 44.dp else 56.dp),
+                // Room for 4-digit numbers (1998 Star Sports Khel showed as "199").
+                modifier = Modifier.width(if (compact) NUMBER_W_COMPACT else NUMBER_W),
                 style = numberStyle(if (compact) 18.sp else 22.sp),
                 color = if (focused) c.invTx else c.tx,
                 textAlign = TextAlign.End,
@@ -471,7 +475,7 @@ private fun ShowRow(hit: ShowHit, compact: Boolean, modifier: Modifier, onClick:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Spacer(Modifier.width(if (compact) 44.dp else 56.dp))
+            Spacer(Modifier.width(if (compact) NUMBER_W_COMPACT else NUMBER_W))
             ChannelPlate(hit.channel.logoUrl, if (compact) 56.dp else 64.dp, if (compact) 32.dp else 36.dp)
             Column(Modifier.weight(1f)) {
                 JText(hit.program.title, 18.sp, color = if (focused) c.invTx else c.tx, weight = FontWeight.SemiBold)
