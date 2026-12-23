@@ -115,6 +115,9 @@ object JioApiClient {
     /** Jio handed back stream URLs, but every one of them is dead on its CDN (404 / not a manifest). */
     class ChannelUnavailableException(message: String) : Exception(message)
 
+    /** A channel whose only right stream is the outside one ([OWN_STREAM_WRONG_IDS]), while that is down. */
+    class OutsideSourceDownException(message: String) : Exception(message)
+
     /**
      * Per-channel choice made on first play this session: "hls" when the DASH (Widevine) URL is dead
      * but the non-DRM HLS works (several Zee regional channels), "mpd" when the DASH URL is fine.
@@ -242,6 +245,17 @@ object JioApiClient {
         "3476", "9030",
     )
     private const val OWN_STREAM_MEMORY_MS = 15 * 60_000L
+
+    /**
+     * Channels whose Jio stream shows another channel, so only the outside link may play them (#65).
+     * 1998 Star Sports Khel: Jio's StarSportsKhel_MOB stream carries Aakash Aath (checked 2026-12-23),
+     * and Jio's current channel list no longer has Khel. Remove an id once Jio's stream is right again.
+     */
+    internal val OWN_STREAM_WRONG_IDS = setOf("1998")
+
+    /** True when Jio's own stream may stand in for [channelId] (live). */
+    internal fun ownStreamUsable(channelId: String, catchup: Boolean): Boolean =
+        catchup || channelId !in OWN_STREAM_WRONG_IDS
 
     /**
      * Resolves [channelId]'s live stream URL in the background and keeps it in [streamUrlCache] for
@@ -1080,7 +1094,7 @@ object JioApiClient {
             // Use the newest stored credentials (refreshed ahead of expiry if needed); the caller's copy
             // may be stale if a refresh happened since it read them.
             val authData = if (allowRefreshRetry) (ensureFreshAccessToken(context) ?: authData) else authData
-            val ownOnly = !thirdParty ||
+            val ownOnly = (!thirdParty && ownStreamUsable(channelId, catchup != null)) ||
                 (ownStreamSince[channelId]?.let { System.currentTimeMillis() - it < OWN_STREAM_MEMORY_MS } == true)
             if (catchup == null && useCache && !ownOnly) {
                 streamUrlCache.take(channelId, authData.authToken)?.let {
@@ -1137,6 +1151,15 @@ object JioApiClient {
                 } else {
                     Log.i(TAG, "Third-party stream for $channelId unusable, trying Jio's own")
                 }
+            }
+            if (!ownStreamUsable(channelId, catchup != null)) {
+                // Jio's stream would show another channel: the outside link or nothing (#65).
+                val link = skippedLink
+                if (link != null && LinkProbe.probe(link.streamUrl, link.headers, OUTSIDE_PROBE_TIMEOUT_MS).verdict != Verdict.DEAD) {
+                    clearOutsideDead(channelId, outsideHost)
+                    return@withContext Result.success(link.copy(via = "third-party"))
+                }
+                return@withContext Result.failure(OutsideSourceDownException("Outside source for $channelId is down; Jio's own stream shows another channel"))
             }
             val jio = jioStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, thirdParty, ownOnly || fellBack)
             if (jio.isSuccess) {

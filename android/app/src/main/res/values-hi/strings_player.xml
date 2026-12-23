@@ -118,6 +118,7 @@
     <string name="player_err_not_provided">Jio अभी यह चैनल नहीं दे रहा है।</string>
     <string name="player_err_all_refused">Jio कोई भी चैनल नहीं चला रहा। देखें कि Jio नंबर पर JioTV वाला प्लान चालू है, VPN बंद करें, या सेटिंग्स में फिर से लॉग इन करें।</string>
     <string name="player_err_all_refused_server">Jio, JTV सर्वर से कोई भी चैनल नहीं चला रहा। देखें कि Jio नंबर पर JioTV वाला प्लान चालू है, सर्वर बिना VPN के भारत के नेटवर्क पर है, या सर्वर पर Jio में फिर से लॉग इन करें।</string>
+    <string name="player_err_source_down">इस चैनल का स्रोत अभी बंद है। Jio की अपनी स्ट्रीम पर कोई दूसरा चैनल आता है, इसलिए JTV उसे नहीं चलाएगा। स्रोत लौटते ही यह चैनल फिर चलेगा।</string>
     <string name="player_err_offline">यह चैनल अभी Jio पर बंद है।</string>
     <string name="player_err_did_not_load">यह चैनल नहीं चला।</string>
     <string name="player_open_settings">सेटिंग्स खोलें</string>

@@ -755,6 +755,9 @@ fun TvPlayerScreen(
                         if (fetchEx is com.fenyx.jtv.data.JioApiClient.ChannelNotInPlanException) R.string.error_not_in_plan
                         else R.string.player_err_not_provided,
                         ErrorAction.NextChannel, ErrorAction.Retry)
+                } else if (fetchEx is com.fenyx.jtv.data.JioApiClient.OutsideSourceDownException) {
+                    isBuffering = false
+                    playbackError = PlayerError(R.string.player_err_source_down, ErrorAction.NextChannel, ErrorAction.Retry)
                 } else if (fetchEx is com.fenyx.jtv.data.JioApiClient.ChannelUnavailableException) {
                     isBuffering = false
                     playbackError = PlayerError(R.string.player_err_offline, ErrorAction.Retry, ErrorAction.NextChannel)
