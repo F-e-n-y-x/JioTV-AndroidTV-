@@ -95,9 +95,12 @@
                 <data android:scheme="file" />
                 <data android:mimeType="application/json" />
             </intent-filter>
-            <!-- "Search JTV for …" (assistant / system search): opens Search with the words (#34). -->
+            <!-- "Search JTV for …" (assistant / system search): opens Search with the words (#34).
+                 DEFAULT lets apps that send the search to the package alone find it, e.g. MicBridge,
+                 which brings the Jio remote's mic to sideloaded apps on Jio set-top boxes. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data
                 android:name="android.app.searchable"
