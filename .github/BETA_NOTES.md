@@ -1,8 +1,15 @@
-# JTV 2.0 beta 38
+# JTV 2.0 beta 39
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.38.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.39.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 38
+## New in beta 39
+- **Voice search with the Jio remote works (#34).** On Jio set-top boxes the remote's mic goes through MicBridge. While a channel played, its search reached JTV and then vanished with no results. Now JTV opens Search with your words and the matching channels.
+
+---
+
+## Earlier betas
+
+### Beta 38
 - **Sony channels start much faster (#55, #56, #60).** Sony SAB, Sony Aath and other channels whose outside link has stopped working took 11–20 seconds or failed. The app now spots a dead link within a few seconds, plays Jio's own stream, and remembers the dead link for a few hours, even after a restart. In testing, Sony SAB started in about 3 seconds.
 - **Faster channel changes (new).** While you watch, the app gets the channels above and below ready, so Up and Down change channel faster. It uses a little more data. Settings → **Fast channel switching**: Auto (default) turns it on for devices with enough memory and not on mobile data; you can also turn it On or Off.
 - **Auto volume evens out loud adverts.** With **Auto volume** on (player Options), loud adverts and sudden peaks are brought down and quiet dialogue brought up, on Android 9 and newer. Older devices keep the simple volume lift.
@@ -18,10 +25,6 @@
 - **Fixes:** crash reports work on Android 7; a channel that fails before it starts checks both of Jio's stream types again on retry; a brief error from Jio's stream service is asked again at once instead of failing the channel change.
 - **Library updates:** Media3 1.11.2, Kotlin 2.5.0.
 - **Server (Docker):** the outside token feed only updates a channel's own stream when the server starts. Rebuild your server to get this.
-
----
-
-## Earlier betas
 
 ### Beta 37
 - **Zee channels no longer show YRF Music (#30, #35, #36).** For some Zee channels (&Pictures HD, &TV HD, Zee Bangla, Zee Marathi, Zee Yuva, Zee Cinemalu, Zing), Jio sends YRF Music inside their high-quality stream. The app now plays Jio's other stream for Zee channels, which shows the real channel. It goes up to 720p; channels the outside Zee source carries still start in 1080p.
