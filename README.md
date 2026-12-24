@@ -46,13 +46,13 @@ JTV is built for whoever in the house just wants to watch TV: the remote does th
 
 ## 📥 Get started
 
-1. **Download** `JTV-v2.0-beta.39.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+1. **Download** `JTV-v2.0-beta.40.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
 2. **Install it on your TV.**
    - Easiest: copy it to a USB stick and open it with a file manager such as **X-plore** or **File Commander** (allow "install unknown apps" for it when asked).
    - Or with ADB from a computer:
      ```bash
      adb connect <YOUR_TV_IP>:5555
-     adb install -r JTV-v2.0-beta.39.apk
+     adb install -r JTV-v2.0-beta.40.apk
      ```
 3. **Sign in** with your Jio number and the OTP, or with an access code from your own [JTV server](#%EF%B8%8F-your-own-server-optional).
 
@@ -143,6 +143,7 @@ That's it. Updates come through the app itself (**Settings → Check for updates
 **Your own playlists**
 - **Settings → Playlists → Add playlist** takes an M3U link or an Xtream login. Each playlist gets its own button on Home, next to JioTV. **Add from phone or PC** lets you type the link on another device instead of with the remote.
 - Turn **JioTV** off there to use only your own playlists.
+- **Reload playlists** sets how often they download again (every 12 hours to every 30 minutes). If a playlist channel stops playing because its link ran out, JTV downloads that playlist again by itself.
 
 ---
 
