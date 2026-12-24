@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Which second-level picker / dialog is open. */
-private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, NumberWait, EpgUrl, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
+private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, NumberWait, EpgUrl, PlaylistReload, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
 
 /**
  * Settings, v2 "Everyday": a plain two-level list. Section labels, then rows of *label + current
@@ -78,6 +78,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val hwDecoder by settingsManager.hardwareDecoderFlow.collectAsState(initial = true)
     val tunneling by settingsManager.tunnelingFlow.collectAsState(initial = false)
     val playbackBufferSec by settingsManager.playbackBufferSecFlow.collectAsState(initial = 60)
+    val playlistReloadMin by settingsManager.playlistReloadMinFlow.collectAsState(initial = com.fenyx.jtv.data.SettingsManager.PLAYLIST_RELOAD_DEFAULT_MIN)
     val numberWaitMs by settingsManager.numberWaitMsFlow.collectAsState(initial = com.fenyx.jtv.data.SettingsManager.NUMBER_WAIT_DEFAULT_MS)
     val fastZapMode by settingsManager.fastZapModeFlow.collectAsState(initial = com.fenyx.jtv.data.FastZap.MODE_AUTO)
     val playerResizeMode by settingsManager.playerResizeModeFlow.collectAsState(initial = 0)
@@ -166,6 +167,13 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         com.fenyx.jtv.data.FastZap.MODE_AUTO to stringResource(R.string.settings_fast_zap_auto),
         com.fenyx.jtv.data.FastZap.MODE_ON to stringResource(R.string.settings_fast_zap_on),
         com.fenyx.jtv.data.FastZap.MODE_OFF to stringResource(R.string.settings_fast_zap_off),
+    )
+    val playlistReloadOptions = listOf(
+        720 to stringResource(R.string.playlist_reload_12h),
+        360 to stringResource(R.string.playlist_reload_6h),
+        180 to stringResource(R.string.playlist_reload_3h),
+        60 to stringResource(R.string.playlist_reload_1h),
+        30 to stringResource(R.string.playlist_reload_30m),
     )
     val numberWaitOptions = listOf(
         1_500 to stringResource(R.string.settings_number_wait_1_5),
@@ -256,6 +264,11 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             add(SRow.Item("pl_${p.id}", p.name, value = playlistStatus(p, playlistCounts[p.id], playlistsLoading),
                 description = stringResource(if (p.isXtream) R.string.playlist_kind_xtream else R.string.playlist_kind_m3u) +
                     p.hostLabel().takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()) { editingPlaylist = p })
+        }
+        if (playlists.isNotEmpty()) {
+            add(SRow.Item("plReload", stringResource(R.string.playlist_reload),
+                value = (playlistReloadOptions.firstOrNull { it.first == playlistReloadMin } ?: playlistReloadOptions[0]).second,
+                description = stringResource(R.string.playlist_reload_desc)) { sheet = Sheet.PlaylistReload })
         }
         if (playlists.size < com.fenyx.jtv.data.Playlist.MAX) {
             add(SRow.Item("plAdd", stringResource(R.string.playlist_add), value = "", description = stringResource(R.string.playlist_add_desc)) { sheet = Sheet.PlaylistAdd })
@@ -586,6 +599,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             Sheet.NumberWait -> PickerDialog(stringResource(R.string.settings_number_wait), numberWaitOptions.map { it.first.toString() to it.second }, numberWaitMs.toString(),
                 onSelect = { v -> scope.launch { settingsManager.setNumberWaitMs(v.toInt()) }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
+            Sheet.PlaylistReload -> PickerDialog(stringResource(R.string.playlist_reload), playlistReloadOptions.map { it.first.toString() to it.second }, playlistReloadMin.toString(),
+                onSelect = { v -> scope.launch { settingsManager.setPlaylistReloadMin(v.toInt()) }; sheet = Sheet.None },
+                onDismiss = { sheet = Sheet.None })
             Sheet.PlaylistAdd -> PlaylistDialog(
                 initial = null,
                 block = com.fenyx.jtv.data.Playlist.freeBlock(playlists) ?: 0,
@@ -685,7 +701,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update",
-    "jiotv", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
+    "jiotv", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private sealed interface SRow {

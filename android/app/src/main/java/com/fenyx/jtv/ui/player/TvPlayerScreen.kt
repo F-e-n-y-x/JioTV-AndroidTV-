@@ -648,7 +648,7 @@ fun TvPlayerScreen(
                 if (outsideLinkFailed(retrying, zap.via, zap.ready)) zap.outsideFailed = true
                 ownStream.only = retrying || zap.outsideFailed
                 val own = fetchWithin(StreamFetchTimeoutMs) {
-                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only)
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only, retrying = retrying)
                 }
                 // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
                 // Also when the 15-minute memory sent it to Jio: forget it, so the fallback really asks the third party.

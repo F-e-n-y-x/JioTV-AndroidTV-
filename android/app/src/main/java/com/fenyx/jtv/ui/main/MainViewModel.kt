@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
@@ -212,6 +214,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() } }.mapTo(HashSet()) { it.id }
                     reloadSources(force)
                 }
+        }
+        // Settings → Reload playlists: saved copies older than this download again, at start and on this
+        // interval while the app stays open (links with tokens that expire after hours, #71).
+        viewModelScope.launch {
+            settingsManager.playlistReloadMinFlow.collectLatest { min ->
+                val ms = min * 60_000L
+                com.fenyx.jtv.data.CustomPlaylist.freshMs = ms
+                while (true) {
+                    delay(ms)
+                    if (hasLoaded && settingsManager.playlistsFlow.first().any { it.enabled }) runCatching { reloadSources(emptySet()) }
+                }
+            }
         }
         // Compute filtered/sorted channels reactively in the ViewModel (not in Compose)
         viewModelScope.launch {

@@ -387,7 +387,10 @@
     <string name="settings_mode_desc">Simple shows your favourites in one list, with fewer buttons and settings</string>
     <string name="mode_simple">Simple</string>
     <string name="mode_advanced">Advanced</string>
-    <string name="custom_playlist_count">%1$d channels</string>
+    <plurals name="custom_playlist_count">
+        <item quantity="one">%1$d channel</item>
+        <item quantity="other">%1$d channels</item>
+    </plurals>
     <string name="custom_playlist_loading">Loading…</string>
     <string name="custom_playlist_channel_gone">This channel is no longer in your playlist.</string>
     <string name="playlists_section">Playlists</string>
@@ -401,6 +404,13 @@
     <string name="playlist_add_desc">An M3U link or an Xtream login, in its own section</string>
     <string name="playlist_web">Add from phone or PC</string>
     <string name="playlist_web_desc">Type the link on your phone or computer instead of the remote</string>
+    <string name="playlist_reload">Reload playlists</string>
+    <string name="playlist_reload_desc">How often your playlists download again, also while JTV stays open. A channel that stops playing reloads its playlist at once.</string>
+    <string name="playlist_reload_12h">Every 12 hours</string>
+    <string name="playlist_reload_6h">Every 6 hours</string>
+    <string name="playlist_reload_3h">Every 3 hours</string>
+    <string name="playlist_reload_1h">Every hour</string>
+    <string name="playlist_reload_30m">Every 30 minutes</string>
     <string name="playlist_add_title">Add playlist</string>
     <string name="playlist_edit_title">Playlist</string>
     <string name="playlist_name">Name</string>

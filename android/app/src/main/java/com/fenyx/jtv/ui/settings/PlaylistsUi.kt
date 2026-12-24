@@ -51,7 +51,7 @@ internal fun playlistStatus(p: Playlist, count: Int?, loading: Boolean): String 
     loading && count == null -> stringResource(R.string.custom_playlist_loading)
     count == null -> ""
     count < 0 -> stringResource(R.string.playlist_failed_short)
-    else -> stringResource(R.string.custom_playlist_count, count)
+    else -> androidx.compose.ui.res.pluralStringResource(R.plurals.custom_playlist_count, count, count)
 }
 
 /**

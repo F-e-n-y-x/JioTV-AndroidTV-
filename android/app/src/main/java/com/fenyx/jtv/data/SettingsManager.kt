@@ -99,6 +99,11 @@ class SettingsManager(private val context: Context) {
         private val NUMBER_WAIT_MS = intPreferencesKey("channel_number_wait_ms")
         // Settings → Fast channel switching (FastZap): auto / on / off. Not in backups: it suits a device.
         private val FAST_ZAP_MODE = stringPreferencesKey("fast_zap_mode")
+        // Settings → Reload playlists: minutes between downloads of each playlist (#71).
+        private val PLAYLIST_RELOAD_MIN = intPreferencesKey("playlist_reload_min")
+        const val PLAYLIST_RELOAD_DEFAULT_MIN = 720
+        val PLAYLIST_RELOAD_CHOICES_MIN = listOf(30, 60, 180, 360, 720)
+        fun playlistReloadMin(stored: Int?): Int = stored?.takeIf { it in PLAYLIST_RELOAD_CHOICES_MIN } ?: PLAYLIST_RELOAD_DEFAULT_MIN
         const val NUMBER_WAIT_DEFAULT_MS = 3_000
         val NUMBER_WAIT_CHOICES_MS = listOf(1_500, 3_000, 5_000)
 
@@ -323,6 +328,13 @@ class SettingsManager(private val context: Context) {
 
     /** Typing a channel number (Home and player): wait this long for another digit; OK tunes at once. */
     val numberWaitMsFlow: Flow<Int> = context.dataStore.data.map { numberWaitMs(it[NUMBER_WAIT_MS]) }.distinctUntilChanged()
+
+    /** How often own playlists are downloaded again, in minutes (also while the app stays open). */
+    val playlistReloadMinFlow: Flow<Int> = context.dataStore.data.map { playlistReloadMin(it[PLAYLIST_RELOAD_MIN]) }.distinctUntilChanged()
+
+    suspend fun setPlaylistReloadMin(min: Int) {
+        context.dataStore.edit { it[PLAYLIST_RELOAD_MIN] = playlistReloadMin(min) }
+    }
 
     suspend fun setNumberWaitMs(ms: Int) {
         context.dataStore.edit { it[NUMBER_WAIT_MS] = numberWaitMs(ms) }
@@ -627,7 +639,7 @@ class SettingsManager(private val context: Context) {
         HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,
         CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey,
     )
-    private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE, NUMBER_WAIT_MS)
+    private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE, NUMBER_WAIT_MS, PLAYLIST_RELOAD_MIN)
 
     /** The settings the user changed (absent = default, so it isn't written), as plain JSON values. */
     suspend fun exportSettings(): org.json.JSONObject {
