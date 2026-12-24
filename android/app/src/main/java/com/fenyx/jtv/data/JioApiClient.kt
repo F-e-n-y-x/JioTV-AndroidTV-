@@ -1071,8 +1071,10 @@ object JioApiClient {
         useCache: Boolean = true,
         // false = Jio's own stream even for a channel a third-party feed carries (the player's retry
         // after that stream failed: dead SonyLIV links, broken third-party entries).
-        thirdParty: Boolean = true
-    ): Result<StreamData> = resolveStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, useCache, thirdParty)
+        thirdParty: Boolean = true,
+        // The player's retry after a failure: an own playlist downloads its list again first (#71).
+        retrying: Boolean = false,
+    ): Result<StreamData> = resolveStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, useCache, thirdParty, retrying = retrying)
 
     /** [getStreamUrl]; [prefetch] = a zap-neighbour prefetch, which never falls back to Jio for a dead outside link. */
     private suspend fun resolveStreamUrl(
@@ -1084,11 +1086,13 @@ object JioApiClient {
         useCache: Boolean = true,
         thirdParty: Boolean = true,
         prefetch: Boolean = false,
+        /** The player is retrying after a failure (own playlists download their list again, #71). */
+        retrying: Boolean = false,
     ): Result<StreamData> = withContext(Dispatchers.IO) {
         try {
             // Own playlist: its own stream, never Jio's geturl (no Jio token or header goes to its host).
             if (CustomPlaylist.isCustom(channelId)) {
-                return@withContext CustomPlaylist.streamData(context, channelId)?.let { Result.success(it) }
+                return@withContext CustomPlaylist.streamData(context, channelId, failed = retrying)?.let { Result.success(it) }
                     ?: Result.failure(UserFacingException(com.fenyx.jtv.i18n.UiText.of(com.fenyx.jtv.R.string.custom_playlist_channel_gone), "Channel no longer in your playlist"))
             }
             // Use the newest stored credentials (refreshed ahead of expiry if needed); the caller's copy

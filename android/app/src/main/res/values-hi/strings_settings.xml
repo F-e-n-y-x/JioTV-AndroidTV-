@@ -387,7 +387,10 @@
     <string name="settings_mode_desc">आसान मोड में आपके फ़ेवरेट एक ही लिस्ट में, कम बटन और सेटिंग्स के साथ</string>
     <string name="mode_simple">आसान</string>
     <string name="mode_advanced">एडवांस्ड</string>
-    <string name="custom_playlist_count">%1$d चैनल</string>
+    <plurals name="custom_playlist_count">
+        <item quantity="one">%1$d चैनल</item>
+        <item quantity="other">%1$d चैनल</item>
+    </plurals>
     <string name="custom_playlist_loading">लोड हो रहा है…</string>
     <string name="custom_playlist_channel_gone">यह चैनल अब आपकी प्लेलिस्ट में नहीं है।</string>
     <string name="playlists_section">प्लेलिस्ट</string>
@@ -401,6 +404,13 @@
     <string name="playlist_add_desc">M3U लिंक या Xtream लॉगिन, अपने अलग सेक्शन में</string>
     <string name="playlist_web">फ़ोन या PC से जोड़ें</string>
     <string name="playlist_web_desc">रिमोट की जगह फ़ोन या कंप्यूटर पर लिंक लिखें</string>
+    <string name="playlist_reload">प्लेलिस्ट फिर से लोड करें</string>
+    <string name="playlist_reload_desc">आपकी प्लेलिस्ट कितनी बार फिर से डाउनलोड हो, JTV खुला रहने पर भी। जो चैनल चलना बंद करे, उसकी प्लेलिस्ट तुरंत फिर से लोड होती है।</string>
+    <string name="playlist_reload_12h">हर 12 घंटे</string>
+    <string name="playlist_reload_6h">हर 6 घंटे</string>
+    <string name="playlist_reload_3h">हर 3 घंटे</string>
+    <string name="playlist_reload_1h">हर घंटे</string>
+    <string name="playlist_reload_30m">हर 30 मिनट</string>
     <string name="playlist_add_title">प्लेलिस्ट जोड़ें</string>
     <string name="playlist_edit_title">प्लेलिस्ट</string>
     <string name="playlist_name">नाम</string>

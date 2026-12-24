@@ -46,11 +46,20 @@ object CustomPlaylist {
     const val MAX_CHANNELS = 20_000
     /** Hard stop on what is read; an Xtream m3u_plus list with its film library can be 100+ MB. */
     private const val MAX_CHARS = 300L * 1024 * 1024
-    /** A saved copy is re-downloaded at most this often (a big Xtream list must not download on every start). */
-    private const val FRESH_MS = 12 * 60 * 60 * 1000L
+    /**
+     * A saved copy is re-downloaded once older than this (a big Xtream list must not download on every
+     * start). Settings → Reload playlists; MainViewModel also reloads on this interval while the app is open.
+     */
+    @Volatile var freshMs = 12 * 60 * 60 * 1000L
+    /** A failing channel downloads its playlist again at most this often (links with tokens that expire, #71). */
+    private const val RETRY_RELOAD_MS = 10 * 60 * 1000L
+    /** Per playlist id: when a failing channel last made it download again. */
+    private val retryReloaded = ConcurrentHashMap<String, Long>()
     /** Background loads (they can sit next to Jio's list load) give up after this; Settings waits longer. */
     private const val QUICK_MS = 25_000L
     private const val SAVE_MS = 120_000L
+    /** A player retry's download: inside the player's 12 s fetch cap (StreamFetchTimeoutMs). */
+    private const val RETRY_MS = 10_000L
     private const val FILE_PREFIX = "playlist_"
 
     private val byNumber = ConcurrentHashMap<Int, ZeeChannel>()
@@ -73,17 +82,17 @@ object CustomPlaylist {
 
     /**
      * Channels of every enabled playlist. [network] = false reads the saved copies only (startup never
-     * waits on them); true downloads a copy older than [FRESH_MS] (or every one in [force], by id),
+     * waits on them); true downloads a copy older than [freshMs] (or every one in [force], by id),
      * falling back to the saved copy. Never throws: a bad playlist must not hide anything else.
      */
-    suspend fun load(context: Context, network: Boolean, force: Set<String> = emptySet()): List<Channel> = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, network: Boolean, force: Set<String> = emptySet(), quick: Boolean = false): List<Channel> = withContext(Dispatchers.IO) {
         val all = runCatching { SettingsManager(context).playlistsFlow.first() }.getOrDefault(emptyList())
         // Saved copies of removed playlists (and of the old single-link builds) go.
         val keep = all.mapTo(HashSet()) { fileName(it) }
         context.filesDir.listFiles { f -> (f.name.startsWith(FILE_PREFIX) || f.name.startsWith("custom_playlist")) && f.name !in keep }
             ?.forEach { it.delete() }
         val loaded = coroutineScope {
-            all.filter { it.enabled }.map { p -> async { p to loadOne(context, p, network, p.id in force) } }.awaitAll()
+            all.filter { it.enabled }.map { p -> async { p to loadOne(context, p, network, p.id in force, quick) } }.awaitAll()
         }
         // Playlists numbered the old way: their favourites / recents / last channel move to the new ids once.
         loaded.forEach { (p, l) ->
@@ -109,12 +118,13 @@ object CustomPlaylist {
     private class Loaded(val channels: List<ZeeChannel>, val legacy: Map<String, String>?)
 
     /** Null when the playlist could not be loaded at all. */
-    private fun loadOne(context: Context, p: Playlist, network: Boolean, force: Boolean): Loaded? = try {
+    private fun loadOne(context: Context, p: Playlist, network: Boolean, force: Boolean, quick: Boolean = false): Loaded? = try {
         val url = p.sourceUrl()
         val file = File(context.filesDir, fileName(p))
         if (url.isBlank()) null else {
-            val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > FRESH_MS
-            val timeout = if (force) SAVE_MS else QUICK_MS
+            val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > freshMs
+            // [quick]: a player retry waits on it, so no 2-minute Settings wait.
+            val timeout = if (force && !quick) SAVE_MS else RETRY_MS.takeIf { quick } ?: QUICK_MS
             // Xtream: the panel's API first (what other players use; many panels switch get.php off), get.php as the fallback.
             // An unreachable Xtream host isn't asked twice (get.php would wait out a second timeout).
             val fetched = if (network && (force || stale)) {
@@ -276,10 +286,14 @@ object CustomPlaylist {
         }
     }
 
-    /** How to play own-playlist channel [channelId]; null when it isn't in a playlist (any more). */
-    suspend fun streamData(context: Context, channelId: String): StreamData? {
+    /**
+     * How to play own-playlist channel [channelId]; null when it isn't in a playlist (any more).
+     * [failed] = the player is retrying it: its playlist is downloaded again first (see [reloadAfterFailure]).
+     */
+    suspend fun streamData(context: Context, channelId: String, failed: Boolean = false): StreamData? {
         val n = channelId.toIntOrNull() ?: return null
         if (byNumber[n] == null) load(context, network = false)
+        if (failed) reloadAfterFailure(context, n)
         val zc = byNumber[n] ?: return null
         val headers = buildMap {
             if (zc.userAgent.isNotEmpty()) put("User-Agent", zc.userAgent)
@@ -307,6 +321,22 @@ object CustomPlaylist {
             licenseHeaders = licHeaders,
             detectType = kind == 2,
         )
+    }
+
+    /**
+     * Channel [n] failed to play: many playlists (JioTV+ style, #71) carry links with a token that expires
+     * after a few hours, so its playlist is downloaded again, unless its copy is under [RETRY_RELOAD_MS] old
+     * or a failure already did so that recently. Numbers come from a stable key, so [n] stays the same channel.
+     */
+    private suspend fun reloadAfterFailure(context: Context, n: Int) {
+        val id = byNumber[n]?.group?.let(::playlistOfGroup) ?: return
+        val now = System.currentTimeMillis()
+        val file = File(context.filesDir, "$FILE_PREFIX$id.m3u")
+        if (file.exists() && now - file.lastModified() < RETRY_RELOAD_MS) return
+        if (retryReloaded[id]?.let { now - it < RETRY_RELOAD_MS } == true) return
+        retryReloaded[id] = now
+        Log.d(TAG, "Playlist $id: a channel failed, downloading it again")
+        load(context, network = true, force = setOf(id), quick = true)
     }
 
     /** 0 = HLS, 1 = DASH, 2 = anything else (e.g. MPEG-TS) or unknown: the player detects it. */

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.fenyx.jtv.data.Channel
+import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.components.ChannelPlate
@@ -441,7 +442,7 @@ private fun SearchRow(channel: Channel, compact: Boolean, modifier: Modifier, on
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                if (channel.channelNumber > 0) channel.channelNumber.toString() else "",
+                if (channel.shownNo > 0) channel.shownNo.toString() else "",
                 // Room for 4-digit numbers (1998 Star Sports Khel showed as "199").
                 modifier = Modifier.width(if (compact) NUMBER_W_COMPACT else NUMBER_W),
                 style = numberStyle(if (compact) 18.sp else 22.sp),
