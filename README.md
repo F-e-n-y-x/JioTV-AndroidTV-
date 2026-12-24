@@ -29,10 +29,6 @@
 
 JTV is built for whoever in the house just wants to watch TV: the remote does the obvious thing, the screen tells you what's on, and nothing gets in the way of the picture.
 
-<div align="center">
-  <img src="screenshot/readme/day.png" width="100%" alt="A day with JTV. Morning: news on the phone, shrunk to a mini player. Evening: flicking through channels, each shows what's on and what's next. Doorbell: pause live TV, rewind, jump back to Live. Bedtime: catch up on a missed episode from the Guide, up to 7 days back." />
-</div>
-
 - **Fast.** The channels above and below get ready while you watch, so Up and Down feel instant.
 - **Clear sound.** **Voice Boost** lifts speech over loud music; **Auto volume** tames adverts that shout.
 - **Every screen.** TV, phone and tablet, each with its own layout. Favourites sync between them over home Wi-Fi, with no account.
