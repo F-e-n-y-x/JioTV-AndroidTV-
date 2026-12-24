@@ -1,0 +1,34 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+.stage{width:1280px;height:640px;border-radius:28px;overflow:hidden;position:relative;
+ background:radial-gradient(700px 500px at 72% 42%, #3d2a12 0%, #221a12 45%, #141314 100%)}
+.copy{position:absolute;left:64px;top:62px;width:440px}
+h2{font-family:AnekWide;font-weight:700;font-size:44px;line-height:1.06;color:var(--paper)}
+.copy p{margin-top:16px;font-size:21px;line-height:1.4;color:#d3ccc0}
+.tv{position:absolute;left:560px;top:70px}
+.tv .screen{width:660px;height:371px;border-radius:10px;border:9px solid #0b0b0c;background:#000 url(../../v2/tv-player.png) center/cover;
+ box-shadow:0 0 0 1px #2c2c30,0 30px 80px rgba(0,0,0,.55),0 0 160px rgba(240,161,46,.25)}
+.tv .stand{width:170px;height:14px;margin:0 auto;background:linear-gradient(#1a1a1c,#0c0c0d);border-radius:0 0 8px 8px}
+.tv .foot{width:290px;height:8px;margin:0 auto;background:#0d0d0e;border-radius:6px}
+.phone{position:absolute;left:112px;top:246px;width:168px;height:364px;border-radius:30px;background:#0b0b0c;padding:7px;
+ box-shadow:0 0 0 1px #34343a,0 30px 60px rgba(0,0,0,.6);transform:rotate(-5deg)}
+.phone div{width:100%;height:100%;border-radius:24px;background:url(../../v2/phone-player.png) top/cover}
+svg{position:absolute;inset:0}
+.pill{position:absolute;left:300px;top:236px;display:flex;align-items:center;gap:10px;background:#1d1e22;border-radius:14px;padding:11px 16px 11px 12px;
+ box-shadow:0 0 0 1px rgba(240,161,46,.45),0 14px 30px rgba(0,0,0,.5);font-size:19px;font-weight:600;color:var(--paper)}
+.pill i{width:26px;height:26px;border-radius:8px;background:var(--amber);display:flex;align-items:center;justify-content:center}
+.pill svg{position:static;width:16px;height:16px;fill:#1a1206}
+.note{position:absolute;left:600px;top:520px;width:600px;display:flex;gap:40px}
+.note div{font-size:18px;line-height:1.38;color:#bdb6aa}
+.note b{display:block;font-weight:600;font-size:20px;color:var(--paper);margin-bottom:3px}
+</style></head><body><div class="stage">
+<div class="copy"><h2>Your phone and TV, together</h2><p>Pick a channel on your phone and send it to the TV. Pair them once and they share favourites.</p></div>
+<div class="tv"><div class="screen"></div><div class="stand"></div><div class="foot"></div></div>
+<svg viewBox="0 0 1280 640"><path d="M276 316 C 320 240, 470 215, 566 248" stroke="#F0A12E" stroke-width="2.5" fill="none" stroke-dasharray="2 9" stroke-linecap="round"/>
+ <circle cx="566" cy="248" r="5" fill="#F0A12E"/></svg>
+<div class="phone"><div></div></div>
+<div class="pill"><i><svg viewBox="0 0 24 24"><path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.93-11-11-11z"/></svg></i>Play on Living room TV</div>
+<div class="note">
+ <div><b>Play on TV</b>Open a channel's menu on the phone; the TV switches to it.</div>
+ <div><b>Favourites in sync</b>Over home Wi-Fi, with a 4-digit pairing code. No account, no cloud.</div>
+</div>
+</div></body></html>

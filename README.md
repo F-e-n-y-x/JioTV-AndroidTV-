@@ -36,6 +36,10 @@ JTV is built for whoever in the house just wants to watch TV: the remote does th
 - **Light.** About 3 MB, Android 7 and newer, smooth on cheap TV sticks.
 - **In English and हिन्दी.**
 
+<div align="center">
+  <img src="screenshot/readme/together.png" width="100%" alt="Your phone and TV, together. A phone playing 146 History TV18 HD sends it to the TV with Play on Living room TV, and the TV shows the same channel. Play on TV: open a channel's menu on the phone and the TV switches to it. Favourites in sync over home Wi-Fi with a 4-digit pairing code, no account, no cloud." />
+</div>
+
 **What you need:** a Jio number that can sign in to JioTV (you get an OTP on it), and an Android TV, Google TV, Fire TV, Android box, phone or tablet. JTV uses Jio's own service, so it works on an Indian internet connection; Jio may refuse it abroad or through a VPN.
 
 ---
