@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+.stage{width:1280px;height:640px;border-radius:28px;overflow:hidden;position:relative;
+ background:radial-gradient(900px 520px at 66% 40%, #4a3214 0%, #2a1d0e 38%, #17130f 70%, #121112 100%);}
+/* faint wall texture: soft vertical light falloff */
+.stage:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 60%,rgba(0,0,0,.45) 100%);pointer-events:none}
+.floor{position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(180deg,#1a140e,#0f0d0c)}
+.copy{position:absolute;left:64px;top:96px;width:430px;z-index:3}
+.mark{width:64px;margin-bottom:34px}
+h1{font-family:AnekWide;font-weight:700;font-size:64px;line-height:1.02;letter-spacing:-.5px;color:var(--paper)}
+.sub{margin-top:22px;font-size:22px;line-height:1.4;color:#d8d1c5;max-width:380px}
+.chip{display:inline-flex;align-items:center;margin-top:34px;border-radius:12px;overflow:hidden;background:#1d1e22;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.chip b{font-family:AnekWide;background:var(--amber);color:#17120a;font-size:26px;padding:10px 16px}
+.chip span{font-size:19px;font-weight:600;padding:0 18px;color:var(--paper)}
+.tv{position:absolute;left:500px;top:86px;width:640px;z-index:2}
+.tv .screen{width:640px;height:360px;border-radius:10px;background:#000 url(../../v2/tv-home.png) center/cover;
+ border:9px solid #0b0b0c;box-shadow:0 0 0 1px #2c2c30, 0 30px 80px rgba(0,0,0,.55), 0 0 180px rgba(240,161,46,.28)}
+.tv .stand{width:180px;height:14px;margin:0 auto;background:linear-gradient(#1a1a1c,#0c0c0d);border-radius:0 0 8px 8px}
+.tv .foot{width:300px;height:8px;margin:0 auto;background:#0d0d0e;border-radius:6px;box-shadow:0 12px 24px rgba(0,0,0,.6)}
+.phone{position:absolute;left:1080px;top:214px;width:158px;height:342px;border-radius:30px;background:#0b0b0c;padding:7px;z-index:4;
+ box-shadow:0 0 0 1px #34343a, 0 30px 60px rgba(0,0,0,.6);transform:rotate(3deg)}
+.phone div{width:100%;height:100%;border-radius:24px;background:url(../../v2/phone-player.png) top/cover}
+</style></head><body><div class="stage">
+<div class="floor"></div>
+<div class="copy">
+ <img class="mark" src="../../jtv-mark.svg">
+ <h1>Live TV,<br>made easy.</h1>
+ <p class="sub">Your Jio channels on the big TV with a plain remote, and on your phone and tablet.</p>
+ <div class="chip"><b>2.0</b><span>Free and open source, about 3 MB</span></div>
+</div>
+<div class="tv"><div class="screen"></div><div class="stand"></div><div class="foot"></div></div>
+<div class="phone"><div></div></div>
+</div></body></html>

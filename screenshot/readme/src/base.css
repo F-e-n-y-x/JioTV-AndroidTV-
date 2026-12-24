@@ -1,0 +1,8 @@
+@font-face{font-family:Anek;font-weight:400;src:url(../../../android/app/src/main/res/font/jtv_anek_regular.ttf)}
+@font-face{font-family:Anek;font-weight:600;src:url(../../../android/app/src/main/res/font/jtv_anek_semibold.ttf)}
+@font-face{font-family:Anek;font-weight:700;src:url(../../../android/app/src/main/res/font/jtv_anek_bold.ttf)}
+@font-face{font-family:AnekWide;font-weight:700;src:url(../../../android/app/src/main/res/font/jtv_anek_wide_bold.ttf)}
+:root{--night:#131316;--panel:#1D1E22;--amber:#F0A12E;--paper:#F4EFE6;--muted:#9C9CA4;--glow:#3A2810}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent}
+body{font-family:Anek,sans-serif;color:var(--paper);-webkit-font-smoothing:antialiased}
