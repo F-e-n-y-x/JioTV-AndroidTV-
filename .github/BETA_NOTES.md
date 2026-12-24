@@ -1,13 +1,20 @@
-# JTV 2.0 beta 39
+# JTV 2.0 beta 40
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.39.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.40.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 39
-- **Voice search with the Jio remote works (#34).** On Jio set-top boxes the remote's mic goes through MicBridge. While a channel played, its search reached JTV and then vanished with no results. Now JTV opens Search with your words and the matching channels.
+## New in beta 40
+- **Playlist channels keep playing (#71).** Many playlists put a code in each link that stops working after a few hours, so their channels stopped until you restarted the app. Now, when a playlist channel stops, JTV downloads that playlist again and plays on.
+- **Reload playlists (new).** Settings → Playlists → **Reload playlists** sets how often your playlists download again: every 12 hours (default), 6, 3, 1 hour or 30 minutes. It works while JTV stays open too.
+- **Star Sports Khel says its source is down (#65).** Jio's own stream for it shows a different channel (Aakash Aath). When the outside source is down, JTV now says so and offers **Next channel**, instead of playing the wrong channel.
+- **Search shows full numbers.** Four-digit channel numbers are no longer cut off, and playlist channels show their own number.
+- **Fixes:** Settings says "1 channel" instead of "1 channels".
 
 ---
 
 ## Earlier betas
+
+### Beta 39
+- **Voice search with the Jio remote works (#34).** On Jio set-top boxes the remote's mic goes through MicBridge. While a channel played, its search reached JTV and then vanished with no results. Now JTV opens Search with your words and the matching channels.
 
 ### Beta 38
 - **Sony channels start much faster (#55, #56, #60).** Sony SAB, Sony Aath and other channels whose outside link has stopped working took 11–20 seconds or failed. The app now spots a dead link within a few seconds, plays Jio's own stream, and remembers the dead link for a few hours, even after a restart. In testing, Sony SAB started in about 3 seconds.
