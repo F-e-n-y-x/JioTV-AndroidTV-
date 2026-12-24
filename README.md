@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="screenshot/jtv-mark.svg" width="120" alt="JTV" />
+<img src="screenshot/readme/hero.png" width="100%" alt="JTV: Live TV, made easy. Your Jio channels on the big TV with a plain remote, and on your phone and tablet. A TV shows JTV's channel list, with a phone in front playing a channel." />
 
-# JTV — Live TV, made easy
+# JTV
 
-**Watch your Jio TV channels on the big TV with a plain remote, on your phone and on your tablet.<br>Free, open source, and about 3 MB.**
+**The TV app for your Jio channels, built around the remote.**
 
 [![Latest release](https://img.shields.io/github/v/release/F-e-n-y-x/JioTV-AndroidTV-?label=latest&color=F0A12E)](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/F-e-n-y-x/JioTV-AndroidTV-/total?color=111113)](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases)
@@ -21,24 +21,23 @@
 &nbsp;·&nbsp;
 <a href="#-support-jtv"><b>💚 Support JTV</b></a>
 
-<br><br>
-
-<img src="screenshot/v2/tv-home.png" width="88%" alt="JTV on a TV: categories on the left, channels in the middle, the show on now with its picture on the right" />
-
 </div>
 
 ---
 
 ## ✨ Why JTV
 
-- **Made for the remote.** Up and Down change channel, Left opens the channel list, Right opens options. Anyone at home can use it.
-- **See what's on now.** Every channel shows its number, logo, the show, and how long it has left.
-- **Pause, rewind and replay.** Pause live TV, rewind it, or watch shows from the last 7 days in the Guide.
-- **Fast.** The channels above and below are made ready while you watch, so changing channel is quick.
-- **Clear sound.** **Voice Boost** makes speech clearer over music. **Auto volume** tames loud adverts.
-- **One app for every screen.** TV, phone and tablet, each with its own layout. Favourites sync between them over home Wi-Fi.
-- **Your own playlists too.** Add M3U links or Xtream logins next to the Jio channels.
-- **Light on cheap boxes.** About 3 MB, Android 7 and newer, smooth on low-cost TV sticks.
+JTV is built for whoever in the house just wants to watch TV: the remote does the obvious thing, the screen tells you what's on, and nothing gets in the way of the picture.
+
+<div align="center">
+  <img src="screenshot/readme/day.png" width="100%" alt="A day with JTV. Morning: news on the phone, shrunk to a mini player. Evening: flicking through channels, each shows what's on and what's next. Doorbell: pause live TV, rewind, jump back to Live. Bedtime: catch up on a missed episode from the Guide, up to 7 days back." />
+</div>
+
+- **Fast.** The channels above and below get ready while you watch, so Up and Down feel instant.
+- **Clear sound.** **Voice Boost** lifts speech over loud music; **Auto volume** tames adverts that shout.
+- **Every screen.** TV, phone and tablet, each with its own layout. Favourites sync between them over home Wi-Fi, with no account.
+- **Your playlists too.** Add M3U links or Xtream logins next to the Jio channels.
+- **Light.** About 3 MB, Android 7 and newer, smooth on cheap TV sticks.
 - **In English and हिन्दी.**
 
 **What you need:** a Jio number that can sign in to JioTV (you get an OTP on it), and an Android TV, Google TV, Fire TV, Android box, phone or tablet. JTV uses Jio's own service, so it works on an Indian internet connection; Jio may refuse it abroad or through a VPN.
@@ -81,7 +80,14 @@ That's it. Updates come through the app itself (**Settings → Check for updates
 - **Type a number.** Press 0–9 to jump to a channel. **Settings → Channel number wait** sets how long it waits for the next digit.
 - **Opens like a normal TV.** **Settings → Open when the TV turns on** with **Start with → Last channel** starts your last channel when the TV switches on.
 
-### Remote buttons
+### The remote, explained
+
+<div align="center">
+  <img src="screenshot/readme/remote.png" width="100%" alt="A TV remote with labels. Mic: say a channel name. Up and Down: next or previous channel. Left: channel list over the picture. Right: options. OK: shows the controls; hold it for the channel menu. Back: hides what's on screen, then back to the list. CH+ and CH−: change channel. 0–9: jump to a channel number." />
+</div>
+
+<details>
+<summary>The same, as a table</summary>
 
 | Button | On Home | While watching |
 |---|---|---|
@@ -94,7 +100,8 @@ That's it. Updates come through the app itself (**Settings → Check for updates
 | **Mic / Search** | Voice search | Voice search |
 | **Back** | Close / exit | Hide what's on screen, then back to the list |
 
-Want different buttons? **Settings → Remote buttons** puts any action on any button (holding a button counts too), with ready profiles for Standard, Fire TV, Basic and Air-mouse remotes.
+</details>
+
 
 ---
 

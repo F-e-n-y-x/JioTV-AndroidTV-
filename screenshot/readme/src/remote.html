@@ -1,0 +1,65 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+.stage{width:1280px;height:720px;border-radius:28px;overflow:hidden;position:relative;
+ background:radial-gradient(560px 480px at 50% 46%, #33240f 0%, #1c1611 55%, #131213 100%)}
+.remote{position:absolute;left:545px;top:36px;width:190px;height:650px;border-radius:95px 95px 70px 70px;
+ background:linear-gradient(160deg,#2a2b30 0%,#1b1c20 55%,#141518 100%);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 0 rgba(0,0,0,.4), 0 40px 70px rgba(0,0,0,.55), 0 0 0 1px #0d0d0f}
+.b{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;
+ background:linear-gradient(180deg,#34353b,#25262b);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 2px 3px rgba(0,0,0,.5);color:#cfc9bf}
+.b svg{width:55%;height:55%;fill:currentColor}
+.mic{left:73px;top:42px;width:44px;height:44px;background:linear-gradient(180deg,#3a3326,#2a251c);color:var(--amber)}
+.ring{position:absolute;left:20px;top:120px;width:150px;height:150px;border-radius:50%;
+ background:linear-gradient(180deg,#303137,#222328);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 6px rgba(0,0,0,.5)}
+.arr{position:absolute;width:0;height:0;border:8px solid transparent}
+.up{left:67px;top:12px;border-bottom:10px solid #bdb7ad;border-top:0}
+.down{left:67px;bottom:12px;border-top:10px solid #bdb7ad;border-bottom:0}
+.left{top:67px;left:12px;border-right:10px solid #bdb7ad;border-left:0}
+.right{top:67px;right:12px;border-left:10px solid #bdb7ad;border-right:0}
+.ok{left:43px;top:43px;width:64px;height:64px;background:linear-gradient(180deg,#3c3d43,#2b2c31);font-family:AnekWide;font-size:17px;color:var(--paper)}
+.back{left:38px;top:292px;width:42px;height:42px}
+.home{left:110px;top:292px;width:42px;height:42px}
+.pill{position:absolute;width:40px;height:92px;border-radius:20px;background:linear-gradient(180deg,#303137,#222328);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 2px 4px rgba(0,0,0,.5);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:10px 0;font-size:18px;color:#bdb7ad;font-weight:600}
+.vol{left:36px;top:360px}.ch{left:114px;top:360px}
+.pill small{font-size:11px;color:#8d8a84;font-weight:600}
+.pad{position:absolute;left:29px;top:478px;display:grid;grid-template-columns:repeat(3,36px);gap:12px 14px}
+.pad span{width:36px;height:30px;border-radius:12px;background:linear-gradient(180deg,#303137,#24252a);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 2px 3px rgba(0,0,0,.45);
+ display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:600;color:#cfc9bf}
+.pad .z{grid-column:2}
+/* callouts */
+svg.lines{position:absolute;inset:0;width:1280px;height:720px;z-index:5;pointer-events:none}
+.lab{position:absolute;width:440px}
+.lab.l{text-align:right}
+.lab h3{font-family:AnekWide;font-weight:700;font-size:25px;color:var(--paper);letter-spacing:.2px}
+.lab p{font-size:20px;line-height:1.3;color:#b4aea4;margin-top:3px}
+.lab.hot h3{color:var(--amber)}
+</style></head><body><div class="stage">
+<svg class="lines" viewBox="0 0 1280 720">
+ <g stroke="rgba(244,239,230,.32)" stroke-width="1.5" fill="none">
+  <path d="M616 100 H490"/><path d="M570 231 H490"/><path d="M664 256 L700 300 H790"/><path d="M581 349 H490"/>
+  <path d="M572 571 H490"/><path d="M640 161 V140 H790"/><path d="M710 231 H790"/><path d="M701 420 V436 H790"/>
+ </g>
+ <g fill="#F0A12E">
+  <circle cx="616" cy="100" r="4"/><circle cx="570" cy="231" r="4"/><circle cx="664" cy="256" r="4"/><circle cx="581" cy="349" r="4"/>
+  <circle cx="572" cy="571" r="4"/><circle cx="640" cy="161" r="4"/><circle cx="710" cy="231" r="4"/><circle cx="701" cy="420" r="4"/>
+ </g>
+</svg>
+<div class="remote">
+ <div class="b mic"><svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5-3c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg></div>
+ <div class="ring"><i class="arr up"></i><i class="arr down"></i><i class="arr left"></i><i class="arr right"></i><div class="b ok">OK</div></div>
+ <div class="b back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></div>
+ <div class="b home"><svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></div>
+ <div class="pill vol">+<small>VOL</small>−</div>
+ <div class="pill ch">+<small>CH</small>−</div>
+ <div class="pad"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span class="z">0</span></div>
+</div>
+<div class="lab l hot" style="left:40px;top:84px"><h3>Mic</h3><p>Say a channel name, even while watching</p></div>
+<div class="lab l" style="left:40px;top:215px"><h3>Left</h3><p>Channel list, over the picture</p></div>
+<div class="lab" style="left:800px;top:285px"><h3>OK</h3><p>Shows the controls. Hold it for the channel menu: favourite, move, replays</p></div>
+<div class="lab l" style="left:40px;top:555px"><h3>0 – 9</h3><p>Jump straight to a channel number</p></div>
+<div class="lab" style="left:800px;top:124px"><h3>Up and Down</h3><p>Next or previous channel, near-instantly</p></div>
+<div class="lab" style="left:800px;top:215px"><h3>Right</h3><p>Options: language, quality, Voice Boost, sleep timer</p></div>
+<div class="lab l" style="left:40px;top:334px"><h3>Back</h3><p>Hides what's on screen, then back to the list</p></div>
+<div class="lab" style="left:800px;top:420px"><h3>CH+ and CH−</h3><p>Change channel, like any TV</p></div>
+<p style="position:absolute;left:800px;top:580px;width:440px;font-size:19px;color:#8f8a82;line-height:1.35">Every button can do something else: Settings → Remote buttons, with ready profiles for Fire TV, basic and air-mouse remotes.</p>
+</div></body></html>
