@@ -32,7 +32,7 @@ object OttContentMetadataRepository {
     const val DEFAULT_TIMEOUT_MS = 8_000L
     const val TRAILER_AUTOPLAY_DELAY_MS = 3_000L
 
-    /** Pure eligibility gate for inline hero background trailer autoplay. */
+    /** Pure eligibility gate for inline hero/preview trailer playback. */
     fun shouldAutoplayTrailer(
         hasTrailerUrl: Boolean,
         isHeroVisible: Boolean,
@@ -42,6 +42,42 @@ object OttContentMetadataRepository {
         hasFailed: Boolean,
     ): Boolean = hasTrailerUrl && isHeroVisible && isLifecycleStarted &&
         !isLaunchingPlayback && !hasEnded && !hasFailed
+
+    /**
+     * Pure gate deciding whether a trailer playback attempt should proceed.
+     * Prevents repeated autoplay after scrolling offscreen while allowing explicit replay.
+     */
+    fun shouldStartTrailerPlayback(
+        isKeepAliveEligible: Boolean,
+        hasTrailerUrl: Boolean,
+        alreadyPlayingThisToken: Boolean,
+        isManualReplay: Boolean,
+        hasAutoplayed: Boolean,
+    ): Boolean {
+        if (!isKeepAliveEligible || !hasTrailerUrl) return false
+        if (alreadyPlayingThisToken) return false
+        return isManualReplay || !hasAutoplayed
+    }
+
+    /** Computes whether at least [minVisibleFraction] of the preview vertical bounds sit inside the viewport. */
+    fun isPreviewVisibleInViewport(
+        previewTop: Float,
+        previewBottom: Float,
+        viewportTop: Float,
+        viewportBottom: Float,
+        minVisibleFraction: Float = 0.25f,
+    ): Boolean {
+        if (!previewTop.isFinite() || !previewBottom.isFinite() || !viewportTop.isFinite() || !viewportBottom.isFinite()) {
+            return false
+        }
+        val height = previewBottom - previewTop
+        if (height <= 0f || viewportBottom <= viewportTop) return false
+        val overlap = (minOf(previewBottom, viewportBottom) - maxOf(previewTop, viewportTop)).coerceAtLeast(0f)
+        return (overlap / height) >= minVisibleFraction
+    }
+
+    /** Compact dedicated-preview details layout breakpoint (phones + narrow tablet panes). */
+    fun isCompactDetailsLayout(isTv: Boolean, widthDp: Float): Boolean = !isTv && widthDp < 600f
 
     /** Pure visibility gate for the primary-language info note below metadata.language. */
     fun shouldShowPrimaryAudioNote(
@@ -498,4 +534,221 @@ object OttContentMetadataRepository {
     private fun sha256Short(raw: String): String =
         MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
             .take(12).joinToString("") { "%02x".format(it) }
+}
+
+/** Minimal platform-agnostic handle for single-owner inline trailer playback lifecycle. */
+internal interface TrailerPlayerHandle {
+    fun setMuted(muted: Boolean)
+    fun currentPositionMs(): Long = 0L
+    fun silence()
+    fun stop()
+    fun release()
+}
+
+/**
+ * Owns at most one inline trailer player instance and keeps UI state strictly bound
+ * to the actual player lifecycle (silence -> stop -> release before clearing active state).
+ */
+internal class OttTrailerController(
+    private val createPlayer: (
+        url: String,
+        onFirstFrame: () -> Unit,
+        onEnded: () -> Unit,
+        onError: () -> Unit,
+    ) -> TrailerPlayerHandle,
+    private val onStateChanged: (TrailerPlaybackState) -> Unit = {},
+) {
+    enum class TrailerUiState { IDLE, LOADING, PLAYING, COMPLETED, ERROR }
+
+    data class TrailerPlaybackState(
+        val active: Boolean = false,
+        val firstFrame: Boolean = false,
+        val muted: Boolean = true,
+        val ended: Boolean = false,
+        val failed: Boolean = false,
+        val hasAutoplayed: Boolean = false,
+        val interrupted: Boolean = false,
+        val savedPositionMs: Long = 0L,
+    ) {
+        val uiState: TrailerUiState
+            get() = when {
+                ended -> TrailerUiState.COMPLETED
+                failed -> TrailerUiState.ERROR
+                active && firstFrame -> TrailerUiState.PLAYING
+                active -> TrailerUiState.LOADING
+                else -> TrailerUiState.IDLE
+            }
+        val controlsVisible: Boolean get() = uiState == TrailerUiState.PLAYING
+        val showTrailerButton: Boolean get() =
+            uiState == TrailerUiState.IDLE || uiState == TrailerUiState.LOADING || uiState == TrailerUiState.ERROR
+    }
+
+    private var currentTitleKey: String? = null
+    private var currentPlayer: TrailerPlayerHandle? = null
+    private var lastStartedToken: Int = -1
+    private var manualTokenSeq: Int = 0
+    private var pendingStartPositionMs: Long = 0L
+    var state: TrailerPlaybackState = TrailerPlaybackState()
+        private set
+
+    /** Consumed once by createPlayer to seek before prepare() when resuming an interrupted TV trailer. */
+    fun consumePendingStartPositionMs(): Long = pendingStartPositionMs.also { pendingStartPositionMs = 0L }
+
+    /**
+     * Synchronously gates manual Watch Trailer clicks: rejects duplicates while loading/playing
+     * and rejects activation after natural completion during the same details visit.
+     */
+    fun beginManualStart(): Int? {
+        if (state.ended || currentPlayer != null || state.active) return null
+        prepareReplay()
+        return ++manualTokenSeq
+    }
+
+    private fun update(newState: TrailerPlaybackState) {
+        state = newState
+        onStateChanged(newState)
+    }
+
+    fun resetForTitle(titleKey: String) {
+        if (currentTitleKey == titleKey) return
+        releasePlayerInternal()
+        currentTitleKey = titleKey
+        lastStartedToken = -1
+        manualTokenSeq = 0
+        pendingStartPositionMs = 0L
+        update(TrailerPlaybackState())
+    }
+
+    fun prepareReplay() {
+        pendingStartPositionMs = 0L
+        update(state.copy(ended = false, failed = false, interrupted = false, savedPositionMs = 0L))
+    }
+
+    fun setMuted(muted: Boolean) {
+        currentPlayer?.setMuted(muted)
+        update(state.copy(muted = muted))
+    }
+
+    fun start(
+        url: String,
+        isManualReplay: Boolean,
+        replayToken: Int,
+        allowResumeInterrupted: Boolean = false,
+    ): Boolean {
+        val resumingInterrupted = allowResumeInterrupted && state.interrupted && !state.ended && !state.failed
+        if (currentPlayer != null || state.active) return false
+        if (!isManualReplay && (state.ended || state.failed)) return false
+        if (!resumingInterrupted) {
+            // Each replay token may start at most once (prevents duplicates AND scroll-back replay).
+            if (lastStartedToken == replayToken) return false
+            if (!isManualReplay && state.hasAutoplayed) return false
+        }
+        // Always teardown any previous player before constructing a new one.
+        releasePlayerInternal()
+        val seekMs = if (resumingInterrupted) state.savedPositionMs.coerceAtLeast(0L) else 0L
+        pendingStartPositionMs = seekMs
+        lastStartedToken = replayToken
+        var handleRef: TrailerPlayerHandle? = null
+        val created = createPlayer(
+            url,
+            {
+                if (handleRef != null && currentPlayer === handleRef) {
+                    update(state.copy(firstFrame = true))
+                }
+            },
+            {
+                if (handleRef != null && currentPlayer === handleRef) {
+                    releasePlayerInternal()
+                    pendingStartPositionMs = 0L
+                    update(
+                        state.copy(
+                            active = false,
+                            firstFrame = false,
+                            muted = true,
+                            ended = true,
+                            interrupted = false,
+                            savedPositionMs = 0L,
+                        )
+                    )
+                }
+            },
+            {
+                if (handleRef != null && currentPlayer === handleRef) {
+                    releasePlayerInternal()
+                    pendingStartPositionMs = 0L
+                    update(
+                        state.copy(
+                            active = false,
+                            firstFrame = false,
+                            muted = true,
+                            failed = true,
+                            interrupted = false,
+                        )
+                    )
+                }
+            },
+        )
+        handleRef = created
+        currentPlayer = created
+        update(
+            state.copy(
+                active = true,
+                firstFrame = false,
+                muted = true,
+                ended = false,
+                failed = false,
+                hasAutoplayed = true,
+                interrupted = false,
+            )
+        )
+        return true
+    }
+
+    /** Stops and releases an active TV trailer while saving its position for a later 3s hero resume. */
+    fun interruptAndRelease() {
+        val pos = runCatching { currentPlayer?.currentPositionMs() ?: 0L }.getOrDefault(0L)
+            .takeIf { it > 0L } ?: state.savedPositionMs
+        val hadActive = currentPlayer != null || state.active || state.firstFrame
+        releasePlayerInternal()
+        pendingStartPositionMs = 0L
+        if (hadActive && !state.ended && !state.failed) {
+            update(
+                state.copy(
+                    active = false,
+                    firstFrame = false,
+                    muted = true,
+                    interrupted = true,
+                    savedPositionMs = pos,
+                )
+            )
+        }
+    }
+
+    fun release() {
+        val hadPlayer = currentPlayer != null
+        val hadUiActive = state.active || state.firstFrame
+        releasePlayerInternal()
+        pendingStartPositionMs = 0L
+        if (hadPlayer || hadUiActive) {
+            update(state.copy(active = false, firstFrame = false, muted = true))
+        }
+    }
+
+    fun releaseAll() {
+        releasePlayerInternal()
+        lastStartedToken = -1
+        manualTokenSeq = 0
+        pendingStartPositionMs = 0L
+        currentTitleKey = null
+        update(TrailerPlaybackState())
+    }
+
+    private fun releasePlayerInternal() {
+        val p = currentPlayer ?: return
+        currentPlayer = null
+        // Independent guards ensure a failure in silence() or stop() never skips release().
+        runCatching { p.silence() }
+        runCatching { p.stop() }
+        runCatching { p.release() }
+    }
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -37,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,8 +51,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +70,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -878,7 +884,7 @@ private fun OttSectionRow(
 }
 
 @Composable
-private fun CatalogArtworkCard(
+internal fun CatalogArtworkCard(
     item: OttCatalogItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1082,6 +1088,8 @@ private fun OttDetailsOverlay(
     val backFocusRequester = remember { FocusRequester() }
     val relatedRowFocusRequester = remember { FocusRequester() }
     val scrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val titleKey = "${item.providerId}:${item.id}"
     val heroArtwork = metadata?.bannerUrl ?: item.landscapeImageUrl ?: item.imageUrl
     val trailerUrl = metadata?.trailerUrls?.urlFor(isTv = tv, isTablet = isTablet)
     var launchingPlayback by remember(item.id) { mutableStateOf(false) }
@@ -1090,39 +1098,118 @@ private fun OttDetailsOverlay(
     var castExpanded by remember(item.providerId, item.id) { mutableStateOf(false) }
     var castHasOverflow by remember(item.providerId, item.id) { mutableStateOf(false) }
 
-    // Inline trailer preview state (scoped to the selected title)
+    // Single-owner trailer player controller shared across title changes so <= 1 ExoPlayer can ever exist.
+    var trailerState by remember { mutableStateOf(com.fenyx.jtv.data.OttTrailerController.TrailerPlaybackState()) }
+    var activeNativePlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+    val trailerController = remember(context) {
+        lateinit var ref: com.fenyx.jtv.data.OttTrailerController
+        ref = com.fenyx.jtv.data.OttTrailerController(
+            createPlayer = { url, onFirstFrame, onEnded, onError ->
+                val startMs = ref.consumePendingStartPositionMs()
+                val exo = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+                val listener = object : androidx.media3.common.Player.Listener {
+                    override fun onRenderedFirstFrame() = onFirstFrame()
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == androidx.media3.common.Player.STATE_ENDED) onEnded()
+                    }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) = onError()
+                }
+                exo.apply {
+                    // Standalone unauthenticated player: no Jio credentials, no audio focus steal while muted.
+                    setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, false)
+                    volume = 0f
+                    addListener(listener)
+                    setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+                    if (startMs > 0L) seekTo(startMs)
+                    playWhenReady = true
+                    prepare()
+                }
+                activeNativePlayer = exo
+                object : com.fenyx.jtv.data.TrailerPlayerHandle {
+                    override fun setMuted(muted: Boolean) {
+                        runCatching { exo.volume = if (muted) 0f else 1f }
+                    }
+                    override fun currentPositionMs(): Long =
+                        runCatching { exo.currentPosition.coerceAtLeast(0L) }.getOrDefault(0L)
+                    override fun silence() {
+                        runCatching { exo.volume = 0f }
+                        runCatching { exo.playWhenReady = false }
+                    }
+                    override fun stop() {
+                        runCatching { exo.removeListener(listener) }
+                        runCatching { exo.stop() }
+                        runCatching { exo.clearMediaItems() }
+                    }
+                    override fun release() {
+                        if (activeNativePlayer === exo) activeNativePlayer = null
+                        runCatching { exo.release() }
+                    }
+                }
+            },
+            onStateChanged = { next -> trailerState = next },
+        )
+        ref
+    }
+
+    var tvViewMode by remember(titleKey) { mutableStateOf(OttTvViewMode.HERO) }
+
+    DisposableEffect(trailerController) {
+        onDispose {
+            activeNativePlayer = null
+            trailerController.releaseAll()
+        }
+    }
+
+    LaunchedEffect(titleKey) {
+        tvViewMode = OttTvViewMode.HERO
+        trailerController.resetForTitle(titleKey)
+    }
+
+    // Inline trailer lifecycle state
     var lifecycleStarted by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) }
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, trailerController) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, _ ->
-            lifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            val started = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            lifecycleStarted = started
+            if (!started) {
+                if (tv) trailerController.interruptAndRelease() else trailerController.release()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-    val heroVisible by remember { androidx.compose.runtime.derivedStateOf { scrollState.value < 220 } }
-    var trailerMuted by remember(item.providerId, item.id) { mutableStateOf(true) }
-    var trailerFirstFrame by remember(item.providerId, item.id) { mutableStateOf(false) }
-    var trailerEnded by remember(item.providerId, item.id) { mutableStateOf(false) }
-    var trailerFailed by remember(item.providerId, item.id) { mutableStateOf(false) }
-    var trailerReplayToken by remember(item.providerId, item.id) { androidx.compose.runtime.mutableIntStateOf(0) }
-    var trailerRefreshAttempted by remember(item.providerId, item.id) { mutableStateOf(false) }
-    var activeTrailerPlayer by remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
+
+    // Observable scroll-state visibility geometry on mobile/tablet; deterministic mode flag on TV.
+    var viewportHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var previewHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val heroVisible by remember(tv) {
+        androidx.compose.runtime.derivedStateOf {
+            if (tv) {
+                tvViewMode == OttTvViewMode.HERO
+            } else if (viewportHeightPx <= 0 || previewHeightPx <= 0) {
+                true
+            } else {
+                val top = -scrollState.value.toFloat()
+                com.fenyx.jtv.data.OttContentMetadataRepository.isPreviewVisibleInViewport(
+                    previewTop = top,
+                    previewBottom = top + previewHeightPx.toFloat(),
+                    viewportTop = 0f,
+                    viewportBottom = viewportHeightPx.toFloat(),
+                )
+            }
+        }
+    }
+    var trailerReplayToken by remember(titleKey) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var trailerRefreshAttempted by remember(titleKey) { mutableStateOf(false) }
     var muteHadFocus by remember { mutableStateOf(false) }
 
     fun releaseTrailerPlayer() {
-        val p = activeTrailerPlayer ?: return
-        activeTrailerPlayer = null
-        trailerFirstFrame = false
-        runCatching { p.stop(); p.release() }
-    }
-
-    DisposableEffect(item.providerId, item.id) {
-        onDispose { releaseTrailerPlayer() }
+        trailerController.release()
     }
 
     // If disk-cached metadata excluded the signed trailer URL but recorded hasTrailerHint=true,
     // perform at most one metadata refresh after the 3s preview delay to get the in-memory URL.
-    LaunchedEffect(item.providerId, item.id, trailerUrl, metadata?.hasTrailerHint, heroVisible, lifecycleStarted, launchingPlayback) {
+    LaunchedEffect(titleKey, trailerUrl, metadata?.hasTrailerHint, heroVisible, lifecycleStarted, launchingPlayback) {
         if (trailerUrl != null) return@LaunchedEffect
         if (metadata?.hasTrailerHint == true && !trailerRefreshAttempted && heroVisible && lifecycleStarted && !launchingPlayback) {
             kotlinx.coroutines.delay(com.fenyx.jtv.data.OttContentMetadataRepository.TRAILER_AUTOPLAY_DELAY_MS)
@@ -1131,60 +1218,44 @@ private fun OttDetailsOverlay(
         }
     }
 
-    val shouldPlayTrailer = com.fenyx.jtv.data.OttContentMetadataRepository.shouldAutoplayTrailer(
+    val keepTrailerAlive = com.fenyx.jtv.data.OttContentMetadataRepository.shouldAutoplayTrailer(
         hasTrailerUrl = trailerUrl != null,
         isHeroVisible = heroVisible,
         isLifecycleStarted = lifecycleStarted,
         isLaunchingPlayback = launchingPlayback,
-        hasEnded = trailerEnded,
-        hasFailed = trailerFailed,
+        hasEnded = trailerState.ended,
+        hasFailed = trailerState.failed,
     )
 
-    LaunchedEffect(item.providerId, item.id, trailerUrl, shouldPlayTrailer, trailerReplayToken) {
-        if (!shouldPlayTrailer || trailerUrl == null) {
-            if (activeTrailerPlayer != null) releaseTrailerPlayer()
+    LaunchedEffect(titleKey, trailerUrl, keepTrailerAlive, trailerReplayToken) {
+        if (!keepTrailerAlive || trailerUrl == null) {
+            if (tv) trailerController.interruptAndRelease() else trailerController.release()
             return@LaunchedEffect
         }
-        if (trailerReplayToken == 0) {
+        val isManualReplay = trailerReplayToken > 0
+        val resumingInterrupted = tv && trailerState.interrupted && !trailerState.ended && !trailerState.failed
+        if (!isManualReplay && (trailerState.ended || trailerState.failed)) return@LaunchedEffect
+        if (!isManualReplay && !resumingInterrupted && trailerState.hasAutoplayed) return@LaunchedEffect
+        if (!isManualReplay) {
             kotlinx.coroutines.delay(com.fenyx.jtv.data.OttContentMetadataRepository.TRAILER_AUTOPLAY_DELAY_MS)
         }
-        releaseTrailerPlayer()
-        trailerMuted = true
-        trailerFirstFrame = false
-        val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
-            // Standalone unauthenticated player: no Jio credentials, no audio focus steal while muted.
-            setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, false)
-            volume = 0f
-            setMediaItem(androidx.media3.common.MediaItem.fromUri(trailerUrl))
-            playWhenReady = true
-            prepare()
-        }
-        val listener = object : androidx.media3.common.Player.Listener {
-            override fun onRenderedFirstFrame() {
-                trailerFirstFrame = true
-            }
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
-                    trailerEnded = true
-                    releaseTrailerPlayer()
-                }
-            }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                trailerFailed = true
-                releaseTrailerPlayer()
-            }
-        }
-        player.addListener(listener)
-        activeTrailerPlayer = player
+        if (!heroVisible || !lifecycleStarted || launchingPlayback) return@LaunchedEffect
+        trailerController.start(
+            url = trailerUrl,
+            isManualReplay = isManualReplay,
+            replayToken = trailerReplayToken,
+            allowResumeInterrupted = tv,
+        )
     }
 
-    LaunchedEffect(activeTrailerPlayer, trailerMuted) {
-        activeTrailerPlayer?.let { p ->
-            p.volume = if (trailerMuted) 0f else 1f
-        }
-    }
-
-    val muteVisible = activeTrailerPlayer != null && trailerFirstFrame && !trailerEnded && !trailerFailed
+    val trailerPlaying = trailerState.active && !trailerState.ended && !trailerState.failed
+    val trailerMuted = trailerState.muted
+    val muteVisible = trailerState.controlsVisible
+    val tvBannerAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (muteVisible) 0f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(400),
+        label = "tvBannerAlpha",
+    )
     LaunchedEffect(muteVisible) {
         if (!muteVisible && muteHadFocus) {
             muteHadFocus = false
@@ -1212,11 +1283,495 @@ private fun OttDetailsOverlay(
         Modifier
             .fillMaxSize()
             .background(c.bg)
-            .focusGroup(),
+            .focusGroup()
+            .onSizeChanged { viewportHeightPx = it.height },
     ) {
-        val compact = !tv && maxWidth < 520.dp
-        val hPad = if (tv) 32.dp else 18.dp
+        val compact = com.fenyx.jtv.data.OttContentMetadataRepository.isCompactDetailsLayout(
+            isTv = tv,
+            widthDp = maxWidth.value,
+        )
+        val hPad = if (tv) 32.dp else if (compact) 16.dp else 18.dp
         val collapsedMaxLines = if (compact) 3 else 4
+
+        // Priority 1: persisted Media3 tracks, 2: catalogue audioLanguages, 3: in-memory Media3 tracks.
+        val verifiedLanguages = remember(item.providerId, item.contentId, item.id, item.audioLanguages, learnedLanguages) {
+            learnedLanguages.ifEmpty {
+                item.audioLanguages.ifEmpty { com.fenyx.jtv.data.OttRepository.getLearnedAudioLanguages(item) }
+            }
+        }
+        val primaryMetaLang = metadata?.primaryLanguage?.takeIf { it.isNotBlank() }
+        val effectiveYear = metadata?.year?.takeIf { it.isNotBlank() }
+        val effectiveRating = metadata?.maturityRating ?: item.contentRating
+        val effectiveDuration = metadata?.durationText ?: item.durationText
+        val effectiveGenres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: item.genres
+        val effectiveProvider = metadata?.provider ?: provider?.name
+        val effectiveDescription = metadata?.description ?: item.description
+        val directors = metadata?.directors.orEmpty()
+        val cast = metadata?.cast.orEmpty()
+        val eligibleResume = savedProgress?.takeIf {
+            com.fenyx.jtv.data.OttWatchProgressStore.isEligibleForContinueWatching(it)
+        }
+        // Do NOT automatically force metadata.primaryLanguage as the playback preference.
+        var selectedAudioLang by remember(item.providerId, item.id, savedProgress?.selectedAudioLanguage, verifiedLanguages) {
+            mutableStateOf(
+                savedProgress?.selectedAudioLanguage?.takeIf { saved ->
+                    verifiedLanguages.isEmpty() || verifiedLanguages.any { it.code == saved }
+                }
+                    ?: verifiedLanguages.firstOrNull { it.isOriginal }?.code
+                    ?: verifiedLanguages.firstOrNull()?.code
+            )
+        }
+        // Avoid repeating a single language in both meta line and chip/Audio row.
+        val metaParts = buildList {
+            if (compact) effectiveYear?.let { add(it) }
+            effectiveRating?.let { add(it) }
+            effectiveDuration?.let { add(it) }
+            if (!compact && verifiedLanguages.size > 1) {
+                add(
+                    androidx.compose.ui.res.pluralStringResource(
+                        R.plurals.ott_languages_count,
+                        verifiedLanguages.size,
+                        verifiedLanguages.size,
+                    )
+                )
+            }
+            effectiveProvider?.let { add(it) }
+        }.distinct()
+
+        val downTarget = if (relatedItems.isNotEmpty()) relatedRowFocusRequester else FocusRequester.Cancel
+        val primaryLabel = when {
+            launchingPlayback -> stringResource(R.string.ott_starting)
+            eligibleResume != null -> stringResource(
+                R.string.ott_resume_from,
+                com.fenyx.jtv.data.OttWatchProgressStore.formatResumeTimestamp(eligibleResume.positionMs),
+            )
+            else -> stringResource(R.string.ott_watch_now)
+        }
+        val showTrailerButton = trailerUrl != null && !trailerPlaying
+        val primaryBtn: @Composable (Modifier) -> Unit = { mod ->
+            JtvClickable(
+                onClick = {
+                    if (!launchingPlayback) {
+                        launchingPlayback = true
+                        releaseTrailerPlayer()
+                        onWatchNow(selectedAudioLang, false, eligibleResume?.positionMs ?: -1L)
+                    }
+                },
+                container = c.acc,
+                focusedContainer = c.inv,
+                modifier = mod
+                    .heightIn(min = if (compact) 48.dp else 44.dp)
+                    .focusRequester(watchFocusRequester)
+                    .focusProperties {
+                        up = if (muteVisible) muteFocusRequester else backFocusRequester
+                        left = FocusRequester.Cancel
+                        right = if (compact) FocusRequester.Cancel else backFocusRequester
+                        down = downTarget
+                    },
+            ) { focused ->
+                Row(
+                    Modifier.align(Alignment.Center).padding(horizontal = if (compact) 14.dp else 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (launchingPlayback) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = if (focused) c.invTx else c.accTx,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = if (focused) c.invTx else c.accTx,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        primaryLabel,
+                        style = textStyle(14.sp, FontWeight.Bold),
+                        color = if (focused) c.invTx else c.accTx,
+                        maxLines = if (compact) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        val restartBtn: @Composable (Modifier) -> Unit = { mod ->
+            JtvClickable(
+                onClick = {
+                    if (!launchingPlayback) {
+                        launchingPlayback = true
+                        releaseTrailerPlayer()
+                        onWatchNow(selectedAudioLang, true, -1L)
+                    }
+                },
+                container = c.s2,
+                focusedContainer = c.inv,
+                modifier = mod.heightIn(min = 44.dp),
+            ) { focused ->
+                Text(
+                    stringResource(R.string.ott_play_from_beginning),
+                    style = textStyle(13.sp, FontWeight.SemiBold),
+                    color = if (focused) c.invTx else c.tx,
+                    maxLines = if (compact) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = if (compact) 14.dp else 16.dp, vertical = 10.dp),
+                )
+            }
+        }
+        val backBtn: @Composable (Modifier) -> Unit = { mod ->
+            JtvClickable(
+                onClick = {
+                    releaseTrailerPlayer()
+                    onBack()
+                },
+                container = c.s2,
+                focusedContainer = c.inv,
+                modifier = mod
+                    .heightIn(min = 44.dp)
+                    .focusRequester(backFocusRequester)
+                    .focusProperties {
+                        up = FocusRequester.Cancel
+                        left = if (!compact && item.isDirectlyPlayable) watchFocusRequester else FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                        down = if (muteVisible) muteFocusRequester else downTarget
+                    },
+            ) { focused ->
+                Text(
+                    stringResource(R.string.common_back),
+                    style = textStyle(14.sp, FontWeight.SemiBold),
+                    color = if (focused) c.invTx else c.tx,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+        }
+        val trailerBtn: @Composable (Modifier) -> Unit = { mod ->
+            JtvClickable(
+                onClick = {
+                    trailerController.prepareReplay()
+                    trailerReplayToken++
+                    if (scrollState.value > 0) {
+                        coroutineScope.launch { scrollState.animateScrollTo(0) }
+                    }
+                },
+                container = c.s2,
+                focusedContainer = c.inv,
+                modifier = mod.heightIn(min = 44.dp),
+            ) { focused ->
+                Text(
+                    stringResource(if (trailerState.ended || trailerReplayToken > 0) R.string.ott_trailer_replay else R.string.ott_watch_trailer),
+                    style = textStyle(13.sp, FontWeight.SemiBold),
+                    color = if (focused) c.invTx else c.tx,
+                    maxLines = if (compact) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = if (compact) 14.dp else 16.dp, vertical = 10.dp),
+                )
+            }
+        }
+        val muteButton: @Composable (Modifier) -> Unit = { mod ->
+            val muteLabel = stringResource(if (trailerMuted) R.string.ott_trailer_unmute else R.string.ott_trailer_mute)
+            JtvClickable(
+                onClick = { trailerController.setMuted(!trailerMuted) },
+                container = Color.Black.copy(alpha = 0.58f),
+                focusedContainer = c.inv,
+                shape = androidx.compose.foundation.shape.CircleShape,
+                modifier = mod
+                    .size(48.dp)
+                    .focusRequester(muteFocusRequester)
+                    .onFocusChanged { muteHadFocus = it.hasFocus }
+                    .focusProperties {
+                        up = if (tv) FocusRequester.Cancel else backFocusRequester
+                        down = if (item.isDirectlyPlayable) watchFocusRequester
+                            else if (relatedItems.isNotEmpty()) relatedRowFocusRequester else FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
+            ) { focused ->
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .border(
+                            width = if (focused) 2.dp else 1.dp,
+                            color = if (focused) c.acc else Color.White.copy(alpha = 0.45f),
+                            shape = androidx.compose.foundation.shape.CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    SpeakerIcon(
+                        muted = trailerMuted,
+                        tint = if (focused) c.invTx else Color.White,
+                        contentDescription = muteLabel,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        val metaRowContent: @Composable () -> Unit = {
+            if (metaParts.isNotEmpty() || isLoadingMetadata) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            metaParts.joinToString("  ·  "),
+                            style = textStyle(13.sp, FontWeight.SemiBold),
+                            color = c.acc,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (isLoadingMetadata) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            color = c.t2,
+                            strokeWidth = 1.5.dp,
+                        )
+                    }
+                }
+            }
+        }
+        val audioSectionContent: @Composable () -> Unit = {
+            if (verifiedLanguages.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.ott_audio_languages),
+                    style = textStyle(12.sp, FontWeight.SemiBold),
+                    color = c.t2,
+                )
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(verifiedLanguages, key = { it.code }) { lang ->
+                        val isSelected = lang.code == selectedAudioLang
+                        val chipLabel = if (lang.isOriginal) {
+                            stringResource(R.string.ott_audio_original, lang.label)
+                        } else {
+                            lang.label
+                        }
+                        JtvClickable(
+                            onClick = { selectedAudioLang = lang.code },
+                            container = if (isSelected) c.acc else c.s2,
+                            focusedContainer = c.inv,
+                            modifier = Modifier.heightIn(min = 34.dp),
+                        ) { focused ->
+                            Text(
+                                chipLabel,
+                                style = textStyle(12.sp, if (isSelected) FontWeight.Bold else FontWeight.Medium),
+                                color = if (focused) c.invTx else if (isSelected) c.accTx else c.tx,
+                                maxLines = 1,
+                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            } else if (com.fenyx.jtv.data.OttContentMetadataRepository.shouldShowPrimaryAudioNote(verifiedLanguages.size, primaryMetaLang)) {
+                Text(
+                    stringResource(R.string.ott_audio_primary, primaryMetaLang!!),
+                    style = textStyle(12.sp, FontWeight.SemiBold),
+                    color = c.t2,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Info,
+                        contentDescription = null,
+                        tint = c.t3,
+                        modifier = Modifier.size(14.dp).padding(top = 1.dp),
+                    )
+                    Text(
+                        stringResource(R.string.ott_audio_primary_note),
+                        style = textStyle(11.sp),
+                        color = c.t3,
+                    )
+                }
+            } else {
+                Text(
+                    stringResource(R.string.ott_audio_languages),
+                    style = textStyle(12.sp, FontWeight.SemiBold),
+                    color = c.t2,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.ott_audio_during_playback),
+                    style = textStyle(12.sp),
+                    color = c.t3,
+                )
+            }
+        }
+        val progressSectionContent: @Composable (com.fenyx.jtv.data.OttWatchProgressEntry) -> Unit = { resume ->
+            val watchedStr = com.fenyx.jtv.data.OttWatchProgressStore.formatDurationShort(resume.positionMs)
+            val progressLabel = if (resume.remainingMs > 0L) {
+                val remStr = com.fenyx.jtv.data.OttWatchProgressStore.formatDurationShort(resume.remainingMs)
+                stringResource(R.string.ott_watched_remaining, watchedStr, remStr)
+            } else {
+                stringResource(R.string.ott_watched_only, watchedStr)
+            }
+            Text(progressLabel, style = textStyle(12.sp, FontWeight.SemiBold), color = c.t2)
+            if (resume.durationMs > 0L) {
+                Spacer(Modifier.height(5.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth(if (compact) 1f else 0.75f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(c.s2)
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(resume.progressFraction.coerceIn(0.03f, 1f))
+                            .background(c.acc)
+                    )
+                }
+            }
+        }
+        val descriptionSectionContent: @Composable () -> Unit = {
+            if (!effectiveDescription.isNullOrBlank()) {
+                Text(
+                    effectiveDescription,
+                    style = textStyle(14.sp),
+                    color = c.t2,
+                    maxLines = if (descExpanded) Int.MAX_VALUE else collapsedMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { res ->
+                        if (!descExpanded) descHasOverflow = res.hasVisualOverflow
+                    },
+                )
+                if (descHasOverflow || descExpanded) {
+                    Spacer(Modifier.height(4.dp))
+                    JtvClickable(
+                        onClick = { descExpanded = !descExpanded },
+                        container = Color.Transparent,
+                        focusedContainer = c.inv,
+                        modifier = Modifier.heightIn(min = 28.dp),
+                    ) { focused ->
+                        Text(
+                            stringResource(if (descExpanded) R.string.ott_show_less else R.string.ott_read_more),
+                            style = textStyle(12.sp, FontWeight.SemiBold),
+                            color = if (focused) c.invTx else c.acc,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        val creditsSectionContent: @Composable () -> Unit = {
+            if (directors.isNotEmpty()) {
+                Text(
+                    stringResource(
+                        if (directors.size == 1) R.string.ott_director else R.string.ott_directors,
+                        directors.joinToString(", "),
+                    ),
+                    style = textStyle(12.sp),
+                    color = c.t2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (cast.isNotEmpty()) {
+                if (directors.isNotEmpty()) Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.ott_cast, cast.joinToString(", ")),
+                    style = textStyle(12.sp),
+                    color = c.t2,
+                    maxLines = if (castExpanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { res -> if (!castExpanded) castHasOverflow = res.hasVisualOverflow },
+                )
+                if (castHasOverflow || castExpanded) {
+                    Spacer(Modifier.height(2.dp))
+                    JtvClickable(
+                        onClick = { castExpanded = !castExpanded },
+                        container = Color.Transparent,
+                        focusedContainer = c.inv,
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    ) { focused ->
+                        Text(
+                            stringResource(if (castExpanded) R.string.ott_show_less else R.string.ott_read_more),
+                            style = textStyle(11.sp, FontWeight.SemiBold),
+                            color = if (focused) c.invTx else c.acc,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (tv) {
+            OttTvDetailsLayout(
+                item = item,
+                viewMode = tvViewMode,
+                onChangeViewMode = { next ->
+                    if (next == OttTvViewMode.RECOMMENDATIONS) {
+                        trailerController.interruptAndRelease()
+                    }
+                    tvViewMode = next
+                },
+                heroArtwork = heroArtwork,
+                trailerPlayer = activeNativePlayer,
+                bannerAlpha = tvBannerAlpha,
+                muteVisible = muteVisible,
+                hasTrailer = trailerUrl != null,
+                trailerUiState = trailerState.uiState,
+                launchingPlayback = launchingPlayback,
+                isLoadingMetadata = isLoadingMetadata,
+                metadata = metadata,
+                effectiveYear = effectiveYear,
+                effectiveRating = effectiveRating,
+                effectiveDuration = effectiveDuration,
+                effectiveProvider = effectiveProvider,
+                effectiveGenres = effectiveGenres,
+                effectiveDescription = effectiveDescription,
+                directors = directors,
+                cast = cast,
+                verifiedLanguages = verifiedLanguages,
+                primaryMetaLang = primaryMetaLang,
+                selectedAudioLang = selectedAudioLang,
+                onSelectAudioLang = { selectedAudioLang = it },
+                eligibleResume = eligibleResume,
+                relatedItems = relatedItems,
+                watchFocusRequester = watchFocusRequester,
+                muteFocusRequester = muteFocusRequester,
+                backFocusRequester = backFocusRequester,
+                relatedRowFocusRequester = relatedRowFocusRequester,
+                onWatchNow = {
+                    if (!launchingPlayback) {
+                        launchingPlayback = true
+                        releaseTrailerPlayer()
+                        onWatchNow(selectedAudioLang, false, eligibleResume?.positionMs ?: -1L)
+                    }
+                },
+                onPlayFromBeginning = {
+                    if (!launchingPlayback) {
+                        launchingPlayback = true
+                        releaseTrailerPlayer()
+                        onWatchNow(selectedAudioLang, true, -1L)
+                    }
+                },
+                onReplayTrailer = {
+                    val url = trailerUrl ?: return@OttTvDetailsLayout
+                    val token = trailerController.beginManualStart() ?: return@OttTvDetailsLayout
+                    // Updating replayToken cancels any pending 3s autoplay LaunchedEffect immediately.
+                    trailerReplayToken = token
+                    trailerController.start(
+                        url = url,
+                        isManualReplay = true,
+                        replayToken = token,
+                        allowResumeInterrupted = false,
+                    )
+                },
+                onSelectRelated = onSelectRelated,
+                onBack = {
+                    releaseTrailerPlayer()
+                    onBack()
+                },
+                muteButton = muteButton,
+            )
+            return@BoxWithConstraints
+        }
 
         Column(
             Modifier
@@ -1224,126 +1779,105 @@ private fun OttDetailsOverlay(
                 .verticalScroll(scrollState)
                 .padding(bottom = 24.dp),
         ) {
-            // Content-driven hero section (no fixed height clipping variable descriptions/actions)
-            Box(Modifier.fillMaxWidth()) {
-                if (!heroArtwork.isNullOrBlank()) {
-                    AsyncImage(
-                        model = heroArtwork,
-                        contentDescription = item.title,
+            if (compact) {
+                // 1. Dedicated full-width 16:9 preview area (no text/metadata overlaid on video)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .aspectRatio(16f / 9f)
+                        .background(c.s1)
+                        .clip(RoundedCornerShape(0.dp))
+                        .onSizeChanged { previewHeightPx = it.height },
+                ) {
+                    if (!heroArtwork.isNullOrBlank()) {
+                        AsyncImage(
+                            model = heroArtwork,
+                            contentDescription = item.title,
+                            modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    val trailerPlayer = activeNativePlayer
+                    if (trailerPlayer != null) {
+                        InlineTrailerSurface(
+                            player = trailerPlayer,
+                            alpha = videoAlpha,
+                            fitVideo = true,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                    // Subtle bottom-edge blend only so video stays at normal brightness.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.30f)
+                            .align(Alignment.BottomCenter)
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    1.0f to c.bg,
+                                )
+                            )
+                    )
+                    // Top-right accessible Close button (48dp touch target)
+                    val closeLabel = stringResource(R.string.common_close)
+                    JtvClickable(
+                        onClick = {
+                            releaseTrailerPlayer()
+                            onBack()
+                        },
+                        container = Color.Black.copy(alpha = 0.56f),
+                        focusedContainer = c.inv,
+                        shape = androidx.compose.foundation.shape.CircleShape,
                         modifier = Modifier
-                            .matchParentSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                val trailerPlayer = activeTrailerPlayer
-                if (trailerPlayer != null) {
-                    InlineTrailerSurface(
-                        player = trailerPlayer,
-                        alpha = videoAlpha,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                }
-                // High-contrast scrim gradients in JTV background color
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to c.bg.copy(alpha = 0.96f),
-                                0.48f to c.bg.copy(alpha = 0.88f),
-                                0.82f to c.bg.copy(alpha = 0.55f),
-                                1.0f to c.bg.copy(alpha = 0.38f),
+                            .align(Alignment.TopEnd)
+                            .padding(top = 8.dp, end = 8.dp)
+                            .size(48.dp)
+                            .focusRequester(backFocusRequester),
+                    ) { focused ->
+                        Box(
+                            Modifier.fillMaxSize().semantics { contentDescription = closeLabel },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = if (focused) c.invTx else Color.White,
+                                modifier = Modifier.size(20.dp),
                             )
+                        }
+                    }
+                    // Bottom-right circular mute/unmute control (48dp touch target)
+                    if (muteVisible) {
+                        muteButton(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 10.dp, bottom = 10.dp),
                         )
-                )
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to c.bg.copy(alpha = 0.35f),
-                                0.55f to c.bg.copy(alpha = 0.72f),
-                                1.0f to c.bg,
-                            )
-                        )
-                )
+                    }
+                }
 
                 Column(
                     Modifier
-                        .fillMaxWidth(if (tv) 0.65f else 1f)
-                        .padding(horizontal = hPad, vertical = 20.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = hPad, vertical = 14.dp),
                 ) {
+                    // 2. Movie title
                     Text(
                         item.title,
-                        style = textStyle(if (tv) 26.sp else 22.sp, FontWeight.Bold),
+                        style = textStyle(22.sp, FontWeight.Bold),
                         color = c.tx,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    // Priority 1: persisted Media3 tracks, 2: catalogue audioLanguages, 3: in-memory Media3 tracks.
-                    val verifiedLanguages = remember(item.providerId, item.contentId, item.id, item.audioLanguages, learnedLanguages) {
-                        learnedLanguages.ifEmpty {
-                            item.audioLanguages.ifEmpty { com.fenyx.jtv.data.OttRepository.getLearnedAudioLanguages(item) }
-                        }
-                    }
-                    val primaryMetaLang = metadata?.primaryLanguage?.takeIf { it.isNotBlank() }
-                    val effectiveRating = metadata?.maturityRating ?: item.contentRating
-                    val effectiveDuration = metadata?.durationText ?: item.durationText
-                    val effectiveGenres = metadata?.genres?.takeIf { it.isNotEmpty() } ?: item.genres
-                    val effectiveProvider = metadata?.provider ?: provider?.name
-                    val effectiveDescription = metadata?.description ?: item.description
-                    // Avoid repeating a single language in both meta line and chip/Audio row.
-                    val metaParts = buildList {
-                        effectiveRating?.let { add(it) }
-                        effectiveDuration?.let { add(it) }
-                        if (verifiedLanguages.size > 1) {
-                            add(
-                                androidx.compose.ui.res.pluralStringResource(
-                                    R.plurals.ott_languages_count,
-                                    verifiedLanguages.size,
-                                    verifiedLanguages.size,
-                                )
-                            )
-                        }
-                        effectiveProvider?.let { add(it) }
-                    }.distinct()
-                    val eligibleResume = savedProgress?.takeIf {
-                        com.fenyx.jtv.data.OttWatchProgressStore.isEligibleForContinueWatching(it)
-                    }
-                    // Do NOT automatically force metadata.primaryLanguage as the playback preference.
-                    var selectedAudioLang by remember(item.providerId, item.id, savedProgress?.selectedAudioLanguage, verifiedLanguages) {
-                        mutableStateOf(
-                            savedProgress?.selectedAudioLanguage?.takeIf { saved ->
-                                verifiedLanguages.isEmpty() || verifiedLanguages.any { it.code == saved }
-                            }
-                                ?: verifiedLanguages.firstOrNull { it.isOriginal }?.code
-                                ?: verifiedLanguages.firstOrNull()?.code
-                        )
-                    }
+                    // 3. Year, maturity rating, duration and provider
                     if (metaParts.isNotEmpty() || isLoadingMetadata) {
                         Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (metaParts.isNotEmpty()) {
-                                Text(
-                                    metaParts.joinToString("  ·  "),
-                                    style = textStyle(13.sp, FontWeight.SemiBold),
-                                    color = c.acc,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                            }
-                            if (isLoadingMetadata) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(12.dp),
-                                    color = c.t2,
-                                    strokeWidth = 1.5.dp,
-                                )
-                            }
-                        }
+                        metaRowContent()
                     }
-
                     if (metadata?.hasConfirmedPartnerHandoff == true) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -1352,39 +1886,40 @@ private fun OttDetailsOverlay(
                             color = c.t2,
                         )
                     }
-
-                    if (!effectiveDescription.isNullOrBlank()) {
-                        Spacer(Modifier.height(10.dp))
+                    if (!item.isDirectlyPlayable) {
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            effectiveDescription,
-                            style = textStyle(14.sp),
+                            stringResource(R.string.ott_not_directly_playable),
+                            style = textStyle(12.sp),
                             color = c.t2,
-                            maxLines = if (descExpanded) Int.MAX_VALUE else collapsedMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { res ->
-                                if (!descExpanded) descHasOverflow = res.hasVisualOverflow
-                            },
                         )
-                        if (descHasOverflow || descExpanded) {
-                            Spacer(Modifier.height(4.dp))
-                            JtvClickable(
-                                onClick = { descExpanded = !descExpanded },
-                                container = Color.Transparent,
-                                focusedContainer = c.inv,
-                                modifier = Modifier.heightIn(min = 28.dp),
-                            ) { focused ->
-                                Text(
-                                    stringResource(if (descExpanded) R.string.ott_show_less else R.string.ott_read_more),
-                                    style = textStyle(12.sp, FontWeight.SemiBold),
-                                    color = if (focused) c.invTx else c.acc,
-                                    modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 4.dp, vertical = 2.dp),
-                                )
-                            }
+                    }
+
+                    // 4. Watch progress and remaining time
+                    if (eligibleResume != null) {
+                        Spacer(Modifier.height(12.dp))
+                        progressSectionContent(eligibleResume)
+                    }
+
+                    // 5 & 6. Watch Now / Resume primary + Play from beginning secondary
+                    if (item.isDirectlyPlayable) {
+                        Spacer(Modifier.height(14.dp))
+                        Column(
+                            Modifier.fillMaxWidth().focusGroup().focusRestorer(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            primaryBtn(Modifier.fillMaxWidth())
+                            if (eligibleResume != null) restartBtn(Modifier.fillMaxWidth())
                         }
                     }
 
+                    // 7. Audio languages and existing informational note
+                    Spacer(Modifier.height(16.dp))
+                    audioSectionContent()
+
+                    // 8. Genres
                     if (effectiveGenres.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
                         Text(
                             effectiveGenres.joinToString("  ·  "),
                             style = textStyle(13.sp, FontWeight.SemiBold),
@@ -1394,297 +1929,130 @@ private fun OttDetailsOverlay(
                         )
                     }
 
-                    val directors = metadata?.directors.orEmpty()
-                    if (directors.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(
-                                if (directors.size == 1) R.string.ott_director else R.string.ott_directors,
-                                directors.joinToString(", "),
-                            ),
-                            style = textStyle(12.sp),
-                            color = c.t2,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    // 9. Expandable description
+                    if (!effectiveDescription.isNullOrBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        descriptionSectionContent()
                     }
 
-                    val cast = metadata?.cast.orEmpty()
-                    if (cast.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.ott_cast, cast.joinToString(", ")),
-                            style = textStyle(12.sp),
-                            color = c.t2,
-                            maxLines = if (castExpanded) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { res -> if (!castExpanded) castHasOverflow = res.hasVisualOverflow },
-                        )
-                        if (castHasOverflow || castExpanded) {
-                            Spacer(Modifier.height(2.dp))
-                            JtvClickable(
-                                onClick = { castExpanded = !castExpanded },
-                                container = Color.Transparent,
-                                focusedContainer = c.inv,
-                                modifier = Modifier.heightIn(min = 26.dp),
-                            ) { focused ->
-                                Text(
-                                    stringResource(if (castExpanded) R.string.ott_show_less else R.string.ott_read_more),
-                                    style = textStyle(11.sp, FontWeight.SemiBold),
-                                    color = if (focused) c.invTx else c.acc,
-                                    modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 4.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    if (!item.isDirectlyPlayable) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.ott_not_directly_playable),
-                            style = textStyle(12.sp),
-                            color = c.t2,
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-                    if (verifiedLanguages.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.ott_audio_languages),
-                            style = textStyle(12.sp, FontWeight.SemiBold),
-                            color = c.t2,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(verifiedLanguages, key = { it.code }) { lang ->
-                                val isSelected = lang.code == selectedAudioLang
-                                val chipLabel = if (lang.isOriginal) {
-                                    stringResource(R.string.ott_audio_original, lang.label)
-                                } else {
-                                    lang.label
-                                }
-                                JtvClickable(
-                                    onClick = { selectedAudioLang = lang.code },
-                                    container = if (isSelected) c.acc else c.s2,
-                                    focusedContainer = c.inv,
-                                    modifier = Modifier.heightIn(min = 34.dp),
-                                ) { focused ->
-                                    Text(
-                                        chipLabel,
-                                        style = textStyle(12.sp, if (isSelected) FontWeight.Bold else FontWeight.Medium),
-                                        color = if (focused) c.invTx else if (isSelected) c.accTx else c.tx,
-                                        maxLines = 1,
-                                        modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
-                    } else if (com.fenyx.jtv.data.OttContentMetadataRepository.shouldShowPrimaryAudioNote(verifiedLanguages.size, primaryMetaLang)) {
-                        Text(
-                            stringResource(R.string.ott_audio_primary, primaryMetaLang!!),
-                            style = textStyle(12.sp, FontWeight.SemiBold),
-                            color = c.t2,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.Info,
-                                contentDescription = null,
-                                tint = c.t3,
-                                modifier = Modifier.size(14.dp).padding(top = 1.dp),
-                            )
-                            Text(
-                                stringResource(R.string.ott_audio_primary_note),
-                                style = textStyle(11.sp),
-                                color = c.t3,
-                            )
-                        }
-                    } else {
-                        Text(
-                            stringResource(R.string.ott_audio_languages),
-                            style = textStyle(12.sp, FontWeight.SemiBold),
-                            color = c.t2,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.ott_audio_during_playback),
-                            style = textStyle(12.sp),
-                            color = c.t3,
-                        )
-                    }
-
-                    if (eligibleResume != null) {
+                    // 10. Director and cast
+                    if (directors.isNotEmpty() || cast.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        val watchedStr = com.fenyx.jtv.data.OttWatchProgressStore.formatDurationShort(eligibleResume.positionMs)
-                        val progressLabel = if (eligibleResume.remainingMs > 0L) {
-                            val remStr = com.fenyx.jtv.data.OttWatchProgressStore.formatDurationShort(eligibleResume.remainingMs)
-                            stringResource(R.string.ott_watched_remaining, watchedStr, remStr)
-                        } else {
-                            stringResource(R.string.ott_watched_only, watchedStr)
-                        }
-                        Text(progressLabel, style = textStyle(12.sp, FontWeight.SemiBold), color = c.t2)
-                        if (eligibleResume.durationMs > 0L) {
-                            Spacer(Modifier.height(5.dp))
-                            Box(
-                                Modifier
-                                    .fillMaxWidth(if (compact) 1f else 0.75f)
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(c.s2)
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(eligibleResume.progressFraction.coerceIn(0.03f, 1f))
-                                        .background(c.acc)
-                                )
-                            }
-                        }
+                        creditsSectionContent()
                     }
 
-                    Spacer(Modifier.height(16.dp))
-                    val downTarget = if (relatedItems.isNotEmpty()) relatedRowFocusRequester else FocusRequester.Cancel
-                    val primaryLabel = when {
-                        launchingPlayback -> stringResource(R.string.ott_starting)
-                        eligibleResume != null -> stringResource(
-                            R.string.ott_resume_from,
-                            com.fenyx.jtv.data.OttWatchProgressStore.formatResumeTimestamp(eligibleResume.positionMs),
+                    // 11. Trailer replay action when applicable (hidden while actively playing)
+                    if (showTrailerButton) {
+                        Spacer(Modifier.height(14.dp))
+                        trailerBtn(Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                // TV & wide tablet: cinematic full-bleed background hero layout
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { previewHeightPx = it.height },
+                ) {
+                    if (!heroArtwork.isNullOrBlank()) {
+                        AsyncImage(
+                            model = heroArtwork,
+                            contentDescription = item.title,
+                            modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.Crop,
                         )
-                        else -> stringResource(R.string.ott_watch_now)
                     }
-                    val primaryBtn: @Composable (Modifier) -> Unit = { mod ->
-                        JtvClickable(
-                            onClick = {
-                                if (!launchingPlayback) {
-                                    launchingPlayback = true
-                                    releaseTrailerPlayer()
-                                    onWatchNow(selectedAudioLang, false, eligibleResume?.positionMs ?: -1L)
-                                }
-                            },
-                            container = c.acc,
-                            focusedContainer = c.inv,
-                            modifier = mod
-                                .heightIn(min = 44.dp)
-                                .focusRequester(watchFocusRequester)
-                                .focusProperties {
-                                    up = if (muteVisible) muteFocusRequester else backFocusRequester
-                                    left = FocusRequester.Cancel
-                                    right = if (compact) FocusRequester.Cancel else backFocusRequester
-                                    down = downTarget
-                                },
-                        ) { focused ->
-                            Row(
-                                Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                if (launchingPlayback) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        color = if (focused) c.invTx else c.accTx,
-                                        strokeWidth = 2.dp,
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        tint = if (focused) c.invTx else c.accTx,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                Text(
-                                    primaryLabel,
-                                    style = textStyle(14.sp, FontWeight.Bold),
-                                    color = if (focused) c.invTx else c.accTx,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                    val trailerPlayer = activeNativePlayer
+                    if (trailerPlayer != null) {
+                        InlineTrailerSurface(
+                            player = trailerPlayer,
+                            alpha = videoAlpha,
+                            fitVideo = false,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                    }
+                    // High-contrast scrim gradients in JTV background color
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.0f to c.bg.copy(alpha = 0.96f),
+                                    0.48f to c.bg.copy(alpha = 0.88f),
+                                    0.82f to c.bg.copy(alpha = 0.55f),
+                                    1.0f to c.bg.copy(alpha = 0.38f),
                                 )
-                            }
-                        }
-                    }
-                    val restartBtn: @Composable (Modifier) -> Unit = { mod ->
-                        JtvClickable(
-                            onClick = {
-                                if (!launchingPlayback) {
-                                    launchingPlayback = true
-                                    releaseTrailerPlayer()
-                                    onWatchNow(selectedAudioLang, true, -1L)
-                                }
-                            },
-                            container = c.s2,
-                            focusedContainer = c.inv,
-                            modifier = mod.heightIn(min = 44.dp),
-                        ) { focused ->
-                            Text(
-                                stringResource(R.string.ott_play_from_beginning),
-                                style = textStyle(13.sp, FontWeight.SemiBold),
-                                color = if (focused) c.invTx else c.tx,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp, vertical = 10.dp),
                             )
-                        }
-                    }
-                    val backBtn: @Composable (Modifier) -> Unit = { mod ->
-                        JtvClickable(
-                            onClick = onBack,
-                            container = c.s2,
-                            focusedContainer = c.inv,
-                            modifier = mod
-                                .heightIn(min = 44.dp)
-                                .focusRequester(backFocusRequester)
-                                .focusProperties {
-                                    up = FocusRequester.Cancel
-                                    left = if (!compact && item.isDirectlyPlayable) watchFocusRequester else FocusRequester.Cancel
-                                    right = FocusRequester.Cancel
-                                    down = if (muteVisible) muteFocusRequester else downTarget
-                                },
-                        ) { focused ->
-                            Text(
-                                stringResource(R.string.common_back),
-                                style = textStyle(14.sp, FontWeight.SemiBold),
-                                color = if (focused) c.invTx else c.tx,
-                                maxLines = 1,
-                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 10.dp),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.0f to c.bg.copy(alpha = 0.35f),
+                                    0.55f to c.bg.copy(alpha = 0.72f),
+                                    1.0f to c.bg,
+                                )
                             )
-                        }
-                    }
+                    )
 
-                    val trailerBtn: @Composable (Modifier) -> Unit = { mod ->
-                        JtvClickable(
-                            onClick = {
-                                trailerEnded = false
-                                trailerFailed = false
-                                trailerReplayToken++
-                            },
-                            container = c.s2,
-                            focusedContainer = c.inv,
-                            modifier = mod.heightIn(min = 44.dp),
-                        ) { focused ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth(if (tv) 0.65f else 1f)
+                            .padding(horizontal = hPad, vertical = 20.dp),
+                    ) {
+                        Text(
+                            item.title,
+                            style = textStyle(if (tv) 26.sp else 22.sp, FontWeight.Bold),
+                            color = c.tx,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (metaParts.isNotEmpty() || isLoadingMetadata) {
+                            Spacer(Modifier.height(6.dp))
+                            metaRowContent()
+                        }
+                        if (metadata?.hasConfirmedPartnerHandoff == true) {
+                            Spacer(Modifier.height(6.dp))
                             Text(
-                                stringResource(if (trailerEnded || trailerReplayToken > 0) R.string.ott_trailer_replay else R.string.ott_watch_trailer),
-                                style = textStyle(13.sp, FontWeight.SemiBold),
-                                color = if (focused) c.invTx else c.tx,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp, vertical = 10.dp),
+                                stringResource(R.string.ott_partner_app_hint),
+                                style = textStyle(12.sp, FontWeight.SemiBold),
+                                color = c.t2,
                             )
                         }
-                    }
-                    if (compact) {
-                        Column(
-                            Modifier.fillMaxWidth().focusGroup().focusRestorer(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (item.isDirectlyPlayable) primaryBtn(Modifier.fillMaxWidth())
-                            if (item.isDirectlyPlayable && eligibleResume != null) restartBtn(Modifier.fillMaxWidth())
-                            if (trailerUrl != null) trailerBtn(Modifier.fillMaxWidth())
-                            backBtn(Modifier.fillMaxWidth())
+                        if (!effectiveDescription.isNullOrBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            descriptionSectionContent()
                         }
-                    } else {
+                        if (effectiveGenres.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                effectiveGenres.joinToString("  ·  "),
+                                style = textStyle(13.sp, FontWeight.SemiBold),
+                                color = c.tx,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (directors.isNotEmpty() || cast.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            creditsSectionContent()
+                        }
+                        if (!item.isDirectlyPlayable) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                stringResource(R.string.ott_not_directly_playable),
+                                style = textStyle(12.sp),
+                                color = c.t2,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        audioSectionContent()
+                        if (eligibleResume != null) {
+                            Spacer(Modifier.height(12.dp))
+                            progressSectionContent(eligibleResume)
+                        }
+                        Spacer(Modifier.height(16.dp))
                         Row(
                             Modifier.focusGroup().focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1692,58 +2060,25 @@ private fun OttDetailsOverlay(
                         ) {
                             if (item.isDirectlyPlayable) primaryBtn(Modifier)
                             if (item.isDirectlyPlayable && eligibleResume != null) restartBtn(Modifier)
-                            if (trailerUrl != null) trailerBtn(Modifier)
+                            if (showTrailerButton) trailerBtn(Modifier)
                             backBtn(Modifier)
                         }
                     }
-                }
 
-                // Top-right circular mute/unmute control (48dp touch target, TV focusable)
-                if (muteVisible) {
-                    val muteLabel = stringResource(if (trailerMuted) R.string.ott_trailer_unmute else R.string.ott_trailer_mute)
-                    JtvClickable(
-                        onClick = { trailerMuted = !trailerMuted },
-                        container = Color.Black.copy(alpha = 0.58f),
-                        focusedContainer = c.inv,
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 14.dp, end = if (tv) 28.dp else 14.dp)
-                            .size(48.dp)
-                            .focusRequester(muteFocusRequester)
-                            .onFocusChanged { muteHadFocus = it.hasFocus }
-                            .focusProperties {
-                                up = backFocusRequester
-                                down = if (item.isDirectlyPlayable) watchFocusRequester
-                                    else if (relatedItems.isNotEmpty()) relatedRowFocusRequester else FocusRequester.Cancel
-                                left = FocusRequester.Cancel
-                                right = FocusRequester.Cancel
-                            },
-                    ) { focused ->
-                        Box(
+                    // Top-right circular mute/unmute control (48dp touch target, TV focusable)
+                    if (muteVisible) {
+                        muteButton(
                             Modifier
-                                .fillMaxSize()
-                                .border(
-                                    width = if (focused) 2.dp else 1.dp,
-                                    color = if (focused) c.acc else Color.White.copy(alpha = 0.45f),
-                                    shape = androidx.compose.foundation.shape.CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SpeakerIcon(
-                                muted = trailerMuted,
-                                tint = if (focused) c.invTx else Color.White,
-                                contentDescription = muteLabel,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                                .align(Alignment.TopEnd)
+                                .padding(top = 14.dp, end = if (tv) 28.dp else 14.dp),
+                        )
                     }
                 }
             }
 
             if (relatedItems.isNotEmpty()) {
                 val upFromRelated = if (item.isDirectlyPlayable) watchFocusRequester else backFocusRequester
-                Column(Modifier.fillMaxWidth().padding(horizontal = if (tv) 32.dp else 18.dp, vertical = 14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = hPad, vertical = 14.dp)) {
                     Text(
                         stringResource(R.string.ott_more_like_this),
                         style = textStyle(16.sp, FontWeight.Bold),
@@ -1779,23 +2114,33 @@ private fun OttDetailsOverlay(
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun InlineTrailerSurface(
+internal fun InlineTrailerSurface(
     player: androidx.media3.exoplayer.ExoPlayer,
     alpha: Float,
     modifier: Modifier = Modifier,
+    fitVideo: Boolean = false,
 ) {
+    val desiredResize = if (fitVideo) {
+        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+    } else {
+        androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+    }
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { ctx ->
             androidx.media3.ui.PlayerView(ctx).apply {
                 useController = false
-                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                resizeMode = desiredResize
                 setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                 this.player = player
             }
         },
         update = { view ->
             if (view.player !== player) view.player = player
+            if (view.resizeMode != desiredResize) view.resizeMode = desiredResize
             view.alpha = alpha
+        },
+        onRelease = { view ->
+            view.player = null
         },
         modifier = modifier,
     )

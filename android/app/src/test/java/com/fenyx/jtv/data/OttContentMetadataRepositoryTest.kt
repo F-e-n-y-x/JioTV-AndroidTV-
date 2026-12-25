@@ -213,4 +213,160 @@ class OttContentMetadataRepositoryTest {
         assertNull(fromDisk.data.trailerUrls)
         assertTrue(fromDisk.data.hasTrailerHint)
     }
+
+    @Test
+    fun previewVisibility_compactBreakpoint_andNoRepeatAutoplayAfterScroll() {
+        // Compact layout breakpoint: phones & narrow tablet panes (<600dp), never TV.
+        assertTrue(OttContentMetadataRepository.isCompactDetailsLayout(isTv = false, widthDp = 320f))
+        assertTrue(OttContentMetadataRepository.isCompactDetailsLayout(isTv = false, widthDp = 360f))
+        assertTrue(OttContentMetadataRepository.isCompactDetailsLayout(isTv = false, widthDp = 411f))
+        assertTrue(OttContentMetadataRepository.isCompactDetailsLayout(isTv = false, widthDp = 599f))
+        assertFalse(OttContentMetadataRepository.isCompactDetailsLayout(isTv = false, widthDp = 600f))
+        assertFalse(OttContentMetadataRepository.isCompactDetailsLayout(isTv = true, widthDp = 411f))
+
+        // Viewport-relative bounds visibility (default minVisibleFraction = 0.25f)
+        assertTrue(OttContentMetadataRepository.isPreviewVisibleInViewport(0f, 200f, 0f, 800f))
+        assertTrue(OttContentMetadataRepository.isPreviewVisibleInViewport(-150f, 50f, 0f, 800f)) // exactly 25% visible
+        assertFalse(OttContentMetadataRepository.isPreviewVisibleInViewport(-151f, 49f, 0f, 800f)) // <25% visible
+        assertFalse(OttContentMetadataRepository.isPreviewVisibleInViewport(-300f, -100f, 0f, 800f)) // completely above
+        assertFalse(OttContentMetadataRepository.isPreviewVisibleInViewport(810f, 1010f, 0f, 800f)) // completely below
+        assertFalse(OttContentMetadataRepository.isPreviewVisibleInViewport(Float.NaN, 200f, 0f, 800f))
+        assertFalse(OttContentMetadataRepository.isPreviewVisibleInViewport(100f, 100f, 0f, 800f))
+
+        // Prevent repeated autoplay after scrolling back up, while allowing manual replay.
+        assertTrue(
+            OttContentMetadataRepository.shouldStartTrailerPlayback(
+                isKeepAliveEligible = true,
+                hasTrailerUrl = true,
+                alreadyPlayingThisToken = false,
+                isManualReplay = false,
+                hasAutoplayed = false,
+            )
+        )
+        assertFalse(
+            OttContentMetadataRepository.shouldStartTrailerPlayback(
+                isKeepAliveEligible = true,
+                hasTrailerUrl = true,
+                alreadyPlayingThisToken = false,
+                isManualReplay = false,
+                hasAutoplayed = true,
+            )
+        )
+        assertTrue(
+            OttContentMetadataRepository.shouldStartTrailerPlayback(
+                isKeepAliveEligible = true,
+                hasTrailerUrl = true,
+                alreadyPlayingThisToken = false,
+                isManualReplay = true,
+                hasAutoplayed = true,
+            )
+        )
+        assertFalse(
+            OttContentMetadataRepository.shouldStartTrailerPlayback(
+                isKeepAliveEligible = true,
+                hasTrailerUrl = true,
+                alreadyPlayingThisToken = true,
+                isManualReplay = false,
+                hasAutoplayed = true,
+            )
+        )
+    }
+
+    @Test
+    fun trailerController_lifecycle_unmutedOffscreen_noRepeat_replay_rapidScroll_andDisposal() {
+        class FakeHandle(var throwOnStop: Boolean = false) : TrailerPlayerHandle {
+            var mutedState = true
+            var silenced = false
+            var stopped = false
+            var released = false
+            var onFirstFrame: (() -> Unit)? = null
+            var onEnded: (() -> Unit)? = null
+            var onError: (() -> Unit)? = null
+            override fun setMuted(muted: Boolean) { this.mutedState = muted }
+            override fun silence() { silenced = true; mutedState = true }
+            override fun stop() {
+                stopped = true
+                if (throwOnStop) throw IllegalStateException("stop failed")
+            }
+            override fun release() { released = true }
+        }
+
+        val created = mutableListOf<FakeHandle>()
+        var nextThrowOnStop = false
+        val controller = OttTrailerController(
+            createPlayer = { _, ff, ended, err ->
+                FakeHandle(throwOnStop = nextThrowOnStop).also {
+                    it.onFirstFrame = ff
+                    it.onEnded = ended
+                    it.onError = err
+                    created.add(it)
+                }
+            }
+        )
+
+        // 1. Visible -> playing -> unmuted -> fully offscreen -> silenced, stopped, released, UI synced.
+        controller.resetForTitle("200140:hotspot2")
+        assertTrue(controller.start("https://example.invalid/t.m3u8", isManualReplay = false, replayToken = 0))
+        assertEquals(1, created.size)
+        val p1 = created[0]
+        p1.onFirstFrame?.invoke()
+        assertTrue(controller.state.controlsVisible)
+        assertFalse(controller.state.showTrailerButton)
+
+        controller.setMuted(false)
+        assertFalse(p1.mutedState)
+        assertFalse(controller.state.muted)
+
+        // Scroll completely offscreen (stop throws to prove release() still executes unconditionally!)
+        nextThrowOnStop = false
+        p1.throwOnStop = true
+        controller.release()
+        assertTrue("must silence player on offscreen", p1.silenced)
+        assertTrue("must stop player on offscreen", p1.stopped)
+        assertTrue("must release player even if stop() throws", p1.released)
+        assertTrue("audio must be muted after release", p1.mutedState)
+        assertFalse(controller.state.active)
+        assertFalse(controller.state.controlsVisible)
+        assertTrue(controller.state.showTrailerButton)
+
+        // 2. Scroll back -> no automatic restart.
+        assertFalse(controller.start("https://example.invalid/t.m3u8", isManualReplay = false, replayToken = 0))
+        assertEquals(1, created.size)
+
+        // 3. Manual replay -> visible -> playing (single new instance).
+        controller.prepareReplay()
+        assertTrue(controller.start("https://example.invalid/t.m3u8", isManualReplay = true, replayToken = 1))
+        assertEquals(2, created.size)
+        val p2 = created[1]
+        assertTrue(controller.state.active)
+        assertEquals(OttTrailerController.TrailerUiState.LOADING, controller.state.uiState)
+        assertTrue(controller.state.showTrailerButton)
+        p2.onFirstFrame?.invoke()
+        assertEquals(OttTrailerController.TrailerUiState.PLAYING, controller.state.uiState)
+        assertFalse(controller.state.showTrailerButton)
+
+        // 4. Stale listener from p1 cannot corrupt p2.
+        p1.onEnded?.invoke()
+        assertTrue(controller.state.active)
+        assertFalse(p2.released)
+
+        // 5. Rapid re-start / duplicate token cannot create duplicate players.
+        assertFalse(controller.start("https://example.invalid/t.m3u8", isManualReplay = true, replayToken = 1))
+        assertEquals(2, created.size)
+
+        // 6. Rapid scroll offscreen -> back (even with same manual replay token!) -> no automatic restart.
+        controller.release()
+        assertTrue(p2.silenced && p2.stopped && p2.released)
+        assertFalse(controller.start("https://example.invalid/t.m3u8", isManualReplay = true, replayToken = 1))
+        assertEquals(2, created.size)
+
+        // 7. Navigation away / disposal releases everything and resets state.
+        controller.prepareReplay()
+        assertTrue(controller.start("https://example.invalid/t.m3u8", isManualReplay = true, replayToken = 2))
+        val p3 = created[2]
+        controller.releaseAll()
+        assertTrue(p3.silenced && p3.stopped && p3.released)
+        assertFalse(controller.state.active)
+        assertEquals(3, created.size)
+    }
 }

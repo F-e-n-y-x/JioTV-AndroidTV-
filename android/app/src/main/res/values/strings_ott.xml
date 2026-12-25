@@ -33,6 +33,7 @@
     <string name="ott_starting">Starting…</string>
     <string name="ott_watch_now">Watch Now</string>
     <string name="ott_more_like_this">More Like This</string>
+    <string name="ott_credits">Cast &amp; Crew</string>
     <string name="ott_audio_languages">Audio Languages</string>
     <string name="ott_audio_during_playback">Audio languages available during playback</string>
     <string name="ott_audio_original">%1$s (Original)</string>

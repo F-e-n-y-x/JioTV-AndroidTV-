@@ -33,6 +33,7 @@
     <string name="ott_starting">शुरू हो रहा है…</string>
     <string name="ott_watch_now">अभी देखें</string>
     <string name="ott_more_like_this">इस जैसी और</string>
+    <string name="ott_credits">कलाकार और क्रू</string>
     <string name="ott_audio_languages">ऑडियो भाषाएँ</string>
     <string name="ott_audio_during_playback">प्लेबैक के दौरान ऑडियो भाषाएँ उपलब्ध होंगी</string>
     <string name="ott_audio_original">%1$s (मूल)</string>
