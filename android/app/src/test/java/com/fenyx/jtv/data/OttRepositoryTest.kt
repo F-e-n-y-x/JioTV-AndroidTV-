@@ -1625,4 +1625,192 @@ class OttRepositoryTest {
         assertTrue(single[0].isOriginal)
         assertTrue(OttRepository.parseOttAudioLanguages(emptyMap(), null, null).isEmpty())
     }
+
+    @Test
+    fun scopedHeadersAndRedirects_withholdCredentialsAndCookiesFromUnrelatedHosts() {
+        val rawHeaders = mapOf(
+            "User-Agent" to "plaYtv/7.1.8",
+            "accesstoken" to "tok_syn_1",
+            "ssotoken" to "sso_syn_2",
+            "crmid" to "crm_syn_3",
+            "nv-authorizations" to "nv_syn_4",
+            "Cookie" to "__hdnea__=st=1~exp=9999999999~hmac=syn",
+            "X-Custom" to "keep",
+        )
+        // Same non-Jio source host: Cookie allowed, Jio auth headers stripped; partner DRM header kept for license call.
+        val sameHost = OttRepository.filterScopedRequestHeaders(
+            targetUrl = "https://partner-cdn.example/seg1.m4s",
+            headers = rawHeaders,
+            sourceHost = "partner-cdn.example",
+        )
+        assertTrue(sameHost.containsKey("Cookie"))
+        assertEquals("keep", sameHost["X-Custom"])
+        assertFalse(sameHost.containsKey("accesstoken"))
+        assertFalse(sameHost.containsKey("ssotoken"))
+        assertEquals("nv_syn_4", sameHost["nv-authorizations"])
+
+        // Unrelated third-party host: BOTH Cookie and all Jio auth headers stripped; partner license header preserved.
+        val unrelated = OttRepository.filterScopedRequestHeaders(
+            targetUrl = "https://other.example/key.bin",
+            headers = rawHeaders,
+            sourceHost = "partner-cdn.example",
+        )
+        assertFalse(unrelated.containsKey("Cookie"))
+        assertFalse(unrelated.containsKey("accesstoken"))
+        assertFalse(unrelated.containsKey("ssotoken"))
+        assertFalse(unrelated.containsKey("crmid"))
+        assertEquals("nv_syn_4", unrelated["nv-authorizations"])
+        assertEquals("keep", unrelated["X-Custom"])
+
+        // Trusted Jio host: allowed.
+        assertTrue(OttRepository.shouldSendScopedHdnea("https://jiotvbpkmob.cdn.jio.com/a.m3u8", "partner-cdn.example"))
+        assertFalse(OttRepository.shouldSendScopedHdnea("https://other.example/a.m3u8", "partner-cdn.example"))
+
+        // Cross-host redirect to non-Jio host strips all sensitive headers.
+        val afterRedirect = OttRepository.filterCrossHostRedirectHeaders(
+            originalHost = "partner-cdn.example",
+            hopUrl = "https://evil.example/redirected.ts",
+            headers = rawHeaders,
+        )
+        assertFalse(afterRedirect.containsKey("Cookie"))
+        assertFalse(afterRedirect.containsKey("accesstoken"))
+        assertFalse(afterRedirect.containsKey("nv-authorizations"))
+        assertEquals("keep", afterRedirect["X-Custom"])
+
+        // Cross-host redirect to trusted Jio CDN preserves headers.
+        val jioRedirect = OttRepository.filterCrossHostRedirectHeaders(
+            originalHost = "jiotvbpkmob.cdn.jio.com",
+            hopUrl = "https://jiotvmblive.cdn.jio.com/seg.ts",
+            headers = rawHeaders,
+        )
+        assertTrue(jioRedirect.containsKey("Cookie"))
+    }
+
+    @Test
+    fun netClient_crossHostRedirect_stripsSensitiveHeadersAndCookies_endToEnd() {
+        val received = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+        val targetServer = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val originServer = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val targetPort = targetServer.address.port
+        val originPort = originServer.address.port
+
+        fun capture(key: String, ex: com.sun.net.httpserver.HttpExchange) {
+            received[key] = ex.requestHeaders.entries.associate { (k, v) -> k.lowercase() to v.joinToString(",") }
+        }
+
+        targetServer.createContext("/target") { ex ->
+            capture("target", ex)
+            val body = "ok".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        originServer.createContext("/same") { ex ->
+            capture("same", ex)
+            val body = "same-ok".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        originServer.createContext("/redir-cross") { ex ->
+            capture("redir-cross", ex)
+            ex.responseHeaders.add("Location", "http://localhost:$targetPort/target")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        originServer.createContext("/redir-same") { ex ->
+            capture("redir-same", ex)
+            ex.responseHeaders.add("Location", "http://127.0.0.1:$originPort/same")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+
+        targetServer.start()
+        originServer.start()
+        try {
+            fun buildReq(url: String) = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", "plaYtv/7.1.8")
+                .header("Cookie", "__hdnea__=st=1~exp=9999999999~hmac=syn_cookie")
+                .header("accesstoken", "tok_syn_1")
+                .header("ssotoken", "sso_syn_2")
+                .header("crmid", "crm_syn_3")
+                .header("subscriberId", "sub_syn_4")
+                .header("uniqueId", "uniq_syn_5")
+                .header("deviceId", "dev_syn_6")
+                .header("userId", "uid_syn_7")
+                .header("nv-authorizations", "nv_syn_8")
+                .header("X-Custom", "keep")
+                .build()
+
+            // 1. OTT client: same-origin request keeps headers intact.
+            Net.ottClient.newCall(buildReq("http://127.0.0.1:$originPort/same")).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("same-ok", resp.body?.string())
+            }
+            val sameHdrs = received.getValue("same")
+            assertEquals("__hdnea__=st=1~exp=9999999999~hmac=syn_cookie", sameHdrs["cookie"])
+            assertEquals("tok_syn_1", sameHdrs["accesstoken"])
+            assertEquals("keep", sameHdrs["x-custom"])
+
+            // 2. OTT client: cross-host redirect (127.0.0.1 -> localhost) strips ALL sensitive credentials & cookies.
+            received.clear()
+            Net.ottClient.newCall(buildReq("http://127.0.0.1:$originPort/redir-cross")).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("ok", resp.body?.string())
+            }
+            val targetHdrs = received.getValue("target")
+            for (forbidden in OttRepository.SCOPED_SENSITIVE_HEADERS) {
+                assertFalse("Header $forbidden must be stripped on OTT cross-host redirect", targetHdrs.containsKey(forbidden))
+            }
+            assertEquals("keep", targetHdrs["x-custom"])
+
+            // 3. OTT client: same-host redirect preserves Cookie and ordinary headers.
+            received.clear()
+            Net.ottClient.newCall(buildReq("http://127.0.0.1:$originPort/redir-same")).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("same-ok", resp.body?.string())
+            }
+            val afterSameRedir = received.getValue("same")
+            assertEquals("__hdnea__=st=1~exp=9999999999~hmac=syn_cookie", afterSameRedir["cookie"])
+            assertEquals("keep", afterSameRedir["x-custom"])
+
+            // 4. Shared non-OTT client (CustomPlaylist / Live TV / Zee): preserves user Cookie/Referer/Origin/User-Agent
+            //    across cross-host redirects while still stripping Jio account auth headers.
+            received.clear()
+            val playlistReq = okhttp3.Request.Builder()
+                .url("http://127.0.0.1:$originPort/redir-cross")
+                .header("User-Agent", "CustomPlayer/1.0")
+                .header("Referer", "https://playlist.example/")
+                .header("Origin", "https://playlist.example")
+                .header("Cookie", "session=user_playlist_cookie")
+                .header("accesstoken", "jio_tok_must_strip")
+                .header("X-Custom", "playlist-ok")
+                .build()
+            Net.client.newCall(playlistReq).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("ok", resp.body?.string())
+            }
+            val plTarget = received.getValue("target")
+            assertEquals("session=user_playlist_cookie", plTarget["cookie"])
+            assertEquals("https://playlist.example/", plTarget["referer"])
+            assertEquals("https://playlist.example", plTarget["origin"])
+            assertEquals("CustomPlayer/1.0", plTarget["user-agent"])
+            assertEquals("playlist-ok", plTarget["x-custom"])
+            assertFalse("Jio accesstoken must never leak on cross-host redirect", plTarget.containsKey("accesstoken"))
+
+            // 5. Ordinary non-sensitive request works across hosts on both clients.
+            received.clear()
+            val plain = okhttp3.Request.Builder()
+                .url("http://127.0.0.1:$originPort/redir-cross")
+                .header("X-Custom", "plain-ok")
+                .build()
+            Net.client.newCall(plain).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("ok", resp.body?.string())
+            }
+            assertEquals("plain-ok", received.getValue("target")["x-custom"])
+        } finally {
+            originServer.stop(0)
+            targetServer.stop(0)
+        }
+    }
 }

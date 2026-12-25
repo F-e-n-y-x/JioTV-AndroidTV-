@@ -225,5 +225,12 @@ class OttWatchProgressStoreTest {
         s2.setActiveAccount("acct-a")
         s2.clearCurrentAccount()
         assertTrue(s2.getLearnedLanguages(m1).isEmpty())
+
+        // Logout (null account) and re-login as acct-b never leaks acct-a's learned languages
+        s2.recordLearnedLanguages(m1, langs)
+        s2.setActiveAccount(null)
+        assertTrue(s2.getLearnedLanguages(m1).isEmpty())
+        s2.setActiveAccount("acct-b")
+        assertTrue(s2.getLearnedLanguages(m1).isEmpty())
     }
 }

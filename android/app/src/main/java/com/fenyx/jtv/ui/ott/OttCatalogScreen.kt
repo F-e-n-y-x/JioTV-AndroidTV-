@@ -1236,7 +1236,7 @@ private fun OttDetailsOverlay(
         val resumingInterrupted = tv && trailerState.interrupted && !trailerState.ended && !trailerState.failed
         if (!isManualReplay && (trailerState.ended || trailerState.failed)) return@LaunchedEffect
         if (!isManualReplay && !resumingInterrupted && trailerState.hasAutoplayed) return@LaunchedEffect
-        if (!isManualReplay) {
+        if (com.fenyx.jtv.data.OttContentMetadataRepository.shouldDelayTrailerStart(isManualReplay, resumingInterrupted)) {
             kotlinx.coroutines.delay(com.fenyx.jtv.data.OttContentMetadataRepository.TRAILER_AUTOPLAY_DELAY_MS)
         }
         if (!heroVisible || !lifecycleStarted || launchingPlayback) return@LaunchedEffect
@@ -1293,11 +1293,9 @@ private fun OttDetailsOverlay(
         val hPad = if (tv) 32.dp else if (compact) 16.dp else 18.dp
         val collapsedMaxLines = if (compact) 3 else 4
 
-        // Priority 1: persisted Media3 tracks, 2: catalogue audioLanguages, 3: in-memory Media3 tracks.
+        // Priority 1: persisted account-scoped Media3 tracks, 2: catalogue audioLanguages.
         val verifiedLanguages = remember(item.providerId, item.contentId, item.id, item.audioLanguages, learnedLanguages) {
-            learnedLanguages.ifEmpty {
-                item.audioLanguages.ifEmpty { com.fenyx.jtv.data.OttRepository.getLearnedAudioLanguages(item) }
-            }
+            learnedLanguages.ifEmpty { item.audioLanguages }
         }
         val primaryMetaLang = metadata?.primaryLanguage?.takeIf { it.isNotBlank() }
         val effectiveYear = metadata?.year?.takeIf { it.isNotBlank() }

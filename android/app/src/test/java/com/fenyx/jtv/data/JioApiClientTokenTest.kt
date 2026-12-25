@@ -67,4 +67,28 @@ class JioApiClientTokenTest {
         // A list that failed part-way (or without category names) is never cached as fresh.
         org.junit.Assert.assertTrue(JioApiClient.useStaleCache(1200, complete = false))
     }
+
+    @Test
+    fun extractAndRewriteHdnea_supportsBothSpellingsAndPreservesUnrelatedParams() {
+        val dbl = "https://cdn.example/vod/master.mpd?quality=hd&__hdnea__=st=1~exp=1783000000~hmac=abc&foo=bar#frag"
+        val single = "https://cdn.example/vod/master.m3u8?hdnea=st=2~exp=1783000100~hmac=def&lang=hi"
+        val tokenless = "https://cdn.example/vod/master.m3u8?foo=bar&myhdnea=ignore"
+
+        assertEquals("st=1~exp=1783000000~hmac=abc", JioApiClient.extractHdneaToken(dbl))
+        assertEquals(1783000000L, JioApiClient.extractTokenExpiryEpochSec(JioApiClient.extractHdneaToken(dbl)))
+        assertEquals("st=2~exp=1783000100~hmac=def", JioApiClient.extractHdneaToken(single))
+        assertEquals(1783000100L, JioApiClient.extractTokenExpiryEpochSec(JioApiClient.extractHdneaToken(single)))
+        assertEquals("", JioApiClient.extractHdneaToken(tokenless))
+
+        // Rewrite updates ONLY the token value, keeping spelling and trailing query/fragment intact.
+        assertEquals(
+            "https://cdn.example/vod/master.mpd?quality=hd&__hdnea__=st=3~exp=1783000999~hmac=new&foo=bar#frag",
+            JioApiClient.rewriteHdneaQueryParam(dbl, "st=3~exp=1783000999~hmac=new"),
+        )
+        assertEquals(
+            "https://cdn.example/vod/master.m3u8?hdnea=st=4~exp=1783001234~hmac=new2&lang=hi",
+            JioApiClient.rewriteHdneaQueryParam(single, "st=4~exp=1783001234~hmac=new2"),
+        )
+        assertEquals(tokenless, JioApiClient.rewriteHdneaQueryParam(tokenless, "st=5~exp=999~hmac=z"))
+    }
 }

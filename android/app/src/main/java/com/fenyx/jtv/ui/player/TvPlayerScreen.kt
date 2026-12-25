@@ -517,19 +517,22 @@ fun TvPlayerScreen(
     // connections shared with the zap prefetch's manifest probe and with Coil. Redirects (incl.
     // http<->https) are followed by the client; timeouts are set there (connect 8 s, read 15 s).
     // The Widevine license request is not routed here: it keeps Media3's default DRM HTTP stack.
-    val httpDataSourceFactory = remember {
-        OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.client)
+    val httpDataSourceFactory = remember(ottItem != null) {
+        OkHttpDataSource.Factory(
+            if (ottItem != null) com.fenyx.jtv.data.Net.ottClient else com.fenyx.jtv.data.Net.client
+        )
     }
     // The playing stream's freshest token on every request (see jioTokenDataSourceFactory).
-    val resolvingDataSourceFactory = remember {
+    val resolvingDataSourceFactory = remember(httpDataSourceFactory) {
         jioTokenDataSourceFactory(
             httpDataSourceFactory,
             { tokenHolder.get() },
             { keyHeadersHolder.get() },
             { ottItem != null },
+            { com.fenyx.jtv.data.OttRepository.extractHost(streamBase.get()) },
         )
     }
-    val mediaSourceFactory = remember {
+    val mediaSourceFactory = remember(resolvingDataSourceFactory) {
         DefaultMediaSourceFactory(context)
             .setDataSourceFactory(resolvingDataSourceFactory)
             // Retry transient/expiry errors (incl. 403/404 from an expired token) instead of failing
@@ -537,7 +540,7 @@ fun TvPlayerScreen(
             .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
     }
     val ottLoadPolicy = remember { com.fenyx.jtv.player.JioLoadErrorHandlingPolicy(tokenRetryLimit = 1) }
-    val ottMediaSourceFactory = remember {
+    val ottMediaSourceFactory = remember(resolvingDataSourceFactory) {
         DefaultMediaSourceFactory(context)
             .setDataSourceFactory(resolvingDataSourceFactory)
             .setLoadErrorHandlingPolicy(ottLoadPolicy)
@@ -601,8 +604,7 @@ fun TvPlayerScreen(
                 if (ottItem != null && audioTracks.isNotEmpty()) {
                     val codes = audioTracks.mapNotNull { it.language?.takeIf(String::isNotBlank) }
                     if (codes.isNotEmpty()) {
-                        com.fenyx.jtv.data.OttRepository.recordMedia3AudioLanguages(ottItem, codes)
-                        val learned = com.fenyx.jtv.data.OttRepository.getLearnedAudioLanguages(ottItem)
+                        val learned = com.fenyx.jtv.data.OttRepository.normalizeMedia3AudioLanguages(codes)
                         if (learned.isNotEmpty()) {
                             ottPersistScope.launch {
                                 ottProgressStore.recordLearnedLanguages(ottItem, learned, expectedGeneration = ottPersistGen)
@@ -845,7 +847,7 @@ fun TvPlayerScreen(
         // the stream URL, only track selection, which the separate effect below applies live.
         if (ch != null && prefsLoaded) {
             if (ottItem != null) {
-                if (ottDeadlineExpired) return@LaunchedEffect
+                if (!ottSession.firstFrameRendered && ottDeadlineExpired) return@LaunchedEffect
                 if (ottSession.startElapsedMs == 0L) ottSession.startElapsedMs = android.os.SystemClock.elapsedRealtime()
                 captureOttPosition()
                 ottResolvedTokenState.value = false
@@ -855,11 +857,12 @@ fun TvPlayerScreen(
                 ottEnded = false
                 ts.reset()
                 ts.ott = true
-                val remainingMs = com.fenyx.jtv.player.ottDeadlineRemainingMs(
-                    ottSession.startElapsedMs,
-                    android.os.SystemClock.elapsedRealtime(),
+                val resolveTimeoutMs = com.fenyx.jtv.player.ottResolveTimeoutMs(
+                    firstFrameRendered = ottSession.firstFrameRendered,
+                    startElapsedMs = ottSession.startElapsedMs,
+                    nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
                 )
-                val ottRes = if (remainingMs < 400L) {
+                val ottRes = if (resolveTimeoutMs == null) {
                     com.fenyx.jtv.data.OttResult.Failure(
                         com.fenyx.jtv.data.OttError.NetworkFailure("Initial playback deadline reached")
                     )
@@ -867,10 +870,10 @@ fun TvPlayerScreen(
                     com.fenyx.jtv.data.OttRepository.resolvePlayback(
                         context,
                         ottItem,
-                        timeoutMs = minOf(12_000L, remainingMs),
+                        timeoutMs = resolveTimeoutMs,
                     )
                 }
-                if (ottDeadlineExpired) return@LaunchedEffect
+                if (!ottSession.firstFrameRendered && ottDeadlineExpired) return@LaunchedEffect
                 when (ottRes) {
                     is com.fenyx.jtv.data.OttResult.Success -> {
                         val playback = ottRes.data
@@ -903,7 +906,12 @@ fun TvPlayerScreen(
                         }
                         val isJwk = streamData.licenseUrl.startsWith("jwk:")
                         val useCustomOttDrm = streamData.isMpd && streamData.licenseUrl.isNotEmpty() && !isJwk
-                        httpDataSourceFactory.setDefaultRequestProperties(streamData.headers)
+                        // Keep scoped Cookie/auth headers out of default props so ResolvingDataSource
+                        // attaches them strictly per destination host (and never leaks to third-party segments/keys).
+                        val defaultOttHeaders = streamData.headers.filterKeys { k ->
+                            k.lowercase(java.util.Locale.ROOT) !in com.fenyx.jtv.data.OttRepository.SCOPED_SENSITIVE_HEADERS
+                        }
+                        httpDataSourceFactory.setDefaultRequestProperties(defaultOttHeaders)
                         val mediaSource = when {
                             isJwk -> {
                                 val jwkJson = streamData.licenseUrl.removePrefix("jwk:")
@@ -992,33 +1000,49 @@ fun TvPlayerScreen(
                                 val recoverable = ottErr is com.fenyx.jtv.data.OttError.NetworkFailure ||
                                     ottErr is com.fenyx.jtv.data.OttError.UpstreamUnavailable ||
                                     ottErr is com.fenyx.jtv.data.OttError.RateLimited
-                                val canRetry = !ottDeadlineExpired && com.fenyx.jtv.player.canAutoRetryOtt(
-                                    isRecoverable = recoverable,
-                                    autoRetriesUsed = ottSession.autoRetriesUsed,
-                                    hasRenderedFirstFrame = ottSession.firstFrameRendered,
-                                    elapsedMs = elapsed,
-                                )
-                                val remaining = com.fenyx.jtv.player.ottDeadlineRemainingMs(
-                                    ottSession.startElapsedMs,
-                                    android.os.SystemClock.elapsedRealtime(),
-                                )
-                                if (canRetry && remaining > 700L) {
-                                    ottSession.autoRetriesUsed++
-                                    retryCount.intValue = ottSession.autoRetriesUsed
-                                    ottSession.retryJob?.cancel()
-                                    ottSession.retryJob = launch {
-                                        delay(minOf(500L, remaining - 400L))
-                                        if (!ottDeadlineExpired) streamRefreshTrigger++
+                                val beforeFirst = !ottSession.firstFrameRendered
+                                if (!beforeFirst) {
+                                    if (recoverable && retryCount.intValue < 3) {
+                                        retryCount.intValue++
+                                        val backoffMs = 800L * retryCount.intValue
+                                        ottSession.retryJob?.cancel()
+                                        ottSession.retryJob = launch {
+                                            delay(backoffMs)
+                                            streamRefreshTrigger++
+                                        }
+                                    } else {
+                                        isBuffering = false
+                                        playbackError = PlayerError(R.string.player_err_ott_did_not_load, ErrorAction.Retry)
                                     }
                                 } else {
-                                    isBuffering = false
-                                    val timedOut = ottDeadlineExpired ||
-                                        remaining <= 700L ||
-                                        (ottErr is com.fenyx.jtv.data.OttError.NetworkFailure && ottErr.message.contains("timed out", ignoreCase = true))
-                                    playbackError = PlayerError(
-                                        if (timedOut) R.string.player_err_ott_timeout else R.string.player_err_ott_did_not_load,
-                                        ErrorAction.Retry,
+                                    val canRetry = !ottDeadlineExpired && com.fenyx.jtv.player.canAutoRetryOtt(
+                                        isRecoverable = recoverable,
+                                        autoRetriesUsed = ottSession.autoRetriesUsed,
+                                        hasRenderedFirstFrame = false,
+                                        elapsedMs = elapsed,
                                     )
+                                    val remaining = com.fenyx.jtv.player.ottDeadlineRemainingMs(
+                                        ottSession.startElapsedMs,
+                                        android.os.SystemClock.elapsedRealtime(),
+                                    )
+                                    if (canRetry && remaining > 700L) {
+                                        ottSession.autoRetriesUsed++
+                                        retryCount.intValue = ottSession.autoRetriesUsed
+                                        ottSession.retryJob?.cancel()
+                                        ottSession.retryJob = launch {
+                                            delay(minOf(500L, remaining - 400L))
+                                            if (!ottDeadlineExpired) streamRefreshTrigger++
+                                        }
+                                    } else {
+                                        isBuffering = false
+                                        val timedOut = ottDeadlineExpired ||
+                                            remaining <= 700L ||
+                                            (ottErr is com.fenyx.jtv.data.OttError.NetworkFailure && ottErr.message.contains("timed out", ignoreCase = true))
+                                        playbackError = PlayerError(
+                                            if (timedOut) R.string.player_err_ott_timeout else R.string.player_err_ott_did_not_load,
+                                            ErrorAction.Retry,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1103,7 +1127,11 @@ fun TvPlayerScreen(
                 zap.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
-                tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
+                // Keep custom-playlist Cookie headers untouched (never rewrite or inject Jio tokens).
+                tokenHolder.set(
+                    if (com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber)) ""
+                    else com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl)
+                )
                 streamBase.set(finalUrl.substringBefore('?'))
                 vodItem = cu == null && isScheduleFileUrl(finalUrl)
                 replayEnded = false
@@ -3005,26 +3033,35 @@ private fun jioTokenDataSourceFactory(
     token: () -> String,
     keyHeaders: () -> Map<String, String>,
     isOtt: () -> Boolean = { false },
+    ottSourceHost: () -> String? = { null },
 ) = androidx.media3.datasource.ResolvingDataSource.Factory(upstream) { dataSpec ->
     val t = token()
     val kh = keyHeaders()
-    if (kh.isNotEmpty() &&
-        isHlsKeyUri(dataSpec.uri.toString()) &&
-        (!isOtt() || !kh.containsKey("accesstoken") || com.fenyx.jtv.data.OttRepository.isTrustedJioCredentialHost(dataSpec.uri.toString()))
-    ) {
-        dataSpec.withRequestHeaders(kh)
+    val uriStr = dataSpec.uri.toString()
+    val ott = isOtt()
+    val sourceHost = if (ott) ottSourceHost() else null
+    if (kh.isNotEmpty() && isHlsKeyUri(uriStr)) {
+        val scopedKeyHeaders = if (ott) {
+            com.fenyx.jtv.data.OttRepository.filterScopedRequestHeaders(uriStr, kh, sourceHost)
+        } else {
+            kh
+        }
+        dataSpec.withRequestHeaders(scopedKeyHeaders)
     } else if (t.isEmpty()) {
         dataSpec
+    } else if (ott && !com.fenyx.jtv.data.OttRepository.shouldSendScopedHdnea(uriStr, sourceHost)) {
+        val cleaned = dataSpec.httpRequestHeaders.filterKeys { k ->
+            k.lowercase(java.util.Locale.ROOT) !in com.fenyx.jtv.data.OttRepository.SCOPED_SENSITIVE_HEADERS
+        }
+        dataSpec.withRequestHeaders(cleaned)
     } else {
-        val marker = "__hdnea__="
         var spec = dataSpec
-        val uriStr = spec.uri.toString()
-        val i = uriStr.indexOf(marker)
-        if (i >= 0) {
-            spec = spec.withUri(android.net.Uri.parse(uriStr.substring(0, i) + marker + t))
+        val rewritten = com.fenyx.jtv.data.JioApiClient.rewriteHdneaQueryParam(uriStr, t)
+        if (rewritten != uriStr) {
+            spec = spec.withUri(android.net.Uri.parse(rewritten))
         }
         val headers = HashMap(spec.httpRequestHeaders)
-        headers["Cookie"] = marker + t
+        headers["Cookie"] = "__hdnea__=$t"
         spec.withRequestHeaders(headers)
     }
 }

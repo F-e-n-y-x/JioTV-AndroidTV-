@@ -192,4 +192,16 @@ class OttTvDetailsTest {
         val token3 = controller.beginManualStart()
         assertEquals(1, token3)
     }
+
+    @Test
+    fun interruptedManualTrailer_stillWaitsThreeSecondDelayOnHeroReturn() {
+        // Initial autoplay waits 3s.
+        assertTrue(OttContentMetadataRepository.shouldDelayTrailerStart(isManualReplay = false, resumingInterrupted = false))
+        // Fresh manual Watch Trailer click starts immediately without delay.
+        assertFalse(OttContentMetadataRepository.shouldDelayTrailerStart(isManualReplay = true, resumingInterrupted = false))
+        // Interrupted manual trailer returning to HERO MUST wait 3s again!
+        assertTrue(OttContentMetadataRepository.shouldDelayTrailerStart(isManualReplay = true, resumingInterrupted = true))
+        // Interrupted automatic trailer returning to HERO MUST also wait 3s!
+        assertTrue(OttContentMetadataRepository.shouldDelayTrailerStart(isManualReplay = false, resumingInterrupted = true))
+    }
 }

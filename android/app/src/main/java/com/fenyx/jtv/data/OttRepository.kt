@@ -2049,21 +2049,10 @@ object OttRepository {
         return byCode.values.toList()
     }
 
-    private val learnedAudioLanguages = ConcurrentHashMap<String, List<OttAudioLanguage>>()
-
-    fun recordMedia3AudioLanguages(item: OttCatalogItem, codes: List<String>) {
-        val normalized = codes.mapNotNull { normalizeOttLanguage(it) }
+    fun normalizeMedia3AudioLanguages(codes: List<String>): List<OttAudioLanguage> =
+        codes.mapNotNull { normalizeOttLanguage(it) }
             .groupBy { it.first }
             .map { (code, pairs) -> OttAudioLanguage(code, pairs.first().second, isOriginal = false, trackCount = pairs.size) }
-        if (normalized.isEmpty()) return
-        val key = "${item.providerId}\u0000${item.contentId.orEmpty()}\u0000${item.id}"
-        learnedAudioLanguages[key] = normalized
-    }
-
-    fun getLearnedAudioLanguages(item: OttCatalogItem): List<OttAudioLanguage> {
-        val key = "${item.providerId}\u0000${item.contentId.orEmpty()}\u0000${item.id}"
-        return learnedAudioLanguages[key] ?: emptyList()
-    }
 
     internal fun buildCatalogUrl(
         providerId: String,
@@ -2406,8 +2395,11 @@ object OttRepository {
             }
             val partnerAuthFields = detectPartnerAuthFieldNames(root, mpdObj)
 
-            val streamHeaders = apiStreamHeaders + buildScopedStreamHeaders(finalUrl, hdnea, hdneaSourceHost)
-            val licenseHeaders = apiLicenseHeaders + nagraLicenseHeaders + buildScopedLicenseHeaders(finalLicense, auth, hdnea, finalUrl)
+            val streamHeaders = filterScopedRequestHeaders(finalUrl, apiStreamHeaders, hdneaSourceHost) +
+                buildScopedStreamHeaders(finalUrl, hdnea, hdneaSourceHost)
+            val licenseSourceHost = extractHost(finalUrl)
+            val licenseHeaders = filterScopedRequestHeaders(finalLicense, apiLicenseHeaders + nagraLicenseHeaders, licenseSourceHost) +
+                buildScopedLicenseHeaders(finalLicense, auth, hdnea, finalUrl)
 
             val streamData = JioApiClient.StreamData(
                 streamUrl = finalUrl,
@@ -2518,6 +2510,56 @@ object OttRepository {
         return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
     }
 
+    internal val SCOPED_AUTH_HEADERS: Set<String> = setOf(
+        "accesstoken", "ssotoken", "crmid", "subscriberid",
+        "uniqueid", "deviceid", "userid",
+    )
+
+    // Includes partner DRM auth headers so they are stripped on cross-host HTTP redirects too,
+    // while keeping explicit partner license requests (e.g. Nagra nv-authorizations) working.
+    internal val SCOPED_SENSITIVE_HEADERS: Set<String> = SCOPED_AUTH_HEADERS + setOf("cookie", "nv-authorizations")
+
+    internal fun extractHost(rawUrl: String?): String? =
+        rawUrl?.let { extractSafeSchemeAndHost(it).second }
+
+    /** True when a scoped `__hdnea__` CDN cookie may be sent to [targetUrl] (trusted Jio or exact source host). */
+    internal fun shouldSendScopedHdnea(targetUrl: String, sourceHost: String?): Boolean {
+        if (!isHttpOrHttpsUrl(targetUrl)) return false
+        if (isTrustedJioCredentialHost(targetUrl)) return true
+        val targetHost = extractSafeSchemeAndHost(targetUrl).second ?: return false
+        return !sourceHost.isNullOrBlank() && targetHost.equals(sourceHost, ignoreCase = true)
+    }
+
+    /** Strips auth/cookie headers whenever [targetUrl] is outside the trusted Jio or exact source-host scope. */
+    internal fun filterScopedRequestHeaders(
+        targetUrl: String,
+        headers: Map<String, String>,
+        sourceHost: String?,
+    ): Map<String, String> {
+        if (headers.isEmpty()) return emptyMap()
+        val trustedJio = isTrustedJioCredentialHost(targetUrl)
+        val allowCookie = shouldSendScopedHdnea(targetUrl, sourceHost)
+        return headers.filterKeys { key ->
+            val lower = key.lowercase(java.util.Locale.ROOT)
+            when {
+                lower in SCOPED_AUTH_HEADERS -> trustedJio
+                lower == "cookie" -> allowCookie
+                else -> true
+            }
+        }
+    }
+
+    /** Removes sensitive headers on cross-host HTTP redirects to non-Jio hosts. */
+    internal fun filterCrossHostRedirectHeaders(
+        originalHost: String,
+        hopUrl: String,
+        headers: Map<String, String>,
+    ): Map<String, String> {
+        val hopHost = extractSafeSchemeAndHost(hopUrl).second ?: return headers.filterKeys { it.lowercase(java.util.Locale.ROOT) !in SCOPED_SENSITIVE_HEADERS }
+        if (hopHost.equals(originalHost, ignoreCase = true) || isTrustedJioCredentialHost(hopUrl)) return headers
+        return headers.filterKeys { it.lowercase(java.util.Locale.ROOT) !in SCOPED_SENSITIVE_HEADERS }
+    }
+
     internal fun buildScopedStreamHeaders(
         streamUrl: String,
         hdnea: String,
@@ -2527,12 +2569,7 @@ object OttRepository {
         put("os", "B2G")
         put("osversion", "2.5")
         put("versioncode", "353")
-        val (_, streamHost) = extractSafeSchemeAndHost(streamUrl)
-        val allowHdnea = hdnea.isNotEmpty() && isHttpOrHttpsUrl(streamUrl) && (
-            isTrustedJioCredentialHost(streamUrl) ||
-                (streamHost != null && streamHost == hdneaSourceHost)
-            )
-        if (allowHdnea) {
+        if (hdnea.isNotEmpty() && shouldSendScopedHdnea(streamUrl, hdneaSourceHost)) {
             put("Cookie", "__hdnea__=$hdnea")
         }
     }
@@ -2806,13 +2843,8 @@ object OttRepository {
         else -> "other"
     }
 
-    private fun extractHdneaParam(url: String): String? {
-        val idx = url.indexOf("hdnea=")
-        if (idx < 0) return null
-        val start = idx + 6
-        val end = url.indexOf('&', start).let { if (it < 0) url.length else it }
-        return url.substring(start, end).takeIf { it.isNotBlank() }
-    }
+    private fun extractHdneaParam(url: String): String? =
+        JioApiClient.extractHdneaToken(url).takeIf { it.isNotBlank() }
 
     private fun appendHdneaIfMissing(url: String, hdnea: String): String {
         if (hdnea.isEmpty() || url.contains("hdnea=") || url.contains("__hdnea__=")) return url

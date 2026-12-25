@@ -1014,14 +1014,24 @@ object JioApiClient {
     }
 
     /**
-     * Returns the value of the `__hdnea__` query parameter (the Akamai token) from a Jio stream URL,
-     * or "" if absent. Jio appends this token last, so everything after `__hdnea__=` is the token.
+     * Returns the value of the `__hdnea__` or `hdnea` query parameter (Akamai CDN token) from a
+     * stream URL, or "" if absent. Stops at `&` or `#` so trailing parameters are never swallowed.
      */
     fun extractHdneaToken(url: String): String {
-        val marker = "__hdnea__="
-        val i = url.indexOf(marker)
-        return if (i >= 0) url.substring(i + marker.length) else ""
+        val m = HDNEA_PARAM_REGEX.find(url) ?: return ""
+        return m.groupValues[2].takeIf { it.isNotBlank() } ?: ""
     }
+
+    /** Rewrites an existing `__hdnea__=` or `hdnea=` query parameter value without altering other params. */
+    fun rewriteHdneaQueryParam(url: String, newToken: String): String {
+        if (newToken.isBlank()) return url
+        val m = HDNEA_PARAM_REGEX.find(url) ?: return url
+        val valueStart = m.groups[2]?.range?.first ?: return url
+        val valueEnd = m.groups[2]?.range?.last?.plus(1) ?: return url
+        return url.substring(0, valueStart) + newToken + url.substring(valueEnd)
+    }
+
+    private val HDNEA_PARAM_REGEX = Regex("(?:^|[?&])(__hdnea__|hdnea)=([^&#]*)")
 
     /** Parses the `exp=` epoch-seconds out of an `__hdnea__` token; 0 if not found. */
     fun extractTokenExpiryEpochSec(token: String): Long {

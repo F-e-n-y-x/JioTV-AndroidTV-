@@ -43,6 +43,12 @@ object OttContentMetadataRepository {
     ): Boolean = hasTrailerUrl && isHeroVisible && isLifecycleStarted &&
         !isLaunchingPlayback && !hasEnded && !hasFailed
 
+    /** Pure gate deciding whether a trailer start should wait the 3s delay. */
+    fun shouldDelayTrailerStart(
+        isManualReplay: Boolean,
+        resumingInterrupted: Boolean,
+    ): Boolean = !isManualReplay || resumingInterrupted
+
     /**
      * Pure gate deciding whether a trailer playback attempt should proceed.
      * Prevents repeated autoplay after scrolling offscreen while allowing explicit replay.

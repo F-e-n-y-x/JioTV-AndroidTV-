@@ -312,6 +312,23 @@ fun ottDeadlineRemainingMs(
     deadlineMs: Long = OTT_INITIAL_DEADLINE_MS,
 ): Long = (deadlineMs - (nowMs - startMs).coerceAtLeast(0L)).coerceAtLeast(0L)
 
+/**
+ * Returns the resolve timeout for an OTT load attempt, or null if the initial 25s startup
+ * deadline has expired before the first frame rendered. Once the first frame has rendered,
+ * post-start recovery always receives a fresh per-attempt timeout instead of reusing startup time.
+ */
+fun ottResolveTimeoutMs(
+    firstFrameRendered: Boolean,
+    startElapsedMs: Long,
+    nowElapsedMs: Long,
+    attemptTimeoutMs: Long = 12_000L,
+    deadlineMs: Long = OTT_INITIAL_DEADLINE_MS,
+): Long? {
+    if (firstFrameRendered) return attemptTimeoutMs
+    val remaining = ottDeadlineRemainingMs(startElapsedMs, nowElapsedMs, deadlineMs)
+    return if (remaining < 400L) null else minOf(attemptTimeoutMs, remaining)
+}
+
 fun computeTokenRefreshDelayMs(expSec: Long, nowMs: Long): Long {
     val nowSec = nowMs / 1000L
     return if (expSec > 0L) ((expSec - nowSec - 15L) * 1000L).coerceIn(5_000L, 110_000L) else 60_000L

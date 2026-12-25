@@ -346,4 +346,38 @@ class PlaybackLifecycleTest {
         assertNotEquals(ErrorAction.Retry, err.primary)
         assertEquals(null, err.secondary)
     }
+
+    @Test
+    fun `post-first-frame recovery ignores expired 25s startup deadline after 15 minutes`() {
+        val startMs = 1_000L
+        val fifteenMinLaterMs = startMs + 15L * 60L * 1000L
+
+        // Pre-first-frame: 25s deadline applies strictly.
+        assertEquals(
+            null,
+            ottResolveTimeoutMs(firstFrameRendered = false, startElapsedMs = startMs, nowElapsedMs = startMs + OTT_INITIAL_DEADLINE_MS),
+        )
+        assertEquals(
+            5_000L,
+            ottResolveTimeoutMs(firstFrameRendered = false, startElapsedMs = startMs, nowElapsedMs = startMs + 20_000L),
+        )
+        assertEquals(
+            12_000L,
+            ottResolveTimeoutMs(firstFrameRendered = false, startElapsedMs = startMs, nowElapsedMs = startMs + 1_000L),
+        )
+
+        // Post-first-frame (e.g., error or watchdog reload at 15 min): fresh 12s resolve timeout.
+        assertEquals(
+            12_000L,
+            ottResolveTimeoutMs(firstFrameRendered = true, startElapsedMs = startMs, nowElapsedMs = fifteenMinLaterMs),
+        )
+        assertTrue(
+            canAutoRetryOtt(
+                isRecoverable = true,
+                autoRetriesUsed = 0,
+                hasRenderedFirstFrame = true,
+                elapsedMs = fifteenMinLaterMs - startMs,
+            )
+        )
+    }
 }
