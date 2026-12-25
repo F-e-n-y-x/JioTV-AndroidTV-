@@ -13,7 +13,7 @@ import com.fenyx.jtv.OttPlayer
 import com.fenyx.jtv.Settings
 import com.fenyx.jtv.isOttVisible
 import com.fenyx.jtv.sanitizeOttBackStackIfKnown
-import com.fenyx.jtv.ui.main.buildHomeSources
+import com.fenyx.jtv.ui.main.homeSourceIds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -178,58 +178,61 @@ class OttOptInTest {
     }
 
     @Test
-    fun buildHomeSources_coexistsWithCustomPlaylistsAndRespectsOptInFlags() {
+    fun homeSourceIds_coexistsWithCustomPlaylistsAndRespectsOptInFlags() {
         val custom1 = Playlist(id = "p1", name = "My M3U", url = "https://example.com/1.m3u", enabled = true, block = 0)
         val custom2 = Playlist(id = "p2", name = "Disabled M3U", url = "https://example.com/2.m3u", enabled = false, block = 1)
         val custom3 = Playlist(id = "p3", name = "Other M3U", url = "https://example.com/3.m3u", enabled = true, block = 2)
         val playlists = listOf(custom1, custom2, custom3)
-        val activeGroups = setOf("p1", "p2")
+        val jioAndCustomGroups = listOf("Entertainment", "pl:p1:News")
+        val customOnlyGroups = listOf("pl:p1:News")
 
         assertEquals(
-            listOf("" to "JioTV", "p1" to "My M3U"),
-            buildHomeSources(
+            listOf("", "p1", "p3"),
+            homeSourceIds(
                 jioOn = true,
                 ottVisible = true,
-                jioLabel = "JioTV",
-                hasJioGroups = false,
+                groups = customOnlyGroups,
                 playlists = playlists,
-                activePlaylistGroups = activeGroups,
             ),
         )
 
         assertEquals(
-            listOf("" to "JioTV", "p1" to "My M3U"),
-            buildHomeSources(
+            listOf("", "p1", "p3"),
+            homeSourceIds(
                 jioOn = true,
                 ottVisible = false,
-                jioLabel = "JioTV",
-                hasJioGroups = true,
+                groups = jioAndCustomGroups,
                 playlists = playlists,
-                activePlaylistGroups = activeGroups,
             ),
         )
 
         assertEquals(
-            listOf("p1" to "My M3U"),
-            buildHomeSources(
+            listOf("p1", "p3"),
+            homeSourceIds(
                 jioOn = true,
                 ottVisible = false,
-                jioLabel = "JioTV",
-                hasJioGroups = false,
+                groups = customOnlyGroups,
                 playlists = playlists,
-                activePlaylistGroups = activeGroups,
             ),
         )
 
         assertEquals(
-            listOf("p1" to "My M3U"),
-            buildHomeSources(
+            listOf("p1", "p3"),
+            homeSourceIds(
                 jioOn = false,
                 ottVisible = false,
-                jioLabel = "JioTV",
-                hasJioGroups = true,
+                groups = jioAndCustomGroups,
                 playlists = playlists,
-                activePlaylistGroups = activeGroups,
+            ),
+        )
+
+        assertEquals(
+            listOf("p1", "p3"),
+            homeSourceIds(
+                jioOn = false,
+                ottVisible = true,
+                groups = jioAndCustomGroups,
+                playlists = playlists,
             ),
         )
     }

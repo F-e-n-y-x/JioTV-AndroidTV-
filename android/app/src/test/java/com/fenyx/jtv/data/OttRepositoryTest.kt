@@ -1,8 +1,10 @@
 package com.fenyx.jtv.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1332,5 +1334,295 @@ class OttRepositoryTest {
         assertFalse(extra.contains("secret_tok"))
         assertFalse(extra.contains("secret_sso"))
         assertFalse(extra.contains("secret_tkt"))
+    }
+
+    @Test
+    fun phaseD_ownerCancelled_activeWaiterRetriesAndSucceeds() = runTest {
+        OttRepository.clearAccountCache()
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                if (calls == 1) {
+                    firstStarted.complete(Unit)
+                    releaseFirst.await()
+                }
+                return OttRepository.HttpResponse(
+                    200,
+                    """{"data":[{"id":"m1","title":"Recovered","stream_type":"vod","content_id":"c1","sub_category_id":"s1"}]}"""
+                )
+            }
+        }
+        val coord = fakeAuthCoordinator()
+        val owner = launch {
+            OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L)
+        }
+        firstStarted.await()
+        val waiter = async {
+            OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L)
+        }
+        // Let waiter suspend on existing.await() before cancelling owner.
+        kotlinx.coroutines.yield()
+        owner.cancelAndJoin()
+        val waiterRes = waiter.await()
+        assertTrue(waiterRes is OttResult.Success)
+        assertEquals("Recovered", (waiterRes as OttResult.Success).data.items.first().title)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun phaseD_ownerTimeout_activeWaiterRetriesAndSucceeds() = runTest {
+        OttRepository.clearAccountCache()
+        var calls = 0
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                calls++
+                if (calls == 1) {
+                    delay(200)
+                } else {
+                    delay(10)
+                }
+                return OttRepository.HttpResponse(200, """{"code":200,"result":"https://cdn.example.com/ok.mpd","isDrm":false}""")
+            }
+        }
+        val item = OttCatalogItem("m1", "Movie", null, null, null, OttStreamType.VOD, "200", null, "c1", "s1")
+        val coord = fakeAuthCoordinator()
+        val owner = async {
+            OttRepository.resolvePlayback(coord, transport, item, nowMillis = 1_000L, timeoutMs = 50L)
+        }
+        delay(20)
+        val waiter = async {
+            OttRepository.resolvePlayback(coord, transport, item, nowMillis = 1_000L, timeoutMs = 5_000L)
+        }
+        val ownerRes = owner.await()
+        val waiterRes = waiter.await()
+        assertTrue(ownerRes is OttResult.Failure)
+        assertTrue(waiterRes is OttResult.Success)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun phaseD_individualWaiterCancelled_ownerAndOtherWaiterSucceed() = runTest {
+        OttRepository.clearAccountCache()
+        var calls = 0
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                started.complete(Unit)
+                release.await()
+                return OttRepository.HttpResponse(
+                    200,
+                    """{"data":[{"id":"m1","title":"Shared","stream_type":"vod","content_id":"c1","sub_category_id":"s1"}]}"""
+                )
+            }
+        }
+        val coord = fakeAuthCoordinator()
+        val owner = async { OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L) }
+        started.await()
+        val cancelledWaiter = launch { OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L) }
+        val activeWaiter = async { OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L) }
+        kotlinx.coroutines.yield()
+        cancelledWaiter.cancelAndJoin()
+        release.complete(Unit)
+        assertTrue(owner.await() is OttResult.Success)
+        assertTrue(activeWaiter.await() is OttResult.Success)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun phaseD_allCancelled_cleansMapAndSubsequentCallSucceeds() = runTest {
+        OttRepository.clearAccountCache()
+        var calls = 0
+        val started = CompletableDeferred<Unit>()
+        val never = CompletableDeferred<Unit>()
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                if (calls == 1) {
+                    started.complete(Unit)
+                    never.await()
+                }
+                return OttRepository.HttpResponse(
+                    200,
+                    """{"data":[{"id":"m2","title":"Fresh","stream_type":"vod","content_id":"c2","sub_category_id":"s2"}]}"""
+                )
+            }
+        }
+        val coord = fakeAuthCoordinator()
+        val owner = launch { OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L) }
+        started.await()
+        val waiter = launch { OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L) }
+        kotlinx.coroutines.yield()
+        waiter.cancelAndJoin()
+        owner.cancelAndJoin()
+
+        val next = OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L)
+        assertTrue(next is OttResult.Success)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun phaseD_failureThenRetry_doesNotPoisonSubsequentCall() = runTest {
+        OttRepository.clearAccountCache()
+        var calls = 0
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                if (calls == 1) return OttRepository.HttpResponse(404, "not found")
+                return OttRepository.HttpResponse(
+                    200,
+                    """{"data":[{"id":"m1","title":"OkAfterFail","stream_type":"vod","content_id":"c1","sub_category_id":"s1"}]}"""
+                )
+            }
+        }
+        val coord = fakeAuthCoordinator()
+        val first = OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L)
+        assertTrue(first is OttResult.Failure)
+        val second = OttRepository.fetchCatalogPage(coord, transport, "200", 0, 15, emptyMap(), nowMs = 1_000L)
+        assertTrue(second is OttResult.Success)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun phaseD_accountSwitchIsolatesInFlightAndRejectsStaleGeneration() = runTest {
+        OttRepository.clearAccountCache()
+        var current = auth(crmid = "crm-1", token = "tok-1")
+        val coord = object : OttRepository.AuthCoordinator {
+            override suspend fun currentAuth() = current
+            override suspend fun refreshAuth(failedToken: String?) = current
+        }
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                calls++
+                if (calls == 1) {
+                    firstStarted.complete(Unit)
+                    releaseFirst.await()
+                }
+                return OttRepository.HttpResponse(200, """{"code":200,"result":"https://cdn.example.com/v$calls.mpd","isDrm":false}""")
+            }
+        }
+        val item = OttCatalogItem("m1", "Movie", null, null, null, OttStreamType.VOD, "200", null, "c1", "s1")
+        val firstJob = async { OttRepository.resolvePlayback(coord, transport, item, nowMillis = 1_000L) }
+        firstStarted.await()
+
+        // Switch account while first request is in flight.
+        current = auth(crmid = "crm-2", token = "tok-2")
+        val secondRes = OttRepository.resolvePlayback(coord, transport, item, nowMillis = 1_000L)
+        releaseFirst.complete(Unit)
+        val firstRes = firstJob.await()
+
+        assertEquals(2, calls)
+        assertTrue(secondRes is OttResult.Success)
+        assertTrue(firstRes is OttResult.Failure)
+        assertTrue((firstRes as OttResult.Failure).error is OttError.AuthExpired)
+    }
+
+    @Test
+    fun phaseEA_scopedStreamHeaders_doesNotLeakHdneaToThirdPartyHost() = runTest {
+        OttRepository.clearAccountCache()
+        val item = OttCatalogItem("v1", "Movie", null, null, null, OttStreamType.VOD, "200", null, "c1", "s1")
+        val json = """
+            {
+              "result": "https://partner-cdn.example.com/stream/index.mpd",
+              "m3u8": { "auto": "https://jiotvmblive.cdn.jio.com/fallback/index.m3u8?__hdnea__=st=1~exp=2~hmac=SECRET" },
+              "keyUrl": "https://lic.partner.example.com/wv",
+              "nvAuthorizations": "nv-secret-123",
+              "isDrm": true
+            }
+        """.trimIndent()
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+            override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String) =
+                OttRepository.HttpResponse(200, json)
+        }
+        val res = (OttRepository.resolvePlayback(fakeAuthCoordinator(), transport, item, nowMillis = 1_000L) as OttResult.Success).data
+        assertFalse(res.streamData.streamUrl.contains("__hdnea__"))
+        assertNull(res.streamData.headers["Cookie"])
+        assertEquals("nv-secret-123", res.streamData.licenseHeaders["nv-authorizations"])
+
+        // Trusted Jio host and same-host CDN still receive Cookie: __hdnea__.
+        assertEquals(
+            "__hdnea__=tok",
+            OttRepository.buildScopedStreamHeaders("https://jiotvmblive.cdn.jio.com/x.m3u8", "tok", "other.example")["Cookie"]
+        )
+        assertEquals(
+            "__hdnea__=tok",
+            OttRepository.buildScopedStreamHeaders("https://cdn.example.com/x.m3u8", "tok", "cdn.example.com")["Cookie"]
+        )
+        assertNull(
+            OttRepository.buildScopedStreamHeaders("https://partner.example.com/x.m3u8", "tok", "cdn.example.com")["Cookie"]
+        )
+    }
+
+    @Test
+    fun phaseF_jioClock_usedForPlaybackDatesAndJwtExpiryWhenDeviceClockSkewed() = runTest {
+        OttRepository.clearAccountCache()
+        // Simulate box clock running ~2 hours behind Jio server time.
+        val futureServerMs = System.currentTimeMillis() + 7_200_000L
+        JioClock.learn(futureServerMs)
+        try {
+            var capturedBody = ""
+            val transport = object : OttRepository.HttpTransport {
+                override suspend fun get(url: String, headers: Map<String, String>) = OttRepository.HttpResponse(404, "")
+                override suspend fun postForm(url: String, headers: Map<String, String>, formBody: String): OttRepository.HttpResponse {
+                    capturedBody = formBody
+                    return OttRepository.HttpResponse(200, """{"code":200,"result":"https://cdn.example.com/ok.mpd","isDrm":false}""")
+                }
+            }
+            val item = OttCatalogItem("v1", "Movie", null, null, null, OttStreamType.VOD, "200", null, "c1", "s1")
+            val res = OttRepository.resolvePlayback(fakeAuthCoordinator(), transport, item)
+            assertTrue(res is OttResult.Success)
+
+            val expectedSdf = java.text.SimpleDateFormat("yyyyMMdd'T'HHmm", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val expectedPrefix = java.net.URLEncoder.encode(expectedSdf.format(java.util.Date(JioClock.nowMs())), "UTF-8")
+            assertTrue("Expected begin near JioClock ($expectedPrefix) in $capturedBody", capturedBody.contains("begin=$expectedPrefix"))
+
+            // JWT exp = raw System.currentTimeMillis()/1000 + 60 -> valid on raw clock, expired on +2h JioClock.
+            val expSec = System.currentTimeMillis() / 1000L + 60L
+            val header = Base64.getUrlEncoder().withoutPadding().encodeToString("""{"alg":"HS256"}""".toByteArray())
+            val payload = Base64.getUrlEncoder().withoutPadding().encodeToString("""{"exp":$expSec}""".toByteArray())
+            val jwt = "$header.$payload.sig"
+            val extra = OttRepository.describeExtraPlaybackMetadata("""{"playbackToken":"$jwt"}""")
+            assertTrue("Expected expired under JioClock: $extra", extra.contains("playbackTokenTimeStatus=expired"))
+        } finally {
+            JioClock.learn(System.currentTimeMillis())
+        }
+    }
+
+    @Test
+    fun ottAudioLanguages_parsesNormalizesDeduplicatesAndTracksOriginal() {
+        // Structured array with duplicate normalized aliases + original marker
+        val structured = mapOf(
+            "audio_languages" to listOf(
+                mapOf("name" to "hin", "isOriginal" to "true"),
+                mapOf("code" to "en-IN", "label" to "English"),
+                mapOf("name" to "Hindi"),
+                "Tamil, tel",
+            )
+        )
+        val parsed = OttRepository.parseOttAudioLanguages(structured, null, null)
+        assertEquals(listOf("hi", "en", "ta", "te"), parsed.map { it.code })
+        assertEquals(listOf("Hindi", "English", "Tamil", "Telugu"), parsed.map { it.label })
+        assertTrue(parsed.first { it.code == "hi" }.isOriginal)
+        assertEquals(2, parsed.first { it.code == "hi" }.trackCount)
+        assertFalse(parsed.first { it.code == "en" }.isOriginal)
+
+        // Single string + missing metadata
+        val single = OttRepository.parseOttAudioLanguages(mapOf("language" to "eng (Original)"), null, null)
+        assertEquals(1, single.size)
+        assertEquals("en", single[0].code)
+        assertTrue(single[0].isOriginal)
+        assertTrue(OttRepository.parseOttAudioLanguages(emptyMap(), null, null).isEmpty())
     }
 }

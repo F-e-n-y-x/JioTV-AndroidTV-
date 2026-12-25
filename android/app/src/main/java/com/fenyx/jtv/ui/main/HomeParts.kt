@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -243,8 +242,8 @@ fun BottomNavItem(
     }
 }
 
-/** Phone tabs. Shown under every top-level screen (Live TV, Guide, Search, Settings, OTT), never in the player. */
-enum class PhoneTab { Live, Guide, Search, Settings, Ott }
+/** Phone tabs. Shown under every top-level screen (Live TV, Guide, Search, Settings), never in the player. */
+enum class PhoneTab { Live, Guide, Search, Settings }
 
 /** Simple mode (Settings → Mode), or JioTV turned off (the guide is Jio's): the tab bars leave out Guide. */
 val LocalSimpleMode = androidx.compose.runtime.compositionLocalOf { false }
@@ -253,12 +252,11 @@ val LocalSimpleMode = androidx.compose.runtime.compositionLocalOf { false }
 val LocalOttVisible = androidx.compose.runtime.compositionLocalOf { false }
 
 @Composable
-fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
+fun PhoneBottomBar(selected: PhoneTab?, onSelect: (PhoneTab) -> Unit) {
     Row(Modifier.fillMaxWidth().background(Jtv.colors.s1)) {
         BottomNavItem(stringResource(R.string.nav_live_tv), Icons.Filled.Home, selected == PhoneTab.Live, { onSelect(PhoneTab.Live) }, Modifier.weight(1f))
         if (!LocalSimpleMode.current) BottomNavItem(stringResource(R.string.nav_guide), Icons.Filled.DateRange, selected == PhoneTab.Guide, { onSelect(PhoneTab.Guide) }, Modifier.weight(1f))
         BottomNavItem(stringResource(R.string.nav_search), Icons.Filled.Search, selected == PhoneTab.Search, { onSelect(PhoneTab.Search) }, Modifier.weight(1f))
-        if (LocalOttVisible.current) BottomNavItem(stringResource(R.string.nav_ott), Icons.Filled.PlayArrow, selected == PhoneTab.Ott, { onSelect(PhoneTab.Ott) }, Modifier.weight(1f))
         BottomNavItem(stringResource(R.string.nav_settings), Icons.Filled.Settings, selected == PhoneTab.Settings, { onSelect(PhoneTab.Settings) }, Modifier.weight(1f))
     }
 }
@@ -269,23 +267,20 @@ fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
  */
 @Composable
 fun TvTabs(
-    selected: PhoneTab,
+    selected: PhoneTab?,
     onSelect: (PhoneTab) -> Unit,
     modifier: Modifier = Modifier,
     selectedFocusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val c = Jtv.colors
-    val ottVisible = LocalOttVisible.current
     Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(
             Triple(PhoneTab.Live, stringResource(R.string.nav_live_tv), Icons.Filled.Home),
             Triple(PhoneTab.Guide, stringResource(R.string.nav_guide), Icons.Filled.DateRange),
             Triple(PhoneTab.Search, stringResource(R.string.nav_search), Icons.Filled.Search),
-            Triple(PhoneTab.Ott, stringResource(R.string.nav_ott), Icons.Filled.PlayArrow),
             Triple(PhoneTab.Settings, stringResource(R.string.nav_settings), Icons.Filled.Settings),
         ).filter { (tab, _, _) ->
-            (tab != PhoneTab.Guide || !LocalSimpleMode.current) &&
-                (tab != PhoneTab.Ott || ottVisible)
+            tab != PhoneTab.Guide || !LocalSimpleMode.current
         }.forEach { (tab, label, icon) ->
             val sel = tab == selected
             JtvClickable(
@@ -293,7 +288,7 @@ fun TvTabs(
                 // Underline drawn behind (a fillMaxWidth child would stretch the tab across the header).
                 modifier = Modifier
                     .height(40.dp)
-                    .then(if (sel && selectedFocusRequester != null) Modifier.focusRequester(selectedFocusRequester) else Modifier)
+                    .then(if ((sel || (selected == null && tab == PhoneTab.Live)) && selectedFocusRequester != null) Modifier.focusRequester(selectedFocusRequester) else Modifier)
                     .then(
                         if (sel) Modifier.drawBehind {
                             val w = size.width * 0.7f
@@ -322,7 +317,7 @@ val TabletRailWidth = 80.dp
 
 /** Tablet: the same tabs as the phone bottom bar, as an 80dp rail on the left. */
 @Composable
-fun TabletNavRail(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
+fun TabletNavRail(selected: PhoneTab?, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
     val c = Jtv.colors
     Row(modifier.fillMaxHeight()) {
         Column(
@@ -332,7 +327,6 @@ fun TabletNavRail(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Mo
             RailItem(stringResource(R.string.nav_live_tv), Icons.Filled.Home, selected == PhoneTab.Live) { onSelect(PhoneTab.Live) }
             if (!LocalSimpleMode.current) RailItem(stringResource(R.string.nav_guide), Icons.Filled.DateRange, selected == PhoneTab.Guide) { onSelect(PhoneTab.Guide) }
             RailItem(stringResource(R.string.nav_search), Icons.Filled.Search, selected == PhoneTab.Search) { onSelect(PhoneTab.Search) }
-            if (LocalOttVisible.current) RailItem(stringResource(R.string.nav_ott), Icons.Filled.PlayArrow, selected == PhoneTab.Ott) { onSelect(PhoneTab.Ott) }
             RailItem(stringResource(R.string.nav_settings), Icons.Filled.Settings, selected == PhoneTab.Settings) { onSelect(PhoneTab.Settings) }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))

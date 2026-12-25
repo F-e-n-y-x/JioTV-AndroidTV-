@@ -126,7 +126,7 @@ internal fun sanitizeOttBackStackIfKnown(
 /** Phone: a top-level screen above the bottom tab bar. Tablet: beside the nav rail. TV: as-is. */
 @Composable
 private fun TopLevel(
-    tab: PhoneTab,
+    tab: PhoneTab?,
     onTab: (PhoneTab) -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -184,15 +184,12 @@ fun MainNavigation() {
     val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
     // Phone tabs replace each other on top of Live TV (Back from a tab returns to Live TV).
     val onTab: (PhoneTab) -> Unit = { tab ->
-        if (tab != PhoneTab.Ott || ottVisible) {
-            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-            when (tab) {
-                PhoneTab.Live -> {}
-                PhoneTab.Guide -> backStack.add(Guide)
-                PhoneTab.Search -> backStack.add(Search)
-                PhoneTab.Settings -> backStack.add(Settings)
-                PhoneTab.Ott -> backStack.add(Ott)
-            }
+        while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        when (tab) {
+            PhoneTab.Live -> {}
+            PhoneTab.Guide -> backStack.add(Guide)
+            PhoneTab.Search -> backStack.add(Search)
+            PhoneTab.Settings -> backStack.add(Settings)
         }
     }
 
@@ -361,13 +358,19 @@ fun MainNavigation() {
     // the Watch Next entry.
     val hadAuth = remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(authData) {
-        if (authData != null) hadAuth.value = true
-        else if (hadAuth.value) {
-            session.value = null; hadAuth.value = false
-            backStack.removeAll { it is Player || it is Ott || it is OttPlayer } // TV: the old player must not come back on Back after signing in again
-            if (backStack.isEmpty()) backStack.add(Main)
-            ottViewModel.setAvailable(false)
-            com.fenyx.jtv.data.WatchNext.clear(context)
+        val progressStore = com.fenyx.jtv.data.OttWatchProgressStore.get(context)
+        if (authData != null) {
+            hadAuth.value = true
+            progressStore.setActiveAccount(authData?.crmid?.takeIf { it.isNotBlank() } ?: authData?.userId)
+        } else {
+            progressStore.clearActiveAccountMemory()
+            if (hadAuth.value) {
+                session.value = null; hadAuth.value = false
+                backStack.removeAll { it is Player || it is Ott || it is OttPlayer } // TV: the old player must not come back on Back after signing in again
+                if (backStack.isEmpty()) backStack.add(Main)
+                ottViewModel.setAvailable(false)
+                com.fenyx.jtv.data.WatchNext.clear(context)
+            }
         }
     }
 
@@ -490,11 +493,11 @@ fun MainNavigation() {
                             }
                         }
                     } else {
-                        TopLevel(PhoneTab.Ott, onTab) { m ->
+                        TopLevel(null, onTab) { m ->
                             com.fenyx.jtv.ui.ott.OttCatalogScreen(
                                 onTab = onTab,
                                 onBack = pop,
-                                onPlayItem = { item ->
+                                onPlayItem = { item, audioLang, startFromBeginning, resumePosMs ->
                                     if (!isTv) session.value = null
                                     if (backStack.lastOrNull() !is OttPlayer) {
                                         backStack.add(
@@ -510,6 +513,9 @@ fun MainNavigation() {
                                                 contentId = item.contentId,
                                                 subCategoryId = item.subCategoryId,
                                                 clickElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                                                preferredAudioLanguage = audioLang,
+                                                startFromBeginning = startFromBeginning,
+                                                resumePositionMs = resumePosMs,
                                             )
                                         )
                                     }
@@ -577,6 +583,9 @@ fun MainNavigation() {
                             onSettings = { backStack.add(Settings) },
                             isActive = backStack.lastOrNull() == ottArgs,
                             ottItem = item,
+                            preferredOttAudioLanguage = ottArgs.preferredAudioLanguage,
+                            ottStartFromBeginning = ottArgs.startFromBeginning,
+                            initialOttResumePositionMs = ottArgs.resumePositionMs,
                         )
                     }
                 }

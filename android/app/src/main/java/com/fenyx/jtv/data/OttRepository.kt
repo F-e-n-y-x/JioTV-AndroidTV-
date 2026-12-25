@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -290,24 +291,33 @@ object OttRepository {
         block: suspend () -> OttResult<T>,
     ): OttResult<T> {
         val fullKey = "$generation:$opKey"
-        val created = CompletableDeferred<OttResult<Any?>>()
-        val existing = inFlightRequests.putIfAbsent(fullKey, created)
-        if (reqId != null) logPerf(reqId, "inflight_lookup", startMs, "hit=${existing != null}")
-        if (existing != null) {
-            if (reqId != null) logPerf(reqId, "inflight_waiter", startMs)
-            return existing.await() as OttResult<T>
-        }
-        if (reqId != null) logPerf(reqId, "inflight_owner", startMs)
-        return try {
-            val result = block()
-            created.complete(result as OttResult<Any?>)
-            result
-        } catch (t: Throwable) {
-            created.completeExceptionally(t)
-            throw t
-        } finally {
-            inFlightRequests.remove(fullKey, created)
-            if (reqId != null) logPerf(reqId, "inflight_cleanup", startMs)
+        while (true) {
+            val created = CompletableDeferred<OttResult<Any?>>()
+            val existing = inFlightRequests.putIfAbsent(fullKey, created)
+            if (reqId != null) logPerf(reqId, "inflight_lookup", startMs, "hit=${existing != null}")
+            if (existing != null) {
+                if (reqId != null) logPerf(reqId, "inflight_waiter", startMs)
+                try {
+                    return existing.await() as OttResult<T>
+                } catch (ce: CancellationException) {
+                    // Rethrow only if this waiter was cancelled; if the owner cancelled/timed out, retry as new owner.
+                    if (!currentCoroutineContext().isActive) throw ce
+                    continue
+                }
+            }
+            if (reqId != null) logPerf(reqId, "inflight_owner", startMs)
+            return try {
+                val result = block()
+                created.complete(result as OttResult<Any?>)
+                result
+            } catch (t: Throwable) {
+                inFlightRequests.remove(fullKey, created)
+                created.completeExceptionally(t)
+                throw t
+            } finally {
+                inFlightRequests.remove(fullKey, created)
+                if (reqId != null) logPerf(reqId, "inflight_cleanup", startMs)
+            }
         }
     }
 
@@ -423,7 +433,7 @@ object OttRepository {
     internal suspend fun peekCachedProviders(
         authCoordinator: AuthCoordinator,
         cacheDir: File?,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = JioClock.nowMs(),
     ): CachedSnapshot<List<OttProvider>>? = withContext(Dispatchers.IO) {
         val auth = authCoordinator.currentAuth() ?: return@withContext null
         val accountKey = accountKeyFor(auth)
@@ -446,7 +456,7 @@ object OttRepository {
     internal suspend fun fetchProviders(
         authCoordinator: AuthCoordinator,
         transport: HttpTransport,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = JioClock.nowMs(),
         cacheDir: File? = null,
         forceRefresh: Boolean = false,
     ): OttResult<List<OttProvider>> {
@@ -632,7 +642,7 @@ object OttRepository {
         authCoordinator: AuthCoordinator,
         contentProviderId: String,
         cacheDir: File?,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = JioClock.nowMs(),
     ): CachedSnapshot<List<OttFilterGroup>>? = withContext(Dispatchers.IO) {
         val cleanId = contentProviderId.trim()
         if (cleanId.isEmpty()) return@withContext null
@@ -662,7 +672,7 @@ object OttRepository {
         authCoordinator: AuthCoordinator,
         transport: HttpTransport,
         contentProviderId: String,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = JioClock.nowMs(),
         cacheDir: File? = null,
         forceRefresh: Boolean = false,
     ): OttResult<List<OttFilterGroup>> {
@@ -742,7 +752,7 @@ object OttRepository {
         limit: Int = DEFAULT_LIMIT,
         selectedFilters: Map<String, String> = emptyMap(),
         cacheDir: File?,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = JioClock.nowMs(),
     ): CachedSnapshot<OttCatalogPage>? = withContext(Dispatchers.IO) {
         val cleanId = contentProviderId.trim()
         if (cleanId.isEmpty()) return@withContext null
@@ -788,7 +798,7 @@ object OttRepository {
         page: Int = 0,
         limit: Int = DEFAULT_LIMIT,
         selectedFilters: Map<String, String> = emptyMap(),
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = JioClock.nowMs(),
         cacheDir: File? = null,
         forceRefresh: Boolean = false,
     ): OttResult<OttCatalogPage> {
@@ -829,13 +839,13 @@ object OttRepository {
         return deduplicateInFlight(gen, "catalog:$cacheKey") {
             val active = activeRequestCount.incrementAndGet()
             maxConcurrentRequests.updateAndGet { prev -> maxOf(prev, active) }
-            val startMs = System.currentTimeMillis()
+            val startMs = safeElapsedMs()
             val filterSummary = cleanFilters.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }.ifEmpty { "none" }
             logDiag("stage=catalog_start providerId=$cleanId page=$safePage limit=$safeLimit filters=[$filterSummary] activeRequests=$active maxConcurrent=${maxConcurrentRequests.get()}")
             try {
                 val firstAttempt = fetchRawCatalogPage(authCoordinator, transport, cleanId, safePage, safeLimit, cleanFilters)
                 if (firstAttempt is OttResult.Failure) {
-                    val elapsed = System.currentTimeMillis() - startMs
+                    val elapsed = (safeElapsedMs() - startMs).coerceAtLeast(0L)
                     logDiag("stage=catalog_error providerId=$cleanId page=$safePage elapsedMs=$elapsed error=${firstAttempt.error::class.simpleName}")
                     return@deduplicateInFlight firstAttempt
                 }
@@ -862,7 +872,7 @@ object OttRepository {
                     catalogCache[cacheKey] = entry
                 }
                 withContext(Dispatchers.IO) { writeCatalogDisk(cacheDir, accountKey, cacheKey, entry) }
-                val elapsed = System.currentTimeMillis() - startMs
+                val elapsed = (safeElapsedMs() - startMs).coerceAtLeast(0L)
                 val movieCount = parsedPage.items.count { classifyContentKind(it) == OttContentKind.MOVIE }
                 val showCount = parsedPage.items.count { classifyContentKind(it) == OttContentKind.SHOW }
                 val unknownCount = parsedPage.items.size - movieCount - showCount
@@ -1028,7 +1038,7 @@ object OttRepository {
         runCatching { JsonReaderLite(rawJson).parseRoot() }.getOrNull()
 
     @Suppress("UNCHECKED_CAST")
-    private fun parseJsonObject(rawJson: String): Map<String, Any?>? =
+    internal fun parseJsonObject(rawJson: String): Map<String, Any?>? =
         parseJsonValue(rawJson) as? Map<String, Any?>
 
     @Suppress("UNCHECKED_CAST")
@@ -1905,10 +1915,12 @@ object OttRepository {
             raw.optString("duration", "duration_min", "runtime"),
             metaContent?.optString("duration", "duration_min", "runtime")
         )
+        val parsedAudioLanguages = parseOttAudioLanguages(raw, metaContent, metaChannel)
         val rawLanguage = firstNonBlank(
             raw.optString("language", "languages", "audio_language"),
             metaContent?.optString("language", "languages"),
-            metaChannel?.optString("language")
+            metaChannel?.optString("language"),
+            parsedAudioLanguages.firstOrNull()?.label,
         )
         val rawGenres = firstNonBlank(
             raw.optString("genre", "genres", "sub_genre", "category"),
@@ -1954,7 +1966,103 @@ object OttRepository {
             contentRating = rawRating,
             contentType = rawContentType,
             externalId = rawExternalId,
+            audioLanguages = parsedAudioLanguages,
         )
+    }
+
+    private val languageAliases = mapOf(
+        "hi" to ("hi" to "Hindi"), "hin" to ("hi" to "Hindi"), "hindi" to ("hi" to "Hindi"),
+        "en" to ("en" to "English"), "eng" to ("en" to "English"), "english" to ("en" to "English"),
+        "ta" to ("ta" to "Tamil"), "tam" to ("ta" to "Tamil"), "tamil" to ("ta" to "Tamil"),
+        "te" to ("te" to "Telugu"), "tel" to ("te" to "Telugu"), "telugu" to ("te" to "Telugu"),
+        "bn" to ("bn" to "Bengali"), "ben" to ("bn" to "Bengali"), "bengali" to ("bn" to "Bengali"), "bangla" to ("bn" to "Bengali"),
+        "mr" to ("mr" to "Marathi"), "mar" to ("mr" to "Marathi"), "marathi" to ("mr" to "Marathi"),
+        "kn" to ("kn" to "Kannada"), "kan" to ("kn" to "Kannada"), "kannada" to ("kn" to "Kannada"),
+        "ml" to ("ml" to "Malayalam"), "mal" to ("ml" to "Malayalam"), "malayalam" to ("ml" to "Malayalam"),
+        "gu" to ("gu" to "Gujarati"), "guj" to ("gu" to "Gujarati"), "gujarati" to ("gu" to "Gujarati"),
+        "pa" to ("pa" to "Punjabi"), "pan" to ("pa" to "Punjabi"), "punjabi" to ("pa" to "Punjabi"),
+        "ur" to ("ur" to "Urdu"), "urd" to ("ur" to "Urdu"), "urdu" to ("ur" to "Urdu"),
+        "or" to ("or" to "Odia"), "ori" to ("or" to "Odia"), "odia" to ("or" to "Odia"), "oriya" to ("or" to "Odia"),
+        "as" to ("as" to "Assamese"), "asm" to ("as" to "Assamese"), "assamese" to ("as" to "Assamese"),
+        "bho" to ("bho" to "Bhojpuri"), "bhojpuri" to ("bho" to "Bhojpuri"),
+    )
+
+    internal fun normalizeOttLanguage(rawValue: String): Pair<String, String>? {
+        val cleaned = rawValue.replace(Regex("""\(.*?\)"""), "").trim()
+        if (cleaned.isEmpty()) return null
+        val key = cleaned.lowercase(java.util.Locale.ROOT).substringBefore('-').substringBefore('_')
+        languageAliases[key]?.let { return it }
+        val display = if (cleaned.length <= 3) cleaned.uppercase(java.util.Locale.ROOT)
+        else cleaned.replaceFirstChar { it.titlecase(java.util.Locale.ROOT) }
+        return key to display
+    }
+
+    internal fun parseOttAudioLanguages(
+        raw: Map<String, Any?>?,
+        metaContent: Map<String, Any?>?,
+        metaChannel: Map<String, Any?>?,
+    ): List<OttAudioLanguage> {
+        val byCode = linkedMapOf<String, OttAudioLanguage>()
+        fun record(value: String, isOriginal: Boolean) {
+            val markedOriginal = isOriginal || value.contains("original", ignoreCase = true)
+            val norm = normalizeOttLanguage(value) ?: return
+            val existing = byCode[norm.first]
+            if (existing == null) {
+                byCode[norm.first] = OttAudioLanguage(norm.first, norm.second, markedOriginal, 1)
+            } else {
+                byCode[norm.first] = existing.copy(
+                    isOriginal = existing.isOriginal || markedOriginal,
+                    trackCount = existing.trackCount + 1,
+                )
+            }
+        }
+        fun collectFrom(obj: Map<String, Any?>?, keys: List<String>) {
+            if (obj == null) return
+            for (k in keys) {
+                val arr = obj.optArray(k)
+                if (arr != null) {
+                    for (entry in arr) {
+                        when (entry) {
+                            is String -> entry.split(',', '|', '/').forEach { record(it, false) }
+                            is Map<*, *> -> {
+                                @Suppress("UNCHECKED_CAST")
+                                val m = entry as Map<String, Any?>
+                                val name = firstNonBlank(
+                                    m.optString("name", "label", "display_name", "language", "code", "lang")
+                                ) ?: continue
+                                val orig = m.optString("isOriginal", "is_original", "original")
+                                    ?.equals("true", ignoreCase = true) == true ||
+                                    m.optString("role", "type")?.equals("original", ignoreCase = true) == true
+                                record(name, orig)
+                            }
+                        }
+                    }
+                    continue
+                }
+                obj.optString(k)?.split(',', '|', '/')?.forEach { record(it, false) }
+            }
+        }
+        val audioKeys = listOf("audio_languages", "audioLanguages", "languages", "audio_language", "audioLanguage", "language")
+        collectFrom(raw, audioKeys)
+        if (byCode.isEmpty()) collectFrom(metaContent, audioKeys)
+        if (byCode.isEmpty()) collectFrom(metaChannel, listOf("language"))
+        return byCode.values.toList()
+    }
+
+    private val learnedAudioLanguages = ConcurrentHashMap<String, List<OttAudioLanguage>>()
+
+    fun recordMedia3AudioLanguages(item: OttCatalogItem, codes: List<String>) {
+        val normalized = codes.mapNotNull { normalizeOttLanguage(it) }
+            .groupBy { it.first }
+            .map { (code, pairs) -> OttAudioLanguage(code, pairs.first().second, isOriginal = false, trackCount = pairs.size) }
+        if (normalized.isEmpty()) return
+        val key = "${item.providerId}\u0000${item.contentId.orEmpty()}\u0000${item.id}"
+        learnedAudioLanguages[key] = normalized
+    }
+
+    fun getLearnedAudioLanguages(item: OttCatalogItem): List<OttAudioLanguage> {
+        val key = "${item.providerId}\u0000${item.contentId.orEmpty()}\u0000${item.id}"
+        return learnedAudioLanguages[key] ?: emptyList()
     }
 
     internal fun buildCatalogUrl(
@@ -2015,7 +2123,7 @@ object OttRepository {
         authCoordinator: AuthCoordinator,
         transport: HttpTransport,
         item: OttCatalogItem,
-        nowMillis: Long = System.currentTimeMillis(),
+        nowMillis: Long = JioClock.nowMs(),
         timeoutMs: Long = RESOLUTION_ATTEMPT_TIMEOUT_MS,
     ): OttResult<OttPlaybackResult> {
         val reqId = "ott-${playbackReqSeq.incrementAndGet()}"
@@ -2040,7 +2148,8 @@ object OttRepository {
                 }
 
                 logPerf(reqId, "account_scope_start", startMs)
-                val gen = ensureAccountScope(accountKeyFor(auth))
+                val accountKey = accountKeyFor(auth)
+                val gen = ensureAccountScope(accountKey)
                 logPerf(reqId, "account_scope_done", startMs, "gen=$gen")
 
                 val opKey = "playback:${item.streamType.wireValue}:${item.id}:${item.channelId}:${item.contentId}"
@@ -2086,6 +2195,9 @@ object OttRepository {
                             OttResult.Failure(mapped)
                         }
                         is OttResult.Success -> {
+                            if (!isGenerationCurrent(accountKey, gen)) {
+                                return@deduplicateInFlight OttResult.Failure(OttError.AuthExpired("Account changed"))
+                            }
                             logPerf(reqId, "http_response_received", startMs, "ok=true provider=${item.providerId} code=${res.data.code}")
                             val outcome = parsePlaybackOutcome(res.data.body, auth, item.streamType == OttStreamType.VOD)
                             val parsed = outcomeToResult(outcome)
@@ -2294,7 +2406,7 @@ object OttRepository {
             }
             val partnerAuthFields = detectPartnerAuthFieldNames(root, mpdObj)
 
-            val streamHeaders = apiStreamHeaders + buildScopedStreamHeaders(finalUrl, hdnea)
+            val streamHeaders = apiStreamHeaders + buildScopedStreamHeaders(finalUrl, hdnea, hdneaSourceHost)
             val licenseHeaders = apiLicenseHeaders + nagraLicenseHeaders + buildScopedLicenseHeaders(finalLicense, auth, hdnea, finalUrl)
 
             val streamData = JioApiClient.StreamData(
@@ -2406,12 +2518,21 @@ object OttRepository {
         return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
     }
 
-    internal fun buildScopedStreamHeaders(streamUrl: String, hdnea: String): Map<String, String> = buildMap {
+    internal fun buildScopedStreamHeaders(
+        streamUrl: String,
+        hdnea: String,
+        hdneaSourceHost: String? = null,
+    ): Map<String, String> = buildMap {
         put("User-Agent", "plaYtv/7.1.8 (Linux;Android 8.1.0) ExoPlayerLib/2.11.7")
         put("os", "B2G")
         put("osversion", "2.5")
         put("versioncode", "353")
-        if (hdnea.isNotEmpty() && isHttpOrHttpsUrl(streamUrl)) {
+        val (_, streamHost) = extractSafeSchemeAndHost(streamUrl)
+        val allowHdnea = hdnea.isNotEmpty() && isHttpOrHttpsUrl(streamUrl) && (
+            isTrustedJioCredentialHost(streamUrl) ||
+                (streamHost != null && streamHost == hdneaSourceHost)
+            )
+        if (allowHdnea) {
             put("Cookie", "__hdnea__=$hdnea")
         }
     }
@@ -2607,7 +2728,7 @@ object OttRepository {
 
     internal fun describeExtraPlaybackMetadata(
         rawJson: String,
-        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        nowEpochSec: Long = JioClock.nowMs() / 1000L,
     ): String {
         val root = parseJsonObject(rawJson) ?: return ""
         val fpsAuto = root.optObject("fps")?.optString("auto")
@@ -3068,6 +3189,18 @@ object OttRepository {
             val stWire = obj.optString("streamType") ?: OttStreamType.UNSUPPORTED.wireValue
             val st = OttStreamType.entries.firstOrNull { it.wireValue == stWire } ?: OttStreamType.UNSUPPORTED
             val genres = obj.optArray("genres")?.mapNotNull { it as? String } ?: emptyList()
+            val cachedAudio = obj.optArray("audioLanguages")?.mapNotNull { a ->
+                @Suppress("UNCHECKED_CAST")
+                val m = a as? Map<String, Any?> ?: return@mapNotNull null
+                val code = m.optString("code") ?: return@mapNotNull null
+                val label = m.optString("label") ?: code
+                OttAudioLanguage(
+                    code = code,
+                    label = label,
+                    isOriginal = m.optNullableBool("isOriginal") ?: false,
+                    trackCount = m.optIntVal("trackCount", default = 1),
+                )
+            } ?: emptyList()
             OttCatalogItem(
                 id = id,
                 title = title,
@@ -3086,6 +3219,7 @@ object OttRepository {
                 genres = genres,
                 contentRating = obj.optString("contentRating"),
                 contentType = obj.optString("contentType"),
+                audioLanguages = cachedAudio,
             )
         }
         return OttCatalogPage(
@@ -3135,6 +3269,20 @@ object OttRepository {
                     if (!first) append(',')
                     appendJsonStr("genres").append(':')
                     appendJsonStrArray(item.genres)
+                    first = false
+                }
+                if (item.audioLanguages.isNotEmpty()) {
+                    if (!first) append(',')
+                    appendJsonStr("audioLanguages").append(":[")
+                    item.audioLanguages.forEachIndexed { li, l ->
+                        if (li > 0) append(',')
+                        append("{\"code\":"); appendJsonStr(l.code)
+                        append(",\"label\":"); appendJsonStr(l.label)
+                        append(",\"isOriginal\":").append(l.isOriginal)
+                        append(",\"trackCount\":").append(l.trackCount)
+                        append('}')
+                    }
+                    append(']')
                 }
                 append('}')
             }

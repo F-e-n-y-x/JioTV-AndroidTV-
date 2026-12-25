@@ -128,6 +128,12 @@ fun TvPlayerScreen(
     isActive: Boolean = true,
     /** Optional OTT/VOD item: resolves via OttRepository, disables Live TV zapping/prefetch. */
     ottItem: com.fenyx.jtv.data.OttCatalogItem? = null,
+    /** Optional pre-selected audio language code for OTT playback (scoped to current title). */
+    preferredOttAudioLanguage: String? = null,
+    /** Explicit "Play from beginning": resets any saved resume position for this title. */
+    ottStartFromBeginning: Boolean = false,
+    /** Optional saved resume position from Continue Watching / Details. */
+    initialOttResumePositionMs: Long = -1L,
 ) {
     val context = LocalContext.current
     // The app theme (the player itself is dark-only); the mini player matches the app.
@@ -279,7 +285,8 @@ fun TvPlayerScreen(
     var prefsLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         quality = settingsManager.defaultQualityFlow.first()
-        language = settingsManager.defaultLanguageFlow.first()
+        language = preferredOttAudioLanguage?.takeIf { ottItem != null && it.isNotBlank() }
+            ?: settingsManager.defaultLanguageFlow.first()
         resizeMode = settingsManager.playerResizeModeFlow.first()
         prefsLoaded = true
     }
@@ -380,6 +387,104 @@ fun TvPlayerScreen(
     val exoPlayer = builtPlayer.player
     // Fast channel switching: preloads the zap neighbours (null when off or the device can't afford it).
     val zapPreloader = builtPlayer.preloader
+
+    val ottKey = ottItem?.let { com.fenyx.jtv.player.ottResumeKey(it.providerId, it.id) }
+    val ottProgressStore = remember(context) { com.fenyx.jtv.data.OttWatchProgressStore.get(context) }
+    val ottPersistScope = remember { kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO) }
+    val ottPersistGen = remember(ottKey) { ottProgressStore.currentGeneration() }
+    var lastOttPersistElapsedMs by remember { mutableLongStateOf(0L) }
+    var savedOttTitleId by rememberSaveable { mutableStateOf(ottKey) }
+    var savedOttPositionMs by rememberSaveable { mutableLongStateOf(C.TIME_UNSET) }
+    val ottResume = remember { com.fenyx.jtv.player.OttResumeState(savedOttTitleId, savedOttPositionMs) }
+    var ottSeekable by remember { mutableStateOf(false) }
+    val ottResolvedTokenState = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
+    fun persistOttProgress(
+        positionMs: Long,
+        durationMs: Long,
+        isSeekable: Boolean,
+        completed: Boolean = false,
+        forceReset: Boolean = false,
+        throttle: Boolean = false,
+    ) {
+        val item = ottItem ?: return
+        val nowEl = android.os.SystemClock.elapsedRealtime()
+        if (throttle && nowEl - lastOttPersistElapsedMs < com.fenyx.jtv.data.OttWatchProgressStore.SAVE_INTERVAL_MS) return
+        if (!forceReset && !completed && (!isSeekable || positionMs == C.TIME_UNSET || positionMs <= 0L)) return
+        lastOttPersistElapsedMs = nowEl
+        val seq = ottProgressStore.nextWriteSeq()
+        val lang = language.takeIf { it.isNotBlank() }
+        ottPersistScope.launch {
+            ottProgressStore.save(
+                item = item,
+                positionMs = positionMs,
+                durationMs = durationMs.coerceAtLeast(0L),
+                isSeekable = isSeekable,
+                completed = completed,
+                selectedAudioLanguage = lang,
+                expectedGeneration = ottPersistGen,
+                writeSeq = seq,
+                forceReset = forceReset,
+            )
+        }
+    }
+    fun captureOttPosition(reason: String = "capture") {
+        val key = ottKey ?: return
+        val curPos = exoPlayer.currentPosition
+        val durMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+        val seekable = ottSeekable || exoPlayer.isCurrentMediaItemSeekable
+        val updated = ottResume.capture(
+            currentTitleId = key,
+            currentPositionMs = curPos,
+            isSeekable = seekable,
+            hasEnded = ottEnded,
+        )
+        savedOttTitleId = ottResume.titleId
+        savedOttPositionMs = ottResume.positionMs
+        if (updated || ottResume.positionMs > 0L) {
+            val posToSave = if (updated) curPos else ottResume.positionMs
+            persistOttProgress(posToSave, durMs, seekable, completed = ottEnded, throttle = reason == "checkpoint")
+        }
+    }
+    LaunchedEffect(ottKey, ottStartFromBeginning, initialOttResumePositionMs) {
+        ottResume.resetForTitle(ottKey)
+        if (ottItem != null) {
+            if (ottStartFromBeginning) {
+                ottResume.clearPosition()
+                persistOttProgress(0L, 0L, isSeekable = true, forceReset = true)
+            } else if (ottResume.positionMs <= 0L) {
+                val initPos = initialOttResumePositionMs.takeIf { it > 0L }
+                    ?: ottProgressStore.getResumePositionMs(ottItem)
+                if (initPos > 0L) {
+                    ottResume.capture(ottKey, initPos, isSeekable = true, hasEnded = false)
+                }
+            }
+            savedOttTitleId = ottResume.titleId
+            savedOttPositionMs = ottResume.positionMs
+            ottSeekable = false
+            ottResolvedTokenState.value = false
+            val savedLang = preferredOttAudioLanguage?.takeIf { it.isNotBlank() }
+                ?: ottProgressStore.getSavedAudioLanguage(ottItem)
+            if (!savedLang.isNullOrBlank()) language = savedLang
+        }
+    }
+    // Lightweight in-memory checkpoint during active seekable OTT playback so sudden network drops
+    // cannot lose the last valid position before an error or stop resets exoPlayer.currentPosition.
+    LaunchedEffect(exoPlayer, ottKey) {
+        if (ottKey == null) return@LaunchedEffect
+        while (true) {
+            delay(2_000L)
+            val playing = exoPlayer.isPlaying
+            val st = exoPlayer.playbackState
+            val live = exoPlayer.isCurrentMediaItemLive
+            val dyn = exoPlayer.isCurrentMediaItemDynamic
+            val dur = exoPlayer.duration
+            val mediaSeekable = !live && !dyn && exoPlayer.isCurrentMediaItemSeekable && dur != C.TIME_UNSET && dur > 0L
+            if (mediaSeekable && !ottSeekable) ottSeekable = true
+            if (playing && st == Player.STATE_READY && !isBuffering && playbackError == null && !ottEnded) {
+                captureOttPosition("checkpoint")
+            }
+        }
+    }
 
     LaunchedEffect(resizeMode, exoPlayer) {
         val targetScaling = if (resizeMode == 3 || resizeMode == 4 || resizeMode == 6) {
@@ -493,6 +598,18 @@ fun TvPlayerScreen(
                 // Offer only tracks the device can play, unless none are (then offer all, so the
                 // language never looks "missing"; the log above says which codec failed).
                 audioTracks = opts.filter { it.supported }.ifEmpty { opts }
+                if (ottItem != null && audioTracks.isNotEmpty()) {
+                    val codes = audioTracks.mapNotNull { it.language?.takeIf(String::isNotBlank) }
+                    if (codes.isNotEmpty()) {
+                        com.fenyx.jtv.data.OttRepository.recordMedia3AudioLanguages(ottItem, codes)
+                        val learned = com.fenyx.jtv.data.OttRepository.getLearnedAudioLanguages(ottItem)
+                        if (learned.isNotEmpty()) {
+                            ottPersistScope.launch {
+                                ottProgressStore.recordLearnedLanguages(ottItem, learned, expectedGeneration = ottPersistGen)
+                            }
+                        }
+                    }
+                }
 
                 // Diagnostic: which VIDEO rendition did ABR actually pick? Filter logcat by tag
                 // "TvPlayerVideo" to confirm the quality setting is being honoured (the selected line
@@ -528,6 +645,10 @@ fun TvPlayerScreen(
                 // OTT VOD completed: pause at end and offer Replay / Back without reloading.
                 if (state == Player.STATE_ENDED && ottItem != null) {
                     ottEnded = true
+                    val durMs = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                    ottResume.clearPosition()
+                    savedOttPositionMs = ottResume.positionMs
+                    persistOttProgress(durMs, durMs, isSeekable = true, completed = true)
                     isBuffering = false
                     return
                 }
@@ -542,6 +663,14 @@ fun TvPlayerScreen(
                 if (state == Player.STATE_READY) {
                     zap.ready = true
                     ottSession.firstFrameRendered = true
+                    if (ottItem != null) {
+                        val dur = exoPlayer.duration
+                        if (!exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
+                            exoPlayer.isCurrentMediaItemSeekable && dur != C.TIME_UNSET && dur > 0L
+                        ) {
+                            ottSeekable = true
+                        }
+                    }
                     // Playback recovered -> clear any error. Reset the recovery budget only after a minute
                     // of steady playback: resetting on every READY let a play-freeze-reload loop run forever
                     // without ever showing the error.
@@ -563,6 +692,7 @@ fun TvPlayerScreen(
                     return
                 }
                 if (ottItem != null) {
+                    captureOttPosition("player_error")
                     val classified = com.fenyx.jtv.player.classifyPlaybackException(error)
                     val elapsed = (android.os.SystemClock.elapsedRealtime() - ottSession.startElapsedMs).coerceAtLeast(0L)
                     val beforeFirst = !ottSession.firstFrameRendered
@@ -672,8 +802,8 @@ fun TvPlayerScreen(
     // A retry (error or stuck load) plays Jio's own stream instead of a third-party one, and the token
     // loop then keeps renewing that same stream. Reset by every zap (retryCount back to 0).
     val ownStream = remember { object { var only = false } }
-    // Overall bounded initial playback deadline (~15s) for OTT so resolve + auto-retry + manifest/DRM cannot spin indefinitely.
-    LaunchedEffect(ottItem?.id, ottAttemptToken) {
+    // Overall bounded initial playback deadline (~25s) for OTT so resolve + auto-retry + manifest/DRM cannot spin indefinitely.
+    LaunchedEffect(ottKey, ottAttemptToken) {
         if (ottItem == null) return@LaunchedEffect
         ottSession.retryJob?.cancel()
         ottSession.startElapsedMs = android.os.SystemClock.elapsedRealtime()
@@ -688,6 +818,7 @@ fun TvPlayerScreen(
         delay(com.fenyx.jtv.player.OTT_INITIAL_DEADLINE_MS)
         if (!ottSession.firstFrameRendered && playbackError == null) {
             ottDeadlineExpired = true
+            captureOttPosition()
             ottSession.retryJob?.cancel()
             withContext(kotlinx.coroutines.Dispatchers.Main) {
                 exoPlayer.stop()
@@ -716,6 +847,8 @@ fun TvPlayerScreen(
             if (ottItem != null) {
                 if (ottDeadlineExpired) return@LaunchedEffect
                 if (ottSession.startElapsedMs == 0L) ottSession.startElapsedMs = android.os.SystemClock.elapsedRealtime()
+                captureOttPosition()
+                ottResolvedTokenState.value = false
                 exoPlayer.stop()
                 exoPlayer.clearMediaItems()
                 isBuffering = true
@@ -745,6 +878,10 @@ fun TvPlayerScreen(
                         val finalUrl = streamData.streamUrl
                         tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
                         streamBase.set(finalUrl.substringBefore('?'))
+                        val effectiveSeekable = playback.isVod || ottResume.positionMs > 0L
+                        ottSeekable = effectiveSeekable
+                        val restorePositionMs = ottResume.positionToRestore(ottKey, effectiveSeekable)
+                        ottResolvedTokenState.value = true
                         vodItem = false
                         replayEnded = false
                         keyHeadersHolder.set(if (streamData.isMpd) emptyMap() else streamData.licenseHeaders)
@@ -802,7 +939,11 @@ fun TvPlayerScreen(
                         withContext(kotlinx.coroutines.Dispatchers.Main) {
                             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                                 .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO).build()
-                            exoPlayer.setMediaSource(mediaSource)
+                            if (restorePositionMs != C.TIME_UNSET) {
+                                exoPlayer.setMediaSource(mediaSource, restorePositionMs)
+                            } else {
+                                exoPlayer.setMediaSource(mediaSource)
+                            }
                             exoPlayer.prepare()
                             exoPlayer.playWhenReady = !userPaused && isActiveState.value &&
                                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -1102,6 +1243,7 @@ fun TvPlayerScreen(
                                 ottSession.autoRetriesUsed < com.fenyx.jtv.player.OTT_MAX_AUTO_RETRIES &&
                                 com.fenyx.jtv.player.ottDeadlineRemainingMs(ottSession.startElapsedMs, android.os.SystemClock.elapsedRealtime()) > 1_000L
                             ) {
+                                captureOttPosition("watchdog")
                                 ottSession.autoRetriesUsed++
                                 retryCount.intValue = ottSession.autoRetriesUsed
                                 streamRefreshTrigger++
@@ -1112,10 +1254,12 @@ fun TvPlayerScreen(
                             audioKick++
                         }
                         retryCount.intValue < 3 -> {
+                            captureOttPosition("watchdog")
                             retryCount.intValue++
                             streamRefreshTrigger++
                         }
                         else -> {
+                            captureOttPosition("watchdog_exhausted")
                             isBuffering = false
                             playbackError = PlayerError(R.string.player_err_ott_did_not_load, ErrorAction.Retry)
                         }
@@ -1170,17 +1314,38 @@ fun TvPlayerScreen(
     // Catch-up: keyed on the replay too, and it asks geturl for the SAME catch-up programme, so a
     // replay's token is only ever refreshed from a replay URL (never swapped for the live stream's).
     // Also keyed on the reload trigger, so a loop that stopped on a tokenless URL restarts after a reload.
-    LaunchedEffect(exoPlayer, playingChannel, activeReplay, streamRefreshTrigger) {
+    LaunchedEffect(exoPlayer, playingChannel, activeReplay, streamRefreshTrigger, ottKey) {
         val ch = playingChannel ?: return@LaunchedEffect
-        if (ottItem == null && com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber)) return@LaunchedEffect // no Jio token to keep fresh
+        if (ottItem != null) {
+            com.fenyx.jtv.player.ottTokenRefreshLoop(
+                waitForResolvedToken = { ottResolvedTokenState.first { it } },
+                currentToken = { tokenHolder.get() },
+                extractExpiryEpochSec = { com.fenyx.jtv.data.JioApiClient.extractTokenExpiryEpochSec(it) },
+                nowMs = { com.fenyx.jtv.data.JioClock.nowMs() },
+                delayMs = { delay(it) },
+                isPlaybackActive = { playbackError == null && exoPlayer.playbackState != Player.STATE_IDLE },
+                refreshToken = {
+                    if (settingsManager.authDataFlow.first() == null) return@ottTokenRefreshLoop null
+                    val res = fetchWithin(StreamFetchTimeoutMs) {
+                        when (val o = com.fenyx.jtv.data.OttRepository.resolvePlayback(context, ottItem)) {
+                            is com.fenyx.jtv.data.OttResult.Success -> Result.success(o.data.streamData)
+                            is com.fenyx.jtv.data.OttResult.Failure -> Result.failure(Exception("OTT refresh error"))
+                        }
+                    }
+                    res.getOrNull()?.let { com.fenyx.jtv.data.JioApiClient.extractHdneaToken(it.streamUrl) }
+                },
+                onTokenUpdated = { newToken ->
+                    tokenHolder.set(newToken)
+                    android.util.Log.d("TvPlayer", "OTT token refreshed")
+                },
+            )
+            return@LaunchedEffect
+        }
+        if (com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber)) return@LaunchedEffect // no Jio token to keep fresh
         val cu = activeReplay
         while (true) {
             val token = tokenHolder.get()
             val expSec = com.fenyx.jtv.data.JioApiClient.extractTokenExpiryEpochSec(token)
-            if (ottItem != null && expSec <= 0L) {
-                android.util.Log.d("TvPlayer", "OTT stream has no expiring token; skipping refresh loop")
-                return@LaunchedEffect
-            }
             val nowSec = com.fenyx.jtv.data.JioClock.nowMs() / 1000
             // Refresh 15s before expiry; if we can't read an expiry, re-check in 60s.
             val waitMs = if (expSec > 0) ((expSec - nowSec - 15) * 1000).coerceIn(5_000, 110_000)
@@ -1193,18 +1358,11 @@ fun TvPlayerScreen(
             if (playbackError != null || exoPlayer.playbackState == Player.STATE_IDLE) continue
             val authData = settingsManager.authDataFlow.first() ?: continue
             val res = fetchWithin(StreamFetchTimeoutMs) {
-                when {
-                    ottItem != null -> when (val o = com.fenyx.jtv.data.OttRepository.resolvePlayback(context, ottItem)) {
-                        is com.fenyx.jtv.data.OttResult.Success -> Result.success(o.data.streamData)
-                        is com.fenyx.jtv.data.OttResult.Failure -> Result.failure(Exception("OTT refresh error"))
-                    }
-                    cu != null -> com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                        context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
-                    )
-                    else -> com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                        context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
-                    )
-                }
+                if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
+                ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
+                )
             }
             if (res.isSuccess) {
                 val newUrl = res.getOrNull()!!.streamUrl
@@ -1215,14 +1373,11 @@ fun TvPlayerScreen(
                 if ((vodItem || cu != null) && newUrl.substringBefore('?') != streamBase.get()) continue
                 if (newToken.isEmpty()) {
                     // This channel's URLs carry no expiring token, so there is nothing to keep fresh.
-                    val msg = if (ottItem != null) "OTT stream has no token; stopping refresh loop"
-                              else "No token on channel ${ch.channelNumber}; stopping refresh loop"
-                    android.util.Log.d("TvPlayer", msg)
+                    android.util.Log.d("TvPlayer", "No token on channel ${ch.channelNumber}; stopping refresh loop")
                     return@LaunchedEffect
                 }
                 tokenHolder.set(newToken)
-                val msg = if (ottItem != null) "OTT token refreshed" else "Token refreshed for channel ${ch.channelNumber}"
-                android.util.Log.d("TvPlayer", msg)
+                android.util.Log.d("TvPlayer", "Token refreshed for channel ${ch.channelNumber}")
             }
         }
     }
@@ -1352,6 +1507,7 @@ fun TvPlayerScreen(
     // Release the player when it is replaced (hardware-decoder toggle) or the screen leaves.
     DisposableEffect(builtPlayer) {
         onDispose {
+            captureOttPosition()
             ottSession.retryJob?.cancel()
             exoPlayer.volume = 0f
             exoPlayer.stop()
@@ -1384,6 +1540,7 @@ fun TvPlayerScreen(
                 Lifecycle.Event.ON_STOP ->
                     if (userPausedState.value || ottEndedState.value || Pip.inPip.value || Pip.entering.value) exoPlayer.pause()
                     else {
+                        captureOttPosition()
                         ottSession.retryJob?.cancel()
                         exoPlayer.stop()
                         background.stopped = true
@@ -1569,6 +1726,10 @@ fun TvPlayerScreen(
             val t = ms.coerceIn(0L, ts.spanMs.coerceAtLeast(0L))
             exoPlayer.seekTo(t)
             ts.positionMs = t
+            ottResume.recordUserSeek(ottKey, t, true)
+            savedOttTitleId = ottResume.titleId
+            savedOttPositionMs = ottResume.positionMs
+            persistOttProgress(t, ts.spanMs.coerceAtLeast(0L), isSeekable = true, forceReset = t <= 0L)
         } else if (ts.vod) {
             val t = ms.coerceIn(0L, (ts.spanMs - 1_000).coerceAtLeast(0L))
             exoPlayer.seekTo(t)
@@ -1664,6 +1825,7 @@ fun TvPlayerScreen(
     }
 
     fun doRetry() {
+        captureOttPosition("manual_retry")
         ottSession.retryJob?.cancel()
         ottSession.startElapsedMs = android.os.SystemClock.elapsedRealtime()
         ottSession.autoRetriesUsed = 0
@@ -1839,7 +2001,12 @@ fun TvPlayerScreen(
                         .setPreferredAudioLanguage(code)
                         .build()
                     language = code
-                    scope.launch { settingsManager.setDefaultLanguage(code) }
+                    if (ottItem == null) scope.launch { settingsManager.setDefaultLanguage(code) }
+                    else {
+                        val pos = ottResume.positionMs.takeIf { it > 0L } ?: exoPlayer.currentPosition.coerceAtLeast(0L)
+                        val dur = exoPlayer.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                        persistOttProgress(pos, dur, isSeekable = ottSeekable || exoPlayer.isCurrentMediaItemSeekable)
+                    }
                 }
                 value.startsWith(LANG_TRACK) -> {
                     // Unnamed track: only an override can tell them apart.
@@ -2511,6 +2678,8 @@ fun TvPlayerScreen(
                             com.fenyx.jtv.ui.components.JtvClickable(
                                 onClick = {
                                     ottEnded = false
+                                    ottResume.clearPosition()
+                                    savedOttPositionMs = ottResume.positionMs
                                     exoPlayer.seekTo(0)
                                     exoPlayer.playWhenReady = true
                                 },

@@ -69,6 +69,14 @@ enum class OttStreamType(val wireValue: String) {
 }
 
 @Immutable
+data class OttAudioLanguage(
+    val code: String,
+    val label: String,
+    val isOriginal: Boolean = false,
+    val trackCount: Int = 1,
+)
+
+@Immutable
 data class OttCatalogItem(
     val id: String,
     val title: String,
@@ -89,6 +97,7 @@ data class OttCatalogItem(
     val contentRating: String? = null,
     val contentType: String? = null,
     val externalId: String? = null,
+    val audioLanguages: List<OttAudioLanguage> = emptyList(),
 ) {
     val isDirectlyPlayable: Boolean
         get() = when (streamType) {
@@ -175,4 +184,52 @@ sealed class OttResult<out T> {
         val isStaleFallback: Boolean = false,
     ) : OttResult<T>()
     data class Failure(val error: OttError) : OttResult<Nothing>()
+}
+
+@Immutable
+data class OttTrailerUrls(
+    val phoneUrl: String? = null,
+    val tabUrl: String? = null,
+    val tvUrl: String? = null,
+) {
+    fun urlFor(isTv: Boolean, isTablet: Boolean): String? = when {
+        isTv -> tvUrl ?: tabUrl ?: phoneUrl
+        isTablet -> tabUrl ?: tvUrl ?: phoneUrl
+        else -> phoneUrl ?: tabUrl ?: tvUrl
+    }
+
+    val hasAny: Boolean
+        get() = phoneUrl != null || tabUrl != null || tvUrl != null
+}
+
+@Immutable
+data class OttContentMetadata(
+    val contentId: String,
+    val providerId: String? = null,
+    val name: String? = null,
+    val contentType: String? = null,
+    val bannerUrl: String? = null,
+    val imageUrl: String? = null,
+    val playbackType: String? = null,
+    val businessType: String? = null,
+    val isPremium: Boolean? = null,
+    val year: String? = null,
+    val showdate: String? = null,
+    val description: String? = null,
+    val maturityRating: String? = null,
+    val provider: String? = null,
+    val vendor: String? = null,
+    val primaryLanguage: String? = null,
+    val genres: List<String> = emptyList(),
+    val directors: List<String> = emptyList(),
+    val cast: List<String> = emptyList(),
+    val rawTotalDuration: Long? = null,
+    val durationText: String? = null,
+    val subtitle: String? = null,
+    val isLiveEvent: Boolean = false,
+    val trailerUrls: OttTrailerUrls? = null,
+    val hasTrailerHint: Boolean = trailerUrls?.hasAny == true,
+) {
+    val hasConfirmedPartnerHandoff: Boolean
+        get() = playbackType.equals("deeplink", ignoreCase = true)
 }

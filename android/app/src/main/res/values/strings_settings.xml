@@ -106,6 +106,10 @@
     <string name="settings_ott">OTT catalogue</string>
     <string name="settings_ott_on_desc">Shows the OTT tab and loads partner catalogues from Jio</string>
     <string name="settings_ott_off_desc">Off. No OTT catalogues or network requests are loaded until turned on</string>
+    <string name="settings_ott_clear_history">Clear OTT watch history</string>
+    <string name="settings_ott_clear_history_desc">Removes saved resume positions and Continue Watching entries for this account</string>
+    <string name="settings_ott_clear_history_confirm">Clear all OTT watch history for this account?</string>
+    <string name="settings_ott_history_cleared">OTT watch history cleared</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">Back up settings and favourites</string>

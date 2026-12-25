@@ -1,9 +1,12 @@
 package com.fenyx.jtv.player
 
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.drm.MediaDrmCallbackException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -25,7 +28,9 @@ enum class PlaybackLifecycleState {
     FAILED,
 }
 
-const val OTT_INITIAL_DEADLINE_MS = 15_000L
+// 25 s bounded initial playback deadline (Widevine provisioning + license + manifest + decoder +
+// first frame); caps total automatic startup wait including 1 auto-retry so loading cannot hang.
+const val OTT_INITIAL_DEADLINE_MS = 25_000L
 const val OTT_MAX_AUTO_RETRIES = 1
 
 enum class OttFailureCategory {
@@ -306,3 +311,88 @@ fun ottDeadlineRemainingMs(
     nowMs: Long,
     deadlineMs: Long = OTT_INITIAL_DEADLINE_MS,
 ): Long = (deadlineMs - (nowMs - startMs).coerceAtLeast(0L)).coerceAtLeast(0L)
+
+fun computeTokenRefreshDelayMs(expSec: Long, nowMs: Long): Long {
+    val nowSec = nowMs / 1000L
+    return if (expSec > 0L) ((expSec - nowSec - 15L) * 1000L).coerceIn(5_000L, 110_000L) else 60_000L
+}
+
+/**
+ * Runs the OTT token refresh loop without exiting before async stream resolution delivers the
+ * first token. Stops cleanly when the resolved stream carries no expiring token.
+ */
+suspend fun ottTokenRefreshLoop(
+    waitForResolvedToken: suspend () -> Unit,
+    currentToken: () -> String,
+    extractExpiryEpochSec: (String) -> Long,
+    nowMs: () -> Long,
+    delayMs: suspend (Long) -> Unit,
+    isPlaybackActive: () -> Boolean,
+    refreshToken: suspend () -> String?,
+    onTokenUpdated: (String) -> Unit,
+) {
+    waitForResolvedToken()
+    while (currentCoroutineContext().isActive) {
+        val expSec = extractExpiryEpochSec(currentToken())
+        if (expSec <= 0L) return
+        delayMs(computeTokenRefreshDelayMs(expSec, nowMs()))
+        if (!currentCoroutineContext().isActive) return
+        if (!isPlaybackActive()) continue
+        val newToken = refreshToken() ?: continue
+        if (!currentCoroutineContext().isActive) return
+        if (newToken.isEmpty()) return
+        onTokenUpdated(newToken)
+    }
+}
+
+/** Scopes resume state by provider + item ID so identical IDs across providers never collide. */
+fun ottResumeKey(providerId: String?, itemId: String?): String? =
+    itemId?.let { "${providerId.orEmpty()}\u0000$it" }
+
+/**
+ * In-memory per-title playback position for OTT recovery and lifecycle restores.
+ */
+class OttResumeState(
+    initialTitleId: String? = null,
+    initialPositionMs: Long = C.TIME_UNSET,
+) {
+    var titleId: String? = initialTitleId
+        private set
+    var positionMs: Long = initialPositionMs
+        private set
+
+    fun resetForTitle(newTitleId: String?) {
+        if (titleId != newTitleId) {
+            titleId = newTitleId
+            positionMs = C.TIME_UNSET
+        }
+    }
+
+    fun clearPosition() {
+        positionMs = C.TIME_UNSET
+    }
+
+    fun recordUserSeek(targetTitleId: String?, targetPositionMs: Long, isSeekable: Boolean) {
+        if (targetTitleId == null || !isSeekable || targetPositionMs == C.TIME_UNSET) return
+        titleId = targetTitleId
+        positionMs = if (targetPositionMs <= 0L) C.TIME_UNSET else targetPositionMs
+    }
+
+    fun capture(currentTitleId: String?, currentPositionMs: Long, isSeekable: Boolean, hasEnded: Boolean): Boolean {
+        if (currentTitleId == null) return false
+        if (hasEnded) {
+            if (titleId == currentTitleId) positionMs = C.TIME_UNSET
+            return false
+        }
+        if (!isSeekable) return false
+        if (currentPositionMs == C.TIME_UNSET || currentPositionMs <= 0L) return false
+        titleId = currentTitleId
+        positionMs = currentPositionMs
+        return true
+    }
+
+    fun positionToRestore(targetTitleId: String?, isSeekable: Boolean): Long {
+        if (targetTitleId == null || !isSeekable || titleId != targetTitleId) return C.TIME_UNSET
+        return positionMs.takeIf { it != C.TIME_UNSET && it > 0L } ?: C.TIME_UNSET
+    }
+}

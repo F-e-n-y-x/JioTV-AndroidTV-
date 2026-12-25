@@ -98,6 +98,16 @@ import kotlinx.coroutines.launch
 /** A category entry shown in the column (TV/tablet) or the chips (phone). */
 private data class Category(val key: String, val label: String, val count: Int)
 
+internal fun homeSourceIds(
+    jioOn: Boolean,
+    ottVisible: Boolean,
+    groups: List<String>,
+    playlists: List<com.fenyx.jtv.data.Playlist>,
+): List<String> {
+    val base = homeSources(jioOn, groups, playlists)
+    return if (jioOn && ottVisible && "" !in base) listOf("") + base else base
+}
+
 /**
  * v2 "Everyday" home (approved round-2 mockups D-tv-home, D-tablet-home, D-phone-home):
  * categories · channel list · preview on TV and wide tablets; chips · list · bottom bar on phones.
@@ -167,8 +177,7 @@ fun MainScreen(
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistsLoading by viewModel.playlistsLoading.collectAsState()
     val sourceIds = remember(groups, playlists, jioOn, ottVisible) {
-        val base = homeSources(jioOn, groups, playlists)
-        if (jioOn && ottVisible && "" !in base) listOf("") + base else base
+        homeSourceIds(jioOn, ottVisible, groups, playlists)
     }
     var pickedSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val source = shownSource(pickedSource, group, sourceIds)
@@ -648,7 +657,7 @@ private fun WideHome(
             else SimpleToggle(categories, selected, onSelect, Modifier.padding(end = 20.dp, top = 2.dp))
             // TV: section tabs (Up from the list). Tablet: the left navigation rail does this job.
             if (tv) TvTabs(PhoneTab.Live, { t ->
-                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); PhoneTab.Ott -> onOtt(); else -> {} }
+                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); else -> {} }
             }, Modifier.padding(end = 20.dp, top = 2.dp))
             JtvClock(now)
         }

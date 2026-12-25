@@ -6,6 +6,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fenyx.jtv.data.OttCatalogItem
 import com.fenyx.jtv.data.OttCatalogPage
+import com.fenyx.jtv.data.OttContentMetadata
+import com.fenyx.jtv.data.OttContentMetadataRepository
 import com.fenyx.jtv.data.OttError
 import com.fenyx.jtv.data.OttFilterGroup
 import com.fenyx.jtv.data.OttProvider
@@ -77,6 +79,8 @@ data class OttUiState(
     val isRefreshingInBackground: Boolean = false,
     val error: OttError? = null,
     val selectedItem: OttCatalogItem? = null,
+    val selectedItemMetadata: OttContentMetadata? = null,
+    val isLoadingMetadata: Boolean = false,
     val lastFocusedItemKey: String? = null,
     val scrollIndex: Int = 0,
     val scrollOffset: Int = 0,
@@ -108,6 +112,12 @@ internal interface OttDataSource {
         limit: Int,
         selectedFilters: Map<String, String>,
     ): OttRepository.CachedSnapshot<OttCatalogPage>? = null
+    suspend fun fetchContentMetadata(
+        contentId: String,
+        providerId: String?,
+        forceRefresh: Boolean = false,
+    ): OttResult<OttContentMetadata> =
+        OttResult.Failure(OttError.ContentUnavailable("Metadata not configured"))
     fun clearCache()
 }
 
@@ -131,8 +141,10 @@ internal class OttController(
     private var catalogJob: Job? = null
     private var nextPageJob: Job? = null
     private var sectionsJob: Job? = null
+    private var metadataJob: Job? = null
     private var providersSeq: Long = 0L
     private var requestSeq: Long = 0L
+    private var metadataSeq: Long = 0L
 
     private data class BrowsingContextKey(
         val accountKey: String,
@@ -188,8 +200,10 @@ internal class OttController(
         catalogJob?.cancel()
         nextPageJob?.cancel()
         sectionsJob?.cancel()
+        metadataJob?.cancel()
         providersSeq++
         requestSeq++
+        metadataSeq++
         pendingSectionDefs = emptyList()
         totalGenreDefsCount = 0
         confirmedEmptyGenresCount = 0
@@ -915,11 +929,52 @@ internal class OttController(
     }
 
     fun openDetails(item: OttCatalogItem) {
-        _state.update { it.copy(selectedItem = item, lastFocusedItemKey = itemKey(item)) }
+        metadataJob?.cancel()
+        val seq = ++metadataSeq
+        _state.update {
+            it.copy(
+                selectedItem = item,
+                selectedItemMetadata = null,
+                isLoadingMetadata = false,
+                lastFocusedItemKey = itemKey(item),
+            )
+        }
+        val metaId = item.contentId?.takeIf { it.isNotBlank() } ?: item.id.takeIf { it.isNotBlank() } ?: return
+        _state.update { it.copy(isLoadingMetadata = true) }
+        metadataJob = scope.launch {
+            val res = dataSource.fetchContentMetadata(metaId, item.providerId)
+            if (seq != metadataSeq) return@launch
+            val current = _state.value.selectedItem
+            val currentId = current?.contentId?.takeIf { it.isNotBlank() } ?: current?.id
+            if (currentId != metaId) return@launch
+            _state.update {
+                it.copy(
+                    selectedItemMetadata = (res as? OttResult.Success)?.data,
+                    isLoadingMetadata = false,
+                )
+            }
+        }
+    }
+
+    fun refreshMetadataForTrailer(item: OttCatalogItem) {
+        val metaId = item.contentId?.takeIf { it.isNotBlank() } ?: item.id.takeIf { it.isNotBlank() } ?: return
+        metadataJob?.cancel()
+        val seq = ++metadataSeq
+        metadataJob = scope.launch {
+            val res = dataSource.fetchContentMetadata(metaId, item.providerId, forceRefresh = true)
+            if (seq != metadataSeq) return@launch
+            val current = _state.value.selectedItem
+            val currentId = current?.contentId?.takeIf { it.isNotBlank() } ?: current?.id
+            if (currentId != metaId) return@launch
+            val fresh = (res as? OttResult.Success)?.data ?: return@launch
+            _state.update { it.copy(selectedItemMetadata = fresh) }
+        }
     }
 
     fun closeDetails() {
-        _state.update { it.copy(selectedItem = null) }
+        metadataJob?.cancel()
+        metadataSeq++
+        _state.update { it.copy(selectedItem = null, selectedItemMetadata = null, isLoadingMetadata = false) }
     }
 
     fun markFocusedItem(item: OttCatalogItem) {
@@ -1054,7 +1109,15 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
                 limit: Int,
                 selectedFilters: Map<String, String>,
             ) = OttRepository.peekCachedCatalogPage(appContext, contentProviderId, page, limit, selectedFilters)
-            override fun clearCache() = OttRepository.clearAccountCache(appContext)
+            override suspend fun fetchContentMetadata(
+                contentId: String,
+                providerId: String?,
+                forceRefresh: Boolean,
+            ) = OttContentMetadataRepository.fetchMetadata(appContext, contentId, providerId, forceRefresh = forceRefresh)
+            override fun clearCache() {
+                OttRepository.clearAccountCache(appContext)
+                OttContentMetadataRepository.clearAccountCache(appContext)
+            }
         },
         scope = viewModelScope,
     )
@@ -1075,6 +1138,7 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged()
                 .collect { (ottEnabled, jioEnabled, accountKey) ->
                     controller.setAvailable(ottEnabled && jioEnabled && accountKey != null)
+                    OttContentMetadataRepository.setAccountScope(accountKey)
                     if (!observedFirstAccount) {
                         observedFirstAccount = true
                         lastAccountKey = accountKey
@@ -1109,6 +1173,7 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     fun loadNextPage() = controller.loadNextPage()
     fun retry() = controller.retry()
     fun openDetails(item: OttCatalogItem) = controller.openDetails(item)
+    fun refreshMetadataForTrailer(item: OttCatalogItem) = controller.refreshMetadataForTrailer(item)
     fun closeDetails() = controller.closeDetails()
     fun markFocusedItem(item: OttCatalogItem) = controller.markFocusedItem(item)
     fun moreLikeThisFor(item: OttCatalogItem): List<OttCatalogItem> = controller.moreLikeThisFor(item)

@@ -33,6 +33,32 @@
     <string name="ott_starting">Starting…</string>
     <string name="ott_watch_now">Watch Now</string>
     <string name="ott_more_like_this">More Like This</string>
+    <string name="ott_audio_languages">Audio Languages</string>
+    <string name="ott_audio_during_playback">Audio languages available during playback</string>
+    <string name="ott_audio_original">%1$s (Original)</string>
+    <plurals name="ott_languages_count">
+        <item quantity="one">%1$d Language</item>
+        <item quantity="other">%1$d Languages</item>
+    </plurals>
+    <string name="ott_continue_watching">Continue Watching</string>
+    <string name="ott_resume_from">Resume from %1$s</string>
+    <string name="ott_play_from_beginning">Play from beginning</string>
+    <string name="ott_remove_from_continue">Remove</string>
+    <string name="ott_watched_remaining">%1$s watched · %2$s remaining</string>
+    <string name="ott_watched_only">%1$s watched</string>
+    <string name="ott_remaining_short">%1$s left</string>
+    <string name="ott_read_more">Read more</string>
+    <string name="ott_show_less">Show less</string>
+    <string name="ott_audio_primary">Audio: %1$s</string>
+    <string name="ott_director">Director: %1$s</string>
+    <string name="ott_directors">Directors: %1$s</string>
+    <string name="ott_cast">Cast: %1$s</string>
+    <string name="ott_watch_trailer">Watch Trailer</string>
+    <string name="ott_trailer_replay">Replay Trailer</string>
+    <string name="ott_trailer_mute">Mute trailer</string>
+    <string name="ott_trailer_unmute">Unmute trailer</string>
+    <string name="ott_audio_primary_note">The primary audio language is shown above. Additional audio languages may be available during playback.</string>
+    <string name="ott_partner_app_hint">Opens in partner app</string>
 
     <string name="ott_err_check_connection_retry">Check your connection or retry.</string>
     <string name="ott_err_auth_expired">Session expired. Please refresh or sign in again.</string>

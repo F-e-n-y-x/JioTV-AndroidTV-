@@ -27,4 +27,7 @@ import kotlinx.serialization.Serializable
     val contentId: String? = null,
     val subCategoryId: String? = null,
     val clickElapsedMs: Long = 0L,
+    val preferredAudioLanguage: String? = null,
+    val startFromBeginning: Boolean = false,
+    val resumePositionMs: Long = -1L,
 ) : NavKey
