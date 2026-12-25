@@ -44,6 +44,25 @@ class RedactTest {
     }
 
     @Test
+    fun drmAndPlaybackHeadersJsonAndQuery_areStripped() {
+        val out = Redact.secrets(
+            """
+            Nv-Authorizations: nv_hdr_syn_1
+            PlaybackToken: pbt_hdr_syn_2
+            CustomData: cd_hdr_syn_3
+            {"nv-authorizations":"nv_json_syn_1","playbackToken":"pbt_json_syn_2","customData":"cd_json_syn_3"}
+            GET https://example.test/drm?nv-authorizations=nv_q_syn_1&playbacktoken=pbt_q_syn_2&customdata=cd_q_syn_3
+            """.trimIndent()
+        )
+        assertGone(
+            out,
+            "nv_hdr_syn_1", "pbt_hdr_syn_2", "cd_hdr_syn_3",
+            "nv_json_syn_1", "pbt_json_syn_2", "cd_json_syn_3",
+            "nv_q_syn_1", "pbt_q_syn_2", "cd_q_syn_3",
+        )
+    }
+
+    @Test
     fun stackTraces_surviveUntouched() {
         val trace = """
             java.lang.IllegalStateException: boom

@@ -59,6 +59,46 @@ object Net {
                 if (req.header("Accept-Encoding") != null) b.removeHeader("Accept-Encoding")
                 chain.proceed(b.build())
             }
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val origHost = chain.call().request().url.host
+                val hopUrl = req.url.toString()
+                // On the shared client (Live TV / Zee / CustomPlaylist), strip only Jio account auth
+                // headers on cross-host redirects to non-Jio hosts so user-provided playlist Cookie
+                // headers continue to work identically to upstream 0d03521.
+                if (!req.url.host.equals(origHost, ignoreCase = true) &&
+                    !OttRepository.isTrustedJioCredentialHost(hopUrl)
+                ) {
+                    val b = req.newBuilder()
+                    OttRepository.SCOPED_AUTH_HEADERS.forEach { b.removeHeader(it) }
+                    chain.proceed(b.build())
+                } else {
+                    chain.proceed(req)
+                }
+            }
+            .build()
+    }
+
+    /**
+     * OTT-scoped view of [client] sharing the same connection pool and DNS, additionally stripping
+     * scoped Cookie and partner DRM auth headers on cross-host redirects to non-Jio hosts.
+     */
+    val ottClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val origHost = chain.call().request().url.host
+                val hopUrl = req.url.toString()
+                if (!req.url.host.equals(origHost, ignoreCase = true) &&
+                    !OttRepository.isTrustedJioCredentialHost(hopUrl)
+                ) {
+                    val b = req.newBuilder()
+                    OttRepository.SCOPED_SENSITIVE_HEADERS.forEach { b.removeHeader(it) }
+                    chain.proceed(b.build())
+                } else {
+                    chain.proceed(req)
+                }
+            }
             .build()
     }
 

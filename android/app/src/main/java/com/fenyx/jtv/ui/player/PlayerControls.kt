@@ -118,24 +118,28 @@ internal class Timeshift {
      */
     var replay by mutableStateOf(false)
 
+    /** OTT/VOD playback mode (not cleared by [reset]): disables live edge, schedule, and Go Live. */
+    var ott by mutableStateOf(false)
+
     /** The user paused (set by the player). */
     var paused by mutableStateOf(false)
 
     /**
      * Watching live and playing: the bar has nothing to show, so it stays out of the way until the
-     * user pauses, rewinds or moves to it (TV). Schedule files and replays always show it.
+     * user pauses, rewinds or moves to it (TV). Schedule files, replays, and OTT always show it.
      */
-    val barQuiet: Boolean get() = !vod && !replay && !paused && atLive && scrubMs == null
+    val barQuiet: Boolean get() = !ott && !vod && !replay && !paused && atLive && scrubMs == null
 
     val behindMs: Long get() = (spanMs - positionMs).coerceAtLeast(0L)
-    /** Live: at the live point. Schedule file: within 30 s of the scheduled position. Replay: never. */
+    /** Live: at the live point. Schedule file: within 30 s of the scheduled position. Replay/OTT: never. */
     val atLive: Boolean get() = when {
+        ott -> false
         replay -> false
         vod -> scheduleMs >= 0 && kotlin.math.abs(positionMs - scheduleMs) < ScheduleToleranceMs
         else -> !live || behindMs < LiveToleranceMs
     }
     /** The Live / Back to schedule / Go live button has something to do. */
-    val hasLiveButton: Boolean get() = replay || if (vod) scheduleMs >= 0 else live
+    val hasLiveButton: Boolean get() = !ott && (replay || if (vod) scheduleMs >= 0 else live)
 
     private val window = Timeline.Window()
     private var holdStart = 0L
@@ -152,17 +156,17 @@ internal class Timeshift {
         tl.getWindow(p.currentMediaItemIndex, window)
         val dur = window.durationMs
         val pos = p.currentPosition.coerceAtLeast(0L)
-        if (!window.isLive && !window.isPlaceholder) {
-            // A file, not a live stream: the bar is the whole file.
-            vod = true
+        if (ott || (!window.isLive && !window.isPlaceholder)) {
+            // A file (or OTT asset), not a live stream: the bar is the whole file.
+            vod = !ott
             live = false
             val known = dur != C.TIME_UNSET && dur > 0
             seekable = window.isSeekable && known
             spanMs = if (known) dur else pos
             positionMs = pos
             bufferedMs = p.bufferedPosition.coerceIn(pos, spanMs.coerceAtLeast(pos))
-            val sched = if (scheduleStartMs > 0) System.currentTimeMillis() - scheduleStartMs else -1L
-            scheduleMs = if (known && sched in 0 until dur) sched else -1L
+            val sched = if (!ott && scheduleStartMs > 0) System.currentTimeMillis() - scheduleStartMs else -1L
+            scheduleMs = if (!ott && known && sched in 0 until dur) sched else -1L
             return
         }
         vod = false
@@ -201,7 +205,7 @@ internal class Timeshift {
                 if (!seekable) return false
                 val now = android.os.SystemClock.uptimeMillis()
                 if (ev.nativeKeyEvent.repeatCount == 0) {
-                    val atEnd = if (vod) positionMs >= spanMs - 1_000 else atLive
+                    val atEnd = if (ott || vod) positionMs >= spanMs - 1_000 else atLive
                     if (yieldAtLive && dir > 0 && scrubMs == null && atEnd) return false
                     holdStart = now
                 } else if (scrubMs == null || now - lastStep < 120) {
@@ -214,7 +218,7 @@ internal class Timeshift {
                     held < 4_000 -> 30_000L
                     else -> 60_000L
                 }
-                val base = scrubMs ?: if (!vod && atLive) spanMs else positionMs
+                val base = scrubMs ?: if (!ott && !vod && atLive) spanMs else positionMs
                 scrubMs = (base + dir * step).coerceIn(0L, spanMs)
                 return true
             }
@@ -344,7 +348,7 @@ internal fun LiveSeekBar(
         if (scrub != null) {
             val span = ts.spanMs.coerceAtLeast(1L)
             val label = when {
-                ts.vod -> formatClock(scrub)
+                ts.ott || ts.vod -> formatClock(scrub)
                 span - scrub < LiveToleranceMs -> liveLabel
                 else -> formatBehind(span - scrub)
             }
@@ -370,6 +374,13 @@ internal fun LiveSeekBar(
 /** "−02:35" next to the bar; nothing while live. Recomposes at most once a second. */
 @Composable
 internal fun BehindTime(ts: Timeshift, modifier: Modifier = Modifier) {
+    if (ts.ott) {
+        val text by remember(ts) {
+            derivedStateOf { "${formatClock(ts.positionMs)} / ${formatClock(ts.spanMs)}" }
+        }
+        JText(text, if (Jtv.isTv) 16.sp else 14.sp, color = Jtv.colors.tx, weight = FontWeight.SemiBold, modifier = modifier)
+        return
+    }
     if (ts.vod) {
         // Elapsed / remaining in the programme file.
         val text by remember(ts) {
@@ -388,7 +399,7 @@ internal fun BehindTime(ts: Timeshift, modifier: Modifier = Modifier) {
 /** "Behind live · −02:35" for the info strap / video tag, so a returning viewer knows what they see. */
 @Composable
 internal fun BehindLiveTag(ts: Timeshift, size: androidx.compose.ui.unit.TextUnit, modifier: Modifier = Modifier) {
-    val secs by remember(ts) { derivedStateOf { if (ts.replay || ts.vod || ts.atLive) -1L else ts.behindMs / 1000 } }
+    val secs by remember(ts) { derivedStateOf { if (ts.ott || ts.replay || ts.vod || ts.atLive) -1L else ts.behindMs / 1000 } }
     if (secs >= 0) {
         val c = Jtv.colors
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -528,6 +539,7 @@ internal fun CentreControls(
     playFocus: FocusRequester? = null,
     upFocus: FocusRequester? = null,
     downFocus: FocusRequester? = null,
+    isOtt: Boolean = false,
     onPlayFocus: (Boolean) -> Unit = {},
 ) {
     val c = Jtv.colors
@@ -536,8 +548,13 @@ internal fun CentreControls(
         downFocus?.let { down = it }
     } else Modifier
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-        OverVideoIcon(PlayerIcons.SkipPrevious, stringResource(R.string.player_previous_channel), { actions.zap(-1) }, vert,
-            size = side, iconSize = side * 0.54f)
+        if (isOtt) {
+            OverVideoIcon(PlayerIcons.Replay10, stringResource(R.string.player_rewind_10s), { actions.seekBy(-10_000L) }, vert,
+                size = side, iconSize = side * 0.58f)
+        } else {
+            OverVideoIcon(PlayerIcons.SkipPrevious, stringResource(R.string.player_previous_channel), { actions.zap(-1) }, vert,
+                size = side, iconSize = side * 0.54f)
+        }
         Box(contentAlignment = Alignment.Center) {
             if (buffering) CircularProgressIndicator(color = c.acc, strokeWidth = 3.dp, modifier = Modifier.size(main + 6.dp))
             OverVideoIcon(
@@ -550,8 +567,13 @@ internal fun CentreControls(
                 size = main, iconSize = main * 0.53f,
             )
         }
-        OverVideoIcon(PlayerIcons.SkipNext, stringResource(R.string.player_next_channel), { actions.zap(1) }, vert,
-            size = side, iconSize = side * 0.54f)
+        if (isOtt) {
+            OverVideoIcon(PlayerIcons.Forward10, stringResource(R.string.player_forward_10s), { actions.seekBy(10_000L) }, vert,
+                size = side, iconSize = side * 0.58f)
+        } else {
+            OverVideoIcon(PlayerIcons.SkipNext, stringResource(R.string.player_next_channel), { actions.zap(1) }, vert,
+                size = side, iconSize = side * 0.54f)
+        }
     }
 }
 

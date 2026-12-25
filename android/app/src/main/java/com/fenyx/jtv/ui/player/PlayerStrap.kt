@@ -409,6 +409,7 @@ internal fun errorActionLabel(a: ErrorAction) = stringResource(when (a) {
     ErrorAction.NextChannel -> R.string.player_next_channel
     ErrorAction.Settings -> R.string.player_open_settings
     ErrorAction.GoLive -> R.string.player_go_live
+    ErrorAction.Back -> R.string.common_back
 })
 
 /**

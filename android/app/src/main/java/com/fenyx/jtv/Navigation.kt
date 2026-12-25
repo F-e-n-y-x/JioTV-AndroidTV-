@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
@@ -108,10 +109,24 @@ private val PlayerSessionSaver = Saver<MutableState<PlayerSession?>, Any>(
 /** Non-zero while the player is minimised (phone bar height). Screens read it to keep content clear. */
 val LocalMiniBarInset = staticCompositionLocalOf<State<Dp>> { mutableStateOf(0.dp) }
 
+internal fun isOttVisible(jioEnabled: Boolean?, ottEnabled: Boolean?): Boolean =
+    (jioEnabled == true) && (ottEnabled == true)
+
+internal fun sanitizeOttBackStackIfKnown(
+    keys: List<NavKey>,
+    jioEnabled: Boolean?,
+    ottEnabled: Boolean?,
+): List<NavKey>? {
+    if (jioEnabled == null || ottEnabled == null) return null
+    if (jioEnabled && ottEnabled) return null
+    val cleaned = keys.filterNot { it is Ott || it is OttPlayer }
+    return cleaned.ifEmpty { listOf(Main) }
+}
+
 /** Phone: a top-level screen above the bottom tab bar. Tablet: beside the nav rail. TV: as-is. */
 @Composable
 private fun TopLevel(
-    tab: PhoneTab,
+    tab: PhoneTab?,
     onTab: (PhoneTab) -> Unit,
     content: @Composable (Modifier) -> Unit,
 ) {
@@ -146,10 +161,24 @@ fun MainNavigation() {
     val authData by settingsManager.authDataFlow.collectAsState(initial = null)
     // JioTV as a source (Settings → Playlists); off = own playlists only, no sign-in needed.
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = null)
+    val ottEnabled by settingsManager.ottEnabledFlow.collectAsState(initial = null)
+    val ottVisible = isOttVisible(jioEnabled, ottEnabled)
 
     val backStack = rememberNavBackStack(Main)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val mainViewModel: MainViewModel = viewModel()
+    val ottViewModel: com.fenyx.jtv.ui.ott.OttViewModel = viewModel()
+    androidx.compose.runtime.LaunchedEffect(jioEnabled, ottEnabled) {
+        if (jioEnabled != null && ottEnabled != null) {
+            ottViewModel.setAvailable(ottVisible)
+            sanitizeOttBackStackIfKnown(backStack, jioEnabled, ottEnabled)?.let { cleaned ->
+                if (cleaned != backStack.toList()) {
+                    backStack.clear()
+                    backStack.addAll(cleaned)
+                }
+            }
+        }
+    }
     // Never pop the root: a double Back on a slow box (the fading-out screen still gets the key) used to
     // empty the stack and crash with "NavDisplay backstack cannot be empty".
     val pop: () -> Unit = { if (backStack.size > 1) backStack.removeAt(backStack.lastIndex) }
@@ -329,11 +358,19 @@ fun MainNavigation() {
     // the Watch Next entry.
     val hadAuth = remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(authData) {
-        if (authData != null) hadAuth.value = true
-        else if (hadAuth.value) {
-            session.value = null; hadAuth.value = false
-            backStack.removeAll { it is Player } // TV: the old player must not come back on Back after signing in again
-            com.fenyx.jtv.data.WatchNext.clear(context)
+        val progressStore = com.fenyx.jtv.data.OttWatchProgressStore.get(context)
+        if (authData != null) {
+            hadAuth.value = true
+            progressStore.setActiveAccount(authData?.crmid?.takeIf { it.isNotBlank() } ?: authData?.userId)
+        } else {
+            progressStore.clearActiveAccountMemory()
+            if (hadAuth.value) {
+                session.value = null; hadAuth.value = false
+                backStack.removeAll { it is Player || it is Ott || it is OttPlayer } // TV: the old player must not come back on Back after signing in again
+                if (backStack.isEmpty()) backStack.add(Main)
+                ottViewModel.setAvailable(false)
+                com.fenyx.jtv.data.WatchNext.clear(context)
+            }
         }
     }
 
@@ -345,7 +382,7 @@ fun MainNavigation() {
     // Simple / Advanced (Settings → Mode); not chosen = Advanced.
     val uiMode by settingsManager.uiModeFlow.collectAsState(initial = null)
 
-    if (jioEnabled == null) {
+    if (jioEnabled == null || ottEnabled == null) {
         LoadingScreen()
     } else if (authData == null && jioEnabled == true) {
         // Sign-in is only needed for JioTV. Skip = own playlists only (JioTV off, back on in Settings;
@@ -378,7 +415,11 @@ fun MainNavigation() {
         // Show blank loading screen while evaluating autoplay
         LoadingScreen()
     } else Box(Modifier.fillMaxSize()) {
-      androidx.compose.runtime.CompositionLocalProvider(LocalMiniBarInset provides miniBarInset, com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE || jioEnabled == false)) {
+      androidx.compose.runtime.CompositionLocalProvider(
+          LocalMiniBarInset provides miniBarInset,
+          com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE || jioEnabled == false),
+          com.fenyx.jtv.ui.main.LocalOttVisible provides ottVisible,
+      ) {
         NavDisplay(
             backStack = backStack,
             onBack = pop,
@@ -403,6 +444,8 @@ fun MainNavigation() {
                             backStack.add(Search)
                         },
                         onGuideClick = { backStack.add(Guide) },
+                        ottVisible = ottVisible,
+                        onOttClick = { if (ottVisible) backStack.add(Ott) },
                         viewModel = mainViewModel,
                         modifier = m
                     )
@@ -439,6 +482,112 @@ fun MainNavigation() {
                         onTab = onTab
                     )
                   }
+                }
+                entry<Ott> {
+                    if (!ottVisible) {
+                        LoadingScreen()
+                        androidx.compose.runtime.LaunchedEffect(ottVisible) {
+                            sanitizeOttBackStackIfKnown(backStack, jioEnabled, ottEnabled)?.let { cleaned ->
+                                backStack.clear()
+                                backStack.addAll(cleaned)
+                            }
+                        }
+                    } else {
+                        TopLevel(null, onTab) { m ->
+                            com.fenyx.jtv.ui.ott.OttCatalogScreen(
+                                onTab = onTab,
+                                onBack = pop,
+                                onPlayItem = { item, audioLang, startFromBeginning, resumePosMs ->
+                                    if (!isTv) session.value = null
+                                    if (backStack.lastOrNull() !is OttPlayer) {
+                                        backStack.add(
+                                            OttPlayer(
+                                                id = item.id,
+                                                title = item.title,
+                                                subtitle = item.subtitle,
+                                                description = item.description,
+                                                imageUrl = item.imageUrl,
+                                                streamType = item.streamType.wireValue,
+                                                providerId = item.providerId,
+                                                channelId = item.channelId,
+                                                contentId = item.contentId,
+                                                subCategoryId = item.subCategoryId,
+                                                clickElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                                                preferredAudioLanguage = audioLang,
+                                                startFromBeginning = startFromBeginning,
+                                                resumePositionMs = resumePosMs,
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = m,
+                                ottViewModel = ottViewModel,
+                            )
+                        }
+                    }
+                }
+                entry<OttPlayer> { ottArgs ->
+                    if (!ottVisible) {
+                        LoadingScreen()
+                        androidx.compose.runtime.LaunchedEffect(ottVisible) {
+                            sanitizeOttBackStackIfKnown(backStack, jioEnabled, ottEnabled)?.let { cleaned ->
+                                backStack.clear()
+                                backStack.addAll(cleaned)
+                            }
+                        }
+                    } else {
+                        if (isTv) {
+                            val view = androidx.compose.ui.platform.LocalView.current
+                            androidx.compose.runtime.DisposableEffect(Unit) {
+                                val window = (view.context as? android.app.Activity)?.window
+                                val ctl = window?.let { androidx.core.view.WindowInsetsControllerCompat(it, view) }
+                                ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                                onDispose {
+                                    if (!com.fenyx.jtv.theme.DeviceKind.isTv(context)) {
+                                        ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                                    }
+                                }
+                            }
+                        }
+                        val item = com.fenyx.jtv.data.OttCatalogItem(
+                            id = ottArgs.id,
+                            title = ottArgs.title,
+                            subtitle = ottArgs.subtitle,
+                            description = ottArgs.description,
+                            imageUrl = ottArgs.imageUrl,
+                            streamType = com.fenyx.jtv.data.OttStreamType.entries.firstOrNull {
+                                it.wireValue == ottArgs.streamType
+                            } ?: com.fenyx.jtv.data.OttStreamType.UNSUPPORTED,
+                            providerId = ottArgs.providerId,
+                            channelId = ottArgs.channelId,
+                            contentId = ottArgs.contentId,
+                            subCategoryId = ottArgs.subCategoryId,
+                        )
+                        val dummyChannel = com.fenyx.jtv.data.Channel(
+                            id = item.id,
+                            name = item.title,
+                            logoUrl = item.imageUrl ?: "",
+                            group = item.subtitle ?: androidx.compose.ui.res.stringResource(R.string.nav_ott),
+                            streamUrl = "",
+                            isDrm = false,
+                            channelNumber = 0,
+                            isCatchup = false,
+                        )
+                        TvPlayerScreen(
+                            channels = listOf(dummyChannel),
+                            initialIndex = 0,
+                            allChannelsByGroup = emptyMap(),
+                            groups = emptyList(),
+                            onBack = pop,
+                            onSettings = { backStack.add(Settings) },
+                            isActive = backStack.lastOrNull() == ottArgs,
+                            ottItem = item,
+                            preferredOttAudioLanguage = ottArgs.preferredAudioLanguage,
+                            ottStartFromBeginning = ottArgs.startFromBeginning,
+                            initialOttResumePositionMs = ottArgs.resumePositionMs,
+                        )
+                    }
                 }
                 // TV only (phone/tablet use the PlayerHost below). Unchanged from before the mini player.
                 entry<Player> { playerArgs ->
