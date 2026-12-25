@@ -664,7 +664,6 @@ fun TvPlayerScreen(
                 retryReset.job?.cancel()
                 if (state == Player.STATE_READY) {
                     zap.ready = true
-                    ottSession.firstFrameRendered = true
                     if (ottItem != null) {
                         val dur = exoPlayer.duration
                         if (!exoPlayer.isCurrentMediaItemLive && !exoPlayer.isCurrentMediaItemDynamic &&
@@ -926,9 +925,9 @@ fun TvPlayerScreen(
                                     .createMediaSource(mediaItemBuilder.build())
                             }
                             useCustomOttDrm -> {
-                                val drmHttpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                                    .setConnectTimeoutMs(8_000)
-                                    .setReadTimeoutMs(10_000)
+                                // Route OTT Widevine license calls through Net.ottClient so cross-host
+                                // redirects to unrelated non-Jio hosts strip Cookie/auth/nv-authorizations.
+                                val drmHttpFactory = OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.ottClient)
                                 val drmCallback = androidx.media3.exoplayer.drm.HttpMediaDrmCallback(streamData.licenseUrl, drmHttpFactory)
                                 streamData.licenseHeaders.forEach { (k, v) -> drmCallback.setKeyRequestProperty(k, v) }
                                 val drmSessionManager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()

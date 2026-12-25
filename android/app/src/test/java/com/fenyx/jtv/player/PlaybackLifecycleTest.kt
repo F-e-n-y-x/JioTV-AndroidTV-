@@ -380,4 +380,40 @@ class PlaybackLifecycleTest {
             )
         )
     }
+
+    @Test
+    fun `state ready before first rendered frame keeps startup deadline active`() {
+        val startMs = 1_000L
+        var firstFrameRendered = false
+
+        // Simulate STATE_READY arriving without onRenderedFirstFrame(): startup deadline stays active.
+        assertFalse(firstFrameRendered)
+        assertEquals(
+            null,
+            ottResolveTimeoutMs(
+                firstFrameRendered = firstFrameRendered,
+                startElapsedMs = startMs,
+                nowElapsedMs = startMs + OTT_INITIAL_DEADLINE_MS,
+            ),
+        )
+        assertFalse(
+            canAutoRetryOtt(
+                isRecoverable = true,
+                autoRetriesUsed = 0,
+                hasRenderedFirstFrame = firstFrameRendered,
+                elapsedMs = OTT_INITIAL_DEADLINE_MS,
+            ),
+        )
+
+        // Only actual onRenderedFirstFrame() unlocks post-start recovery.
+        firstFrameRendered = true
+        assertEquals(
+            12_000L,
+            ottResolveTimeoutMs(
+                firstFrameRendered = firstFrameRendered,
+                startElapsedMs = startMs,
+                nowElapsedMs = startMs + OTT_INITIAL_DEADLINE_MS + 5_000L,
+            ),
+        )
+    }
 }

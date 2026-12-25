@@ -6,6 +6,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1700,6 +1702,7 @@ class OttRepositoryTest {
 
         targetServer.createContext("/target") { ex ->
             capture("target", ex)
+            ex.requestBody.use { it.readBytes() }
             val body = "ok".toByteArray()
             ex.sendResponseHeaders(200, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -1808,6 +1811,53 @@ class OttRepositoryTest {
                 assertEquals("ok", resp.body?.string())
             }
             assertEquals("plain-ok", received.getValue("target")["x-custom"])
+
+            // 6. Widevine DRM license POST transport (OkHttpDataSource.Factory(Net.ottClient)):
+            //    preserves partner nv-authorizations on authorized license host, strips on cross-host 307 redirect.
+            originServer.createContext("/lic-ok") { ex ->
+                capture("lic-ok", ex)
+                ex.requestBody.use { it.readBytes() }
+                val body = "lic-bytes".toByteArray()
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            }
+            originServer.createContext("/lic-redir") { ex ->
+                capture("lic-redir", ex)
+                ex.requestBody.use { it.readBytes() }
+                ex.responseHeaders.add("Location", "http://localhost:$targetPort/target")
+                ex.sendResponseHeaders(307, -1)
+                ex.close()
+            }
+            val mediaType = "application/octet-stream".toMediaType()
+            fun buildLicPost(url: String) = okhttp3.Request.Builder()
+                .url(url)
+                .post(byteArrayOf(1, 2, 3, 4).toRequestBody(mediaType))
+                .header("nv-authorizations", "nv_drm_syn")
+                .header("Cookie", "__hdnea__=st=1~exp=9999999999~hmac=syn_lic")
+                .header("accesstoken", "jio_tok_syn")
+                .header("X-Custom", "drm-keep")
+                .build()
+
+            received.clear()
+            Net.ottClient.newCall(buildLicPost("http://127.0.0.1:$originPort/lic-ok")).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("lic-bytes", resp.body?.string())
+            }
+            val licOkHdrs = received.getValue("lic-ok")
+            assertEquals("nv_drm_syn", licOkHdrs["nv-authorizations"])
+            assertEquals("__hdnea__=st=1~exp=9999999999~hmac=syn_lic", licOkHdrs["cookie"])
+            assertEquals("drm-keep", licOkHdrs["x-custom"])
+
+            received.clear()
+            Net.ottClient.newCall(buildLicPost("http://127.0.0.1:$originPort/lic-redir")).execute().use { resp ->
+                assertEquals(200, resp.code)
+                assertEquals("ok", resp.body?.string())
+            }
+            val licTargetHdrs = received.getValue("target")
+            for (forbidden in OttRepository.SCOPED_SENSITIVE_HEADERS) {
+                assertFalse("DRM redirect must strip $forbidden", licTargetHdrs.containsKey(forbidden))
+            }
+            assertEquals("drm-keep", licTargetHdrs["x-custom"])
         } finally {
             originServer.stop(0)
             targetServer.stop(0)
