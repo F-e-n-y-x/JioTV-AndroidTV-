@@ -338,10 +338,10 @@ class SettingsManager internal constructor(private val store: DataStore<Preferen
     val numberWaitMsFlow: Flow<Int> = store.data.map { numberWaitMs(it[NUMBER_WAIT_MS]) }.distinctUntilChanged()
 
     /** How often own playlists are downloaded again, in minutes (also while the app stays open). */
-    val playlistReloadMinFlow: Flow<Int> = context.dataStore.data.map { playlistReloadMin(it[PLAYLIST_RELOAD_MIN]) }.distinctUntilChanged()
+    val playlistReloadMinFlow: Flow<Int> = store.data.map { playlistReloadMin(it[PLAYLIST_RELOAD_MIN]) }.distinctUntilChanged()
 
     suspend fun setPlaylistReloadMin(min: Int) {
-        context.dataStore.edit { it[PLAYLIST_RELOAD_MIN] = playlistReloadMin(min) }
+        store.edit { it[PLAYLIST_RELOAD_MIN] = playlistReloadMin(min) }
     }
 
     suspend fun setNumberWaitMs(ms: Int) {
