@@ -128,12 +128,12 @@ object CustomPlaylist {
             // Xtream: the panel's API first (what other players use; many panels switch get.php off), get.php as the fallback.
             // An unreachable Xtream host isn't asked twice (get.php would wait out a second timeout).
             val fetched = if (network && (force || stale)) {
-                try { (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(url, timeout) } catch (e: java.io.IOException) { null }
+                try { (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(url, timeout, p.userAgent) } catch (e: java.io.IOException) { null }
             } else null
             val text = (fetched?.also { file.writeTextAtomically(it) })
                 ?: file.takeIf { it.exists() }?.readText()
             text?.let { t ->
-                val entries = ZeeRepository.parseM3u(t, raw = true)
+                val entries = ZeeRepository.parseM3u(t, raw = true, defaultUserAgent = p.userAgent)
                 Loaded(numbered(p, entries), if (p.ids < Playlist.IDS_CURRENT) legacyIds(p, entries) else null)
             }
         }
@@ -295,12 +295,7 @@ object CustomPlaylist {
         if (byNumber[n] == null) load(context, network = false)
         if (failed) reloadAfterFailure(context, n)
         val zc = byNumber[n] ?: return null
-        val headers = buildMap {
-            if (zc.userAgent.isNotEmpty()) put("User-Agent", zc.userAgent)
-            if (zc.referer.isNotEmpty()) put("Referer", zc.referer)
-            if (zc.origin.isNotEmpty()) put("Origin", zc.origin)
-            if (zc.cookie.isNotEmpty()) put("Cookie", zc.cookie)
-        }
+        val headers = streamHeaders(zc)
         val path = zc.streamUrl.substringBefore('?').lowercase()
         val kind = when {
             zc.isMpd -> 1
@@ -322,6 +317,19 @@ object CustomPlaylist {
             detectType = kind == 2,
         )
     }
+
+    /**
+     * The headers of entry [zc], for its manifest and segments. A cookie the playlist gives goes out whole;
+     * when the link also carries an Akamai token the cookie doesn't have, the token is added to it.
+     */
+    internal fun streamHeaders(zc: ZeeChannel): Map<String, String> = buildMap {
+        put("User-Agent", zc.userAgent)
+        put("Referer", zc.referer)
+        put("Origin", zc.origin)
+        val token = JioApiClient.extractHdneaToken(zc.streamUrl).substringBefore('&')
+        val own = zc.cookie.trim().trimEnd(';')
+        put("Cookie", if (own.isNotEmpty() && token.isNotEmpty() && "__hdnea__=" !in own) "$own; __hdnea__=$token" else own)
+    }.mapValues { (_, v) -> v.filter { it in ' '..'~' }.trim() }.filterValues { it.isNotEmpty() }
 
     /**
      * Channel [n] failed to play: many playlists (JioTV+ style, #71) carry links with a token that expires
@@ -362,9 +370,9 @@ object CustomPlaylist {
      * and reading stops after [MAX_CHANNELS] live entries. The link is never logged (Xtream links hold
      * a password).
      */
-    private fun download(url: String, timeoutMs: Long): String? = try {
+    private fun download(url: String, timeoutMs: Long, userAgent: String): String? = try {
         val client = Net.client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
-        client.newCall(Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").build()).execute().use { res ->
+        client.newCall(Request.Builder().url(url).header("User-Agent", userAgent.ifEmpty { "Mozilla/5.0" }).build()).execute().use { res ->
             if (!res.isSuccessful) { Log.w(TAG, "Playlist download failed: HTTP ${res.code}"); return null }
             val reader = res.body?.charStream()?.buffered() ?: return null
             keepLive(reader.lineSequence())
@@ -384,7 +392,7 @@ object CustomPlaylist {
         val q = "username=${java.net.URLEncoder.encode(p.user, "UTF-8")}&password=${java.net.URLEncoder.encode(p.pass, "UTF-8")}"
         val client = Net.client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         fun <T> api(action: String, read: (android.util.JsonReader) -> T): T? =
-            client.newCall(Request.Builder().url("$base/player_api.php?$q&action=$action").header("User-Agent", "Mozilla/5.0").build()).execute().use { res ->
+            client.newCall(Request.Builder().url("$base/player_api.php?$q&action=$action").header("User-Agent", p.userAgent.ifEmpty { "Mozilla/5.0" }).build()).execute().use { res ->
                 if (!res.isSuccessful) { Log.w(TAG, "Xtream $action: HTTP ${res.code}"); return@use null }
                 val r = android.util.JsonReader(res.body?.charStream() ?: return@use null)
                 // A refused login answers an object ({"user_info":{"auth":0}}), not a list.

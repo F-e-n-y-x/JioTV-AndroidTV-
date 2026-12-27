@@ -980,9 +980,10 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
     /**
      * [raw] = a user's own playlist: no mapping onto Jio channels (names, numbers, logos) and no
-     * "Hindi" default language; [CustomPlaylist] assigns the numbers.
+     * "Hindi" default language; [CustomPlaylist] assigns the numbers. [defaultUserAgent] = the playlist's
+     * own User-Agent, for entries that don't name one.
      */
-    fun parseM3u(m3uContent: String, raw: Boolean = false): List<ZeeChannel> {
+    fun parseM3u(m3uContent: String, raw: Boolean = false, defaultUserAgent: String = ""): List<ZeeChannel> {
         val list = mutableListOf<ZeeChannel>()
         var currentId = ""
         var currentName = ""
@@ -1011,6 +1012,26 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 currentLogo = parseTagValue(trimmed, "tvg-logo")
                 currentGroupTitle = parseTagValue(trimmed, "group-title")
                 currentLangTag = parseTagValue(trimmed, "tvg-language")
+                if (raw) {
+                    // Headers as attributes: user-agent="…" / http-user-agent="…" / http-referrer="…".
+                    parseTagValue(trimmed, "user-agent").let { if (it.isNotEmpty()) currentUserAgent = it }
+                    parseTagValue(trimmed, "http-referrer").let { if (it.isNotEmpty()) currentReferer = it }
+                }
+            } else if (raw && KODI_HEADERS.containsMatchIn(trimmed)) {
+                // Kodi's stream_headers / manifest_headers / common_headers: Name=value&Name=value.
+                pipeHeaders(trimmed.substringAfter('=')).forEach { (k, v) ->
+                    when (k) {
+                        "cookie" -> currentCookie = v
+                        "referer", "referrer" -> currentReferer = v
+                        "origin" -> currentOrigin = v
+                        "user-agent" -> currentUserAgent = v
+                    }
+                }
+            } else if (raw && trimmed.startsWith("#KODIPROP:inputstream.adaptive.drm_legacy=", ignoreCase = true)) {
+                // Kodi 21+: "<key system>|<licence link or kid:key>|<headers>" in one property.
+                val v = trimmed.substringAfter('=')
+                currentLicenseType = v.substringBefore('|').trim()
+                currentLicenseKey = v.substringAfter('|', "").trim()
             } else if (trimmed.startsWith("#KODIPROP:inputstream.adaptive.license_key=")) {
                 currentLicenseKey = trimmed.substringAfter("=")
             } else if (trimmed.startsWith("#KODIPROP:inputstream.adaptive.manifest_type=")) {
@@ -1025,11 +1046,11 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 currentOrigin = trimmed.substringAfter("=").trim()
             } else if (trimmed.startsWith("#EXTVLCOPT:http-extra-headers=Origin:")) {
                 currentOrigin = trimmed.substringAfter("Origin:").trim()
-            } else if (trimmed.startsWith("#EXTVLCOPT:http-cookie=")) {
+            } else if (trimmed.startsWith("#EXTVLCOPT:http-cookie=", ignoreCase = true)) {
                 currentCookie = trimmed.substringAfter("=").trim()
             } else if (trimmed.startsWith("#EXTHTTP:")) {
                 val jsonStr = trimmed.substringAfter("#EXTHTTP:")
-                val cookieVal = parseJsonKey(jsonStr, "cookie").ifEmpty { parseJsonKey(jsonStr, "Cookie") }
+                val cookieVal = parseJsonKey(jsonStr, "cookie")
                 if (cookieVal.isNotEmpty()) currentCookie = cookieVal
                 val refererVal = parseJsonKey(jsonStr, "Referer")
                 if (refererVal.isNotEmpty()) currentReferer = refererVal
@@ -1056,12 +1077,12 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 cleanUrl = cleanUrl.replace("://jiotvpllive.cdn.jio.com//bpk-tv/", "://jiotvpllive.cdn.jio.com/bpk-tv/")
 
                 if (!cleanUrl.contains("__hdnea__") && currentCookie.contains("__hdnea__=")) {
-                    val token = currentCookie.substringAfter("__hdnea__=")
+                    val token = currentCookie.substringAfter("__hdnea__=").substringBefore(';').trim()
                     cleanUrl += if (cleanUrl.contains("?")) "&__hdnea__=$token" else "?__hdnea__=$token"
                 }
 
                 val isJioCdn = cleanUrl.contains("jiotvpllive.cdn.jio.com") || cleanUrl.contains("jio.com")
-                val finalUserAgent = if (currentUserAgent.isNotEmpty()) currentUserAgent else if (isJioCdn) "@shoebbro" else "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+                val finalUserAgent = if (currentUserAgent.isNotEmpty()) currentUserAgent else if (defaultUserAgent.isNotEmpty()) defaultUserAgent else if (isJioCdn) "@shoebbro" else "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
                 val finalReferer = if (currentReferer.isNotEmpty()) currentReferer else if (isJioCdn) "https://www.jiotv.com/" else ""
                 val finalOrigin = if (currentOrigin.isNotEmpty()) currentOrigin else if (isJioCdn) "https://www.jiotv.com" else ""
 
@@ -1138,6 +1159,8 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
             k to (if (decode && '%' in raw) runCatching { java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8") }.getOrDefault(raw) else raw)
         }
 
+    private val KODI_HEADERS = Regex("^#KODIPROP:inputstream\\.adaptive\\.(stream|manifest|common)_headers=", RegexOption.IGNORE_CASE)
+
     private fun parseTagValue(line: String, tagName: String): String {
         val pattern = "$tagName=\""
         val idx = line.indexOf(pattern)
@@ -1147,17 +1170,14 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         return if (end != -1) line.substring(start, end) else ""
     }
 
+    /** String value of [key] (any case: lists write "User-Agent" and "user-agent") in a flat JSON object, unescaped. */
     private fun parseJsonKey(jsonStr: String, key: String): String {
-        val pattern = "\"$key\""
-        val keyIdx = jsonStr.indexOf(pattern)
-        if (keyIdx == -1) return ""
-        val colonIdx = jsonStr.indexOf(":", keyIdx + pattern.length)
-        if (colonIdx == -1) return ""
-        val firstQuote = jsonStr.indexOf("\"", colonIdx + 1)
-        if (firstQuote == -1) return ""
-        val secondQuote = jsonStr.indexOf("\"", firstQuote + 1)
-        return if (secondQuote != -1) jsonStr.substring(firstQuote + 1, secondQuote) else ""
+        val m = Regex("\"" + Regex.escape(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", RegexOption.IGNORE_CASE).find(jsonStr) ?: return ""
+        return m.groupValues[1].replace(JSON_ESCAPE, "$1")
     }
+
+    /** `\/`, `\"` and `\\`: the escapes that show up in header values. */
+    private val JSON_ESCAPE = Regex("\\\\([/\"\\\\])")
 
     /**
      * ClearKey `kid:key,kid:key` -> JWK JSON. Pairs that aren't two 32-hex-char values are skipped, so
