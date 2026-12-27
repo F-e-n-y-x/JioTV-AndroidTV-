@@ -265,8 +265,8 @@
     <string name="remote_remove">बटन हटाएँ</string>
 
     <!-- Remote actions -->
-    <string name="remote_action_quick_menu">क्विक मेन्यू</string>
-    <string name="remote_action_options">प्लेयर के विकल्प</string>
+    <string name="remote_action_quick_menu">विकल्प</string>
+    <string name="remote_action_options">विकल्प, दूसरा बटन</string>
     <string name="remote_action_favourite">फ़ेवरेट चालू या बंद</string>
     <string name="remote_action_guide">प्रोग्राम गाइड</string>
     <string name="remote_action_channel_list">चैनल लिस्ट</string>
@@ -292,7 +292,7 @@
     <string name="remote_profile_fire_tv">Fire TV रिमोट</string>
     <string name="remote_profile_fire_tv_desc">मेन्यू, पीछे और आगे करने वाले बटन</string>
     <string name="remote_profile_basic">साधारण रिमोट</string>
-    <string name="remote_profile_basic_desc">सिर्फ़ तीर, OK और वापस। क्विक मेन्यू के लिए OK दबाकर रखें</string>
+    <string name="remote_profile_basic_desc">सिर्फ़ तीर, OK और वापस। विकल्पों के लिए OK दबाकर रखें</string>
     <string name="remote_profile_air_mouse">एयर माउस</string>
     <string name="remote_profile_air_mouse_desc">पॉइंटर वाला रिमोट, छोटे कीबोर्ड के साथ</string>
 
@@ -376,8 +376,8 @@
     <string name="channel_languages_hide_all">सभी छिपाएं</string>
     <string name="settings_browser_style">चैनल ब्राउज़र</string>
     <string name="settings_browser_style_desc">देखते समय बाएँ दबाने पर खुलने वाली सूची</string>
-    <string name="settings_browser_panel">दो हिस्सों में</string>
-    <string name="settings_browser_strip">पट्टी</string>
+    <string name="settings_browser_panel">किनारे पर लिस्ट</string>
+    <string name="settings_browser_strip">नीचे तस्वीरें</string>
 
     <!-- Backup of settings + favourites -->
     <string name="backup_saved_all">आपकी सेटिंग्स और फ़ेवरेट %s में सेव हो गए</string>

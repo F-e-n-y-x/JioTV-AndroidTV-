@@ -139,12 +139,12 @@ fun ServerSetupScreen(
                     )
                 }
             }
-            if (scanning) Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (scanning) Row(Modifier.padding(top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(color = c.acc, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                 Text(stringResource(R.string.setup_scanning), style = textStyle(15.sp), color = c.t2)
             } else if (servers.isEmpty()) {
                 Text(stringResource(R.string.setup_no_server_found), style = textStyle(17.sp, FontWeight.Medium), color = c.tx)
-                Text(stringResource(R.string.setup_no_server_hint, ServerDiscovery.PROBE_PORT), style = textStyle(15.sp), color = c.t2, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.setup_no_server_hint, ServerDiscovery.PROBE_PORT), style = textStyle(15.sp), color = c.t2, modifier = Modifier.padding(bottom = 14.dp))
             }
             JtvButton(stringResource(R.string.setup_scan_again), { scanRun++ }, Modifier.focusRequester(scanFocus).onFocusChanged { scanFocused = it.isFocused }, icon = Icons.Filled.Refresh)
             StageHeading(stringResource(R.string.setup_custom_server))

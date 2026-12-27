@@ -169,7 +169,7 @@ internal fun StageArt(
         modifier = modifier.drawWithContent {
             drawContent()
             // The clock sits on the picture's top right corner.
-            if (!fullWidth) drawRect(Brush.radialGradient(0f to Color.Black.copy(alpha = 0.62f), 0.5f to Color.Black.copy(alpha = 0.34f), 1f to Color.Transparent,
+            if (!fullWidth) drawRect(Brush.radialGradient(0f to Color.Black.copy(alpha = 0.72f), 0.5f to Color.Black.copy(alpha = 0.42f), 1f to Color.Transparent,
                 center = Offset(size.width - 66.dp.toPx(), 34.dp.toPx()), radius = 150.dp.toPx()))
             val t = tint.value
             val clear = t.copy(alpha = 0f)

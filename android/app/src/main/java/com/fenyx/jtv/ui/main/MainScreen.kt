@@ -51,8 +51,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -63,6 +65,13 @@ import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.components.JtvButton
+import com.fenyx.jtv.ui.stage.isWideForm
+import com.fenyx.jtv.ui.stage.hang
+import com.fenyx.jtv.ui.stage.StagePage
+import com.fenyx.jtv.ui.stage.StageLine
+import com.fenyx.jtv.ui.stage.StageIntro
+import com.fenyx.jtv.ui.stage.SideColumn
+import com.fenyx.jtv.ui.stage.FocusOnShow
 import com.fenyx.jtv.ui.components.LocalNow
 import com.fenyx.jtv.ui.components.nowNext
 import com.fenyx.jtv.ui.components.rememberMinuteClock
@@ -466,22 +475,6 @@ fun MainScreen(
     val listContent: @Composable () -> Unit = {
         when {
             gridPref == null -> {}
-            // JioTV off and no playlist channels: how to add one (or turn JioTV back on).
-            !jioOn && displayChannels.isEmpty() && !isLoading -> CenterMessage {
-                Text(stringResource(R.string.home_no_sources_title), style = textStyle(22.sp, FontWeight.Bold), color = c.tx, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.home_no_sources_desc), style = textStyle(16.sp), color = c.t2, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(20.dp))
-                // TV: no channel to focus, so the remote starts here.
-                val addFocus = remember { FocusRequester() }
-                val tvHere = Jtv.isTv
-                LaunchedEffect(Unit) { if (tvHere) runCatching { addFocus.requestFocus() } }
-                JtvButton(stringResource(R.string.playlist_add), onClick = { addSource = 1 }, modifier = Modifier.focusRequester(addFocus), primary = true)
-                Spacer(Modifier.height(10.dp))
-                JtvButton(stringResource(R.string.playlist_web), onClick = { addSource = 2 })
-                Spacer(Modifier.height(10.dp))
-                JtvButton(stringResource(R.string.home_turn_on_jiotv), onClick = { scope.launch { settingsManager.setSetupMode(null); settingsManager.setJioEnabled(true) } })
-            }
             isLoading && shown.isEmpty() -> CenterMessage { CircularProgressIndicator(color = c.acc) ; Spacer(Modifier.height(14.dp)); Text(stringResource(R.string.home_loading_channels), style = textStyle(16.sp), color = c.t2) }
             error != null && shown.isEmpty() -> CenterMessage {
                 Text(error ?: "", style = textStyle(17.sp), color = c.tx, textAlign = TextAlign.Center)
@@ -591,11 +584,18 @@ fun MainScreen(
 
     CompositionLocalProvider(LocalNow provides now) {
         Box(modifier.fillMaxSize().background(c.bg).then(keys)) {
-            if (wide) {
+            val goTo: (PhoneTab) -> Unit = { t ->
+                when (t) { PhoneTab.Guide -> onGuideClick(); PhoneTab.Search -> onSearchClick(); PhoneTab.Settings -> onSettingsClick(); else -> {} }
+            }
+            // JioTV off and no playlist channels: how to add one (or turn JioTV back on).
+            if (gridPref != null && !jioOn && displayChannels.isEmpty() && !isLoading) NoSources(
+                goTo, onAdd = { addSource = 1 }, onWeb = { addSource = 2 },
+                onJio = { scope.launch { settingsManager.setSetupMode(null); settingsManager.setJioEnabled(true) } },
+            ) else if (wide) {
                 val movingIndex = movingId?.let { id -> shown.indexOfFirst { it.id == id } } ?: -1
                 StageHome(
                     featured = featured,
-                    expanded = screen.screenHeightDp >= 480 && movingId == null && !(if (Jtv.isTv) inGrid else folded),
+                    expanded = screen.screenHeightDp >= 480 && (isLoading || shown.isNotEmpty()) && movingId == null && !(if (Jtv.isTv) inGrid else folded),
                     animate = !lowRam,
                     tabs = tabRow,
                     moving = if (movingIndex >= 0) stringResource(R.string.home_moving, shown[movingIndex].name, movingIndex + 1, shown.size) else null,
@@ -603,9 +603,7 @@ fun MainScreen(
                         stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_save),
                         stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_cancel),
                     ) else listOf(stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options)),
-                    onTab = { t ->
-                        when (t) { PhoneTab.Guide -> onGuideClick(); PhoneTab.Search -> onSearchClick(); PhoneTab.Settings -> onSettingsClick(); else -> {} }
-                    },
+                    onTab = goTo,
                     grid = { m -> Box(m) { NoFocusScroll { listContent() } } },
                 )
             } else {
@@ -631,6 +629,31 @@ fun MainScreen(
 @Composable
 private fun TrackAttached(flag: BooleanArray) {
     DisposableEffect(Unit) { flag[0] = true; onDispose { flag[0] = false } }
+}
+
+/** Live TV with nothing to show yet: what to do about it on the left, the ways on the right (as at first start). */
+@Composable
+private fun NoSources(onTab: (PhoneTab) -> Unit, onAdd: () -> Unit, onWeb: () -> Unit, onJio: () -> Unit) {
+    val first = remember { FocusRequester() }
+    FocusOnShow(first)
+    StagePage(Modifier, PhoneTab.Live, onTab, stringResource(R.string.nav_live_tv)) {
+        val intro: @Composable (Modifier) -> Unit = { StageIntro(stringResource(R.string.home_no_sources_title), stringResource(R.string.home_no_sources_desc), it) }
+        val ways: @Composable (Modifier) -> Unit = { m ->
+            Column(m) {
+                StageLine(stringResource(R.string.playlist_add), onAdd, Modifier.focusRequester(first), hint = stringResource(R.string.playlist_add_desc))
+                StageLine(stringResource(R.string.playlist_web), onWeb, hint = stringResource(R.string.playlist_web_desc))
+                StageLine(stringResource(R.string.home_turn_on_jiotv), onJio)
+            }
+        }
+        if (isWideForm) Row(Modifier.fillMaxWidth()) {
+            intro(Modifier.width(SideColumn - 40.dp).padding(top = 6.dp))
+            Spacer(Modifier.width(40.dp))
+            ways(Modifier.weight(1f).hang())
+        } else {
+            intro(Modifier.padding(bottom = 16.dp))
+            ways(Modifier.fillMaxWidth().hang())
+        }
+    }
 }
 
 @Composable

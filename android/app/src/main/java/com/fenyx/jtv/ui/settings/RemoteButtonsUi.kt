@@ -112,7 +112,8 @@ internal fun RemoteButtonsScreen(modifier: Modifier, onTab: ((com.fenyx.jtv.ui.m
                     hint = stringResource(R.string.remote_up_arrow_desc))
             }
             item(key = "s:actions", contentType = "section") { StageHeading(stringResource(R.string.remote_section_actions), Modifier.padding(start = RowInset)) }
-            items(RemoteAction.entries, key = { it.id }, contentType = { "row" }) { a ->
+            // Two actions open the same Options panel: the second is listed only when it has a button.
+            items(RemoteAction.entries.filter { it != RemoteAction.Options || map.keysFor(it).isNotEmpty() }, key = { it.id }, contentType = { "row" }) { a ->
                 val keys = map.keysFor(a)
                 StageLine(stringResource(a.labelRes), { sheet = RemoteSheet.Capture(a) },
                     value = if (keys.isEmpty()) stringResource(R.string.remote_not_set) else keys.map { it.label.text() }.joinToString(", "))
