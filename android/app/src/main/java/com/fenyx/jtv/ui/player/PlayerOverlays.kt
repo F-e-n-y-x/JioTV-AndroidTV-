@@ -163,7 +163,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
             val onRailFocus = remember(ui) { { i: Int -> ui.browseIndex = i } }
             val onRailClick = remember(bGroup) { { i: Int -> act.tune(bGroup, i) } }
 
-            if (strapVisible && !panel) Box(Modifier.fillMaxWidth().height(170.dp).overlayHead())
+            if (strapVisible) Box(Modifier.fillMaxWidth().height(170.dp).overlayHead())
             // Top-left: category header while browsing, or the mouse top bar.
             if (strip) {
                 val (prev, next) = neighbours(d.browseGroups, bGroup)
