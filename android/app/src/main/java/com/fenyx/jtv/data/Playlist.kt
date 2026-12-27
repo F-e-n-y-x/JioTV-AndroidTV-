@@ -37,6 +37,10 @@ data class Playlist(
         else "${normalizeServer(server)}/get.php?username=${enc(user)}&password=${enc(pass)}&type=m3u_plus&output=${if (format == "m3u8") "m3u8" else "ts"}"
     } else url.trim()
 
+    /** An Xtream login's own guide (XMLTV), or "" for an M3U link (its first line names one). */
+    fun xtreamGuideUrl(): String = if (!isXtream || sourceUrl().isEmpty()) ""
+        else "${normalizeServer(server)}/xmltv.php?username=${enc(user)}&password=${enc(pass)}"
+
     /** First channel number of this playlist's block (see [CustomPlaylist]). */
     val firstNumber get() = CustomPlaylist.FIRST + block * CustomPlaylist.BLOCK
 

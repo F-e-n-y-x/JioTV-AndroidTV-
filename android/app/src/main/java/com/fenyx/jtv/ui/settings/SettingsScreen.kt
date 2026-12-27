@@ -90,6 +90,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = true)
     val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
+    val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
     val playlistsLoading by mainViewModel.playlistsLoading.collectAsState()
     var editingPlaylist by remember { mutableStateOf<com.fenyx.jtv.data.Playlist?>(null) }
     fun savePlaylist(p: com.fenyx.jtv.data.Playlist) = scope.launch {
@@ -328,8 +329,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         if (showRemote) add(SRow.Item("remote", stringResource(R.string.settings_remote), value = remoteProfileLabel(remoteMap),
             description = stringResource(R.string.settings_remote_desc)) { remoteScreen = true })
 
-        if (jioEnabled) add(SRow.Section(stringResource(R.string.settings_section_guide)))
-        if (jioEnabled) add(SRow.Item("epg", stringResource(R.string.settings_section_guide), value = onOff(epgMode),
+        val hasGuide = jioEnabled || playlistGuides.isNotEmpty()
+        if (hasGuide) add(SRow.Section(stringResource(R.string.settings_section_guide)))
+        if (hasGuide) add(SRow.Item("epg", stringResource(R.string.settings_section_guide), value = onOff(epgMode),
             description = stringResource(R.string.settings_guide_desc)) { scope.launch { settingsManager.setEpgMode(!epgMode) } })
         if (jioEnabled) add(SRow.Item("epgUrl", stringResource(R.string.settings_guide_source), value = stringResource(R.string.settings_change), description = epgUrl) { sheet = Sheet.EpgUrl })
         if (jioEnabled) add(SRow.Item("epgRefresh", stringResource(R.string.settings_guide_update), value = stringResource(when (epgSyncStatus) {
