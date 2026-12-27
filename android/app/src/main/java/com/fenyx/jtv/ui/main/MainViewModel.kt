@@ -211,7 +211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     before = now
                     if (prev == null) return@collect
                     // New or re-pointed playlists download now; the rest use their saved copy.
-                    val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() } }.mapTo(HashSet()) { it.id }
+                    val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() && it.userAgent == p.userAgent } }.mapTo(HashSet()) { it.id }
                     reloadSources(force)
                 }
         }
@@ -550,6 +550,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fetchingEpgChannels.add(channelId)
             viewModelScope.launch {
                 try {
+                    // Own playlists: their guide file, off the permits (its first download can take a minute).
+                    if (com.fenyx.jtv.data.CustomPlaylist.isCustom(channelId)) {
+                        val programs = com.fenyx.jtv.data.PlaylistGuide.programs(getApplication(), channelId)
+                        if (programs.isNotEmpty()) queueEpg(channelId, programs)
+                        return@launch
+                    }
                     epgFetchSemaphore.withPermit {
                         com.fenyx.jtv.data.StreamFirst.await()
                         var programs = epgRepository.getNativeEpgForChannel(channelId)

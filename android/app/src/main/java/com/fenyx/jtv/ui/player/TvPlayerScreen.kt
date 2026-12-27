@@ -673,7 +673,9 @@ fun TvPlayerScreen(
                 zap.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
-                tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
+                // A playlist channel with its own cookie keeps it whole (the token holder would replace it).
+                val ownCookie = com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber) && "Cookie" in streamData.headers
+                tokenHolder.set(if (ownCookie) "" else com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
                 streamBase.set(finalUrl.substringBefore('?'))
                 vodItem = cu == null && isScheduleFileUrl(finalUrl)
                 replayEnded = false
@@ -967,6 +969,8 @@ fun TvPlayerScreen(
     // Keyed on each load (streamRefreshTrigger) so every new file gets its own start seek + end timer.
     LaunchedEffect(vodItem, playingChannel, streamRefreshTrigger) {
         if (!vodItem) return@LaunchedEffect
+        // Only Jio's: a file in an own playlist isn't cut to that playlist's guide.
+        if (playingChannel?.let { com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) } == true) return@LaunchedEffect
         val ids = listOfNotNull(playingChannel?.id, currentChannel?.id).distinct()
         if (ids.isEmpty() || vm == null) return@LaunchedEffect
         ids.forEach { vm.fetchNativeEpgIfMissing(it) }

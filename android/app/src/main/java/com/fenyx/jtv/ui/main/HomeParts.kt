@@ -45,7 +45,7 @@ import com.fenyx.jtv.ui.components.textStyle
 /** Phone tabs. Shown under every top-level screen (Live TV, Guide, Search, Settings), never in the player. */
 enum class PhoneTab { Live, Guide, Search, Settings }
 
-/** Simple mode (Settings → Mode), or JioTV turned off (the guide is Jio's): the tab bars leave out Guide. */
+/** Simple mode (Settings → Mode), or JioTV turned off with no playlist that has a guide: the tab bars leave out Guide. */
 val LocalSimpleMode = androidx.compose.runtime.compositionLocalOf { false }
 
 private class TabItem(val tab: PhoneTab, val label: String, val icon: ImageVector, val iconOn: ImageVector)

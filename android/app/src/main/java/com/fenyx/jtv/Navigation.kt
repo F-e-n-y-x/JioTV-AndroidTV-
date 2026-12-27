@@ -150,6 +150,7 @@ fun MainNavigation() {
     val authData by settingsManager.authDataFlow.collectAsState(initial = null)
     // JioTV as a source (Settings → Playlists); off = own playlists only, no sign-in needed.
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = null)
+    val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
 
     val backStack = rememberNavBackStack(Main)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -382,7 +383,7 @@ fun MainNavigation() {
         // Show blank loading screen while evaluating autoplay
         LoadingScreen()
     } else Box(Modifier.fillMaxSize()) {
-      androidx.compose.runtime.CompositionLocalProvider(LocalMiniBarInset provides miniBarInset, com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE || jioEnabled == false)) {
+      androidx.compose.runtime.CompositionLocalProvider(LocalMiniBarInset provides miniBarInset, com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE || (jioEnabled == false && playlistGuides.isEmpty()))) {
         NavDisplay(
             backStack = backStack,
             onBack = pop,

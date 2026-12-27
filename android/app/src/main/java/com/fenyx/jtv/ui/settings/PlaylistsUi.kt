@@ -64,6 +64,7 @@ internal fun PlaylistDialog(
     var user by remember { mutableStateOf(initial?.user.orEmpty()) }
     var pass by remember { mutableStateOf(initial?.pass.orEmpty()) }
     var format by remember { mutableStateOf(initial?.format ?: "ts") }
+    var userAgent by remember { mutableStateOf(initial?.userAgent.orEmpty()) }
     var problem by remember { mutableStateOf<Playlist.Problem?>(null) }
     var confirmRemove by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
@@ -77,7 +78,7 @@ internal fun PlaylistDialog(
         server = if (kind == Playlist.XTREAM) server.trim() else "",
         user = if (kind == Playlist.XTREAM) user.trim() else "",
         pass = if (kind == Playlist.XTREAM) pass else "",
-        format = format, enabled = enabled,
+        format = format, enabled = enabled, userAgent = Playlist.cleanHeader(userAgent),
     )
 
     if (confirmRemove && onRemove != null) {
@@ -109,6 +110,7 @@ internal fun PlaylistDialog(
                     format, { format = it },
                 )
             }
+            StageField(userAgent, { userAgent = it }, label = stringResource(R.string.playlist_user_agent), keyboard = next)
             problem?.let { Text(stringResource(problemText(it)), style = textStyle(15.sp, FontWeight.Medium), color = c.error) }
         }
         PanelButtons {
