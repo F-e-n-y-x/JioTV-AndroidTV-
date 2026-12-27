@@ -27,8 +27,8 @@
     <string name="home_cat_hd">HD</string>
     <string name="home_cat_all_channels">सभी चैनल</string>
     <string name="home_cat_all">सभी</string>
-    <string name="home_header_line">%1$s · %2$s</string>
-    <string name="home_moving">%1$s खिसका रहे हैं · %3$d में से %2$d</string>
+    <string name="home_header_line">%1$s, %2$s</string>
+    <string name="home_moving">%1$s खिसका रहे हैं, %3$d में से %2$d</string>
     <string name="home_loading_channels">चैनल लोड हो रहे हैं…</string>
     <string name="home_no_channels_in_category">इस कैटेगरी में कोई चैनल नहीं है</string>
     <string name="home_now">अभी</string>
@@ -41,7 +41,7 @@
         <item quantity="one">%d मिनट बाकी</item>
         <item quantity="other">%d मिनट बाकी</item>
     </plurals>
-    <string name="home_time_range_left">%1$s – %2$s · %3$s</string>
+    <string name="home_time_range_left">%1$s – %2$s, %3$s</string>
     <string name="home_watch">देखें</string>
     <string name="home_saved">सेव है</string>
     <string name="home_favourite">फ़ेवरेट</string>
@@ -113,7 +113,6 @@
     <string name="time_starts_at">%s पर शुरू</string>
 
     <string name="guide_title">गाइड</string>
-    <string name="guide_header_line">%1$s · %2$s</string>
     <string name="guide_cat_replay">रीप्ले</string>
     <string name="guide_loading_channels">चैनल लोड हो रहे हैं…</string>
     <string name="guide_no_channels_in_category">इस कैटेगरी में कोई चैनल नहीं है।</string>
@@ -133,7 +132,7 @@
     <string name="guide_can_be_replayed">रीप्ले हो सकता है</string>
     <string name="guide_already_shown">दिखाया जा चुका है</string>
     <string name="guide_on_now">अभी चल रहा है</string>
-    <string name="guide_detail_line">%1$s · %2$s – %3$s · %4$s</string>
+    <string name="guide_detail_line">%1$s, %2$s – %3$s, %4$s</string>
     <string name="guide_no_programme_info">प्रोग्राम की जानकारी नहीं है।</string>
     <string name="guide_watch_live">चैनल लाइव देखें</string>
     <string name="guide_watch_from_start">शुरू से देखें</string>
@@ -150,6 +149,6 @@
     </plurals>
     <string name="search_recently_watched">हाल में देखे</string>
     <string name="search_favourites">फ़ेवरेट</string>
-    <string name="search_scope_global">सभी 1000+ चैनल</string>
-    <string name="search_scope_filtered">चुनी भाषाएं</string>
+    <string name="search_scope_global">सभी चैनल</string>
+    <string name="search_scope_filtered">मेरी भाषाएं</string>
 </resources>

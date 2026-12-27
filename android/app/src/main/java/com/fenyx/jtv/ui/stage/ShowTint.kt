@@ -75,13 +75,17 @@ private suspend fun loadTint(ctx: Context, url: String, dark: Boolean): Int? {
     return t
 }
 
+/** Which show's picture gave the page its colour last (home and guide set it, the other pages follow it). */
+internal object StageGround { var lastPicture by mutableStateOf<String?>(null) }
+
 /** The page colour for [url], faded from the previous one. Read it while drawing, so a fade recomposes nothing. */
 @Composable
-internal fun rememberShowTint(url: String?): State<Color> {
+internal fun rememberShowTint(url: String?, colors: com.fenyx.jtv.theme.JtvColors = Jtv.colors): State<Color> {
     val ctx = LocalContext.current
-    val dark = Jtv.colors.isDark
-    val plain = Jtv.colors.bg
-    var target by remember(dark) { mutableStateOf(plain) }
+    val dark = colors.isDark
+    val plain = colors.bg
+    // Known already: start there, so a page opened later has its colour from the first frame.
+    var target by remember(dark) { mutableStateOf(url?.let { tints.get("$dark:$it") }?.takeIf { it != 0 }?.let { Color(it) } ?: plain) }
     LaunchedEffect(url, dark) { target = url?.let { loadTint(ctx, it, dark) }?.let { Color(it) } ?: plain }
     return animateColorAsState(target, tween(280), label = "show tint")
 }

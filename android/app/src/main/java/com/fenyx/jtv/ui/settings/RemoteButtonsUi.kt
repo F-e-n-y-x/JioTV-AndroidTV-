@@ -5,32 +5,24 @@ import com.fenyx.jtv.i18n.UiText
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -46,11 +38,9 @@ import com.fenyx.jtv.data.RemoteKeyMap
 import com.fenyx.jtv.data.RemoteKeys
 import com.fenyx.jtv.data.RemoteProfile
 import com.fenyx.jtv.data.SettingsManager
-import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
-import com.fenyx.jtv.ui.components.JText
+import com.fenyx.jtv.ui.stage.*
 import com.fenyx.jtv.ui.components.JtvButton
-import com.fenyx.jtv.ui.components.KeyHint
 import com.fenyx.jtv.ui.components.textStyle
 import kotlinx.coroutines.launch
 
@@ -81,17 +71,15 @@ private sealed interface RemoteSheet {
  * Rows: the remote type (one-step profiles), reset, then every action with its current buttons.
  */
 @Composable
-internal fun RemoteButtonsScreen(modifier: Modifier, onClose: () -> Unit) {
+internal fun RemoteButtonsScreen(modifier: Modifier, onTab: ((com.fenyx.jtv.ui.main.PhoneTab) -> Unit)?, onClose: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { SettingsManager(context) }
     val scope = rememberCoroutineScope()
-    val c = Jtv.colors
-    val isTv = Jtv.isTv
     val map by settings.remoteKeyMapFlow.collectAsState(initial = RemoteKeys.Default)
     val upIsNext by settings.upIsNextChannelFlow.collectAsState(initial = true)
     var sheet by remember { mutableStateOf<RemoteSheet>(RemoteSheet.None) }
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (isTv) runCatching { firstFocus.requestFocus() } }
+    FocusOnShow(firstFocus)
 
     BackHandler(enabled = sheet == RemoteSheet.None) { onClose() }
 
@@ -109,63 +97,29 @@ internal fun RemoteButtonsScreen(modifier: Modifier, onClose: () -> Unit) {
         }
     }
 
-    val gutter = when (Jtv.form) { FormFactor.Tv -> 48.dp; FormFactor.Tablet -> 32.dp; else -> 16.dp }
-    Column(
-        modifier.fillMaxSize().background(c.bg).padding(horizontal = gutter, vertical = if (isTv) 27.dp else 8.dp),
-    ) {
-        JText(stringResource(R.string.settings_remote), if (isTv) 28.sp else 24.sp, weight = FontWeight.Bold)
-        Text(
-            stringResource(R.string.remote_intro),
-            style = textStyle(if (isTv) 16.sp else 15.sp), color = c.t2,
-        )
-        Spacer(Modifier.height(8.dp))
-        LazyColumn(
-            Modifier.weight(1f)
-                .fillMaxWidth()
-                .focusRestorer(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            item(key = "s:type", contentType = "section") { SettingsSection(stringResource(R.string.remote_type)) }
+    StageSubPage(modifier, stringResource(R.string.settings_remote), stringResource(R.string.remote_intro), onTab, onClose) { m ->
+        LazyColumn(m.hang().fadeEdges(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "type", contentType = "row") {
-                SettingsRow(
-                    label = stringResource(R.string.remote_type), value = remoteProfileLabel(map),
-                    description = stringResource(R.string.remote_type_desc), destructive = false,
-                    modifier = Modifier.focusRequester(firstFocus),
-                ) { sheet = RemoteSheet.Profile }
+                StageLine(stringResource(R.string.remote_type), { sheet = RemoteSheet.Profile }, Modifier.focusRequester(firstFocus),
+                    value = remoteProfileLabel(map), hint = stringResource(R.string.remote_type_desc))
             }
             item(key = "reset", contentType = "row") {
-                SettingsRow(
-                    label = stringResource(R.string.remote_reset), value = "",
-                    description = stringResource(RemoteProfile.Standard.labelRes), destructive = false, modifier = Modifier,
-                ) { sheet = RemoteSheet.Reset }
+                StageLine(stringResource(R.string.remote_reset), { sheet = RemoteSheet.Reset }, hint = stringResource(RemoteProfile.Standard.labelRes))
             }
             item(key = "up", contentType = "row") {
-                SettingsRow(
-                    label = stringResource(R.string.remote_up_arrow),
+                StageLine(stringResource(R.string.remote_up_arrow), { scope.launch { settings.setUpIsNextChannel(!upIsNext) } },
                     value = stringResource(if (upIsNext) R.string.remote_up_next else R.string.remote_up_previous),
-                    description = stringResource(R.string.remote_up_arrow_desc), destructive = false, modifier = Modifier,
-                ) { scope.launch { settings.setUpIsNextChannel(!upIsNext) } }
+                    hint = stringResource(R.string.remote_up_arrow_desc))
             }
-            item(key = "s:actions", contentType = "section") { SettingsSection(stringResource(R.string.remote_section_actions)) }
+            item(key = "s:actions", contentType = "section") { StageHeading(stringResource(R.string.remote_section_actions), Modifier.padding(start = RowInset)) }
             items(RemoteAction.entries, key = { it.id }, contentType = { "row" }) { a ->
                 val keys = map.keysFor(a)
-                SettingsRow(
-                    label = stringResource(a.labelRes),
-                    value = if (keys.isEmpty()) stringResource(R.string.remote_not_set) else keys.map { it.label.text() }.joinToString(", "),
-                    description = null, destructive = false, modifier = Modifier,
-                ) { sheet = RemoteSheet.Capture(a) }
+                StageLine(stringResource(a.labelRes), { sheet = RemoteSheet.Capture(a) },
+                    value = if (keys.isEmpty()) stringResource(R.string.remote_not_set) else keys.map { it.label.text() }.joinToString(", "))
             }
             item(key = "note", contentType = "note") {
-                Text(
-                    stringResource(R.string.remote_note),
-                    style = textStyle(14.sp), color = c.t2,
-                    modifier = Modifier.padding(start = 12.dp, top = 16.dp, end = 12.dp),
-                )
+                Text(stringResource(R.string.remote_note), style = textStyle(14.sp), color = Jtv.colors.t2, modifier = Modifier.padding(horizontal = RowInset, vertical = 16.dp))
             }
-        }
-        if (isTv) {
-            Spacer(Modifier.height(6.dp))
-            KeyHint(listOf(stringResource(R.string.settings_hint_ok_key) to stringResource(R.string.settings_hint_change), stringResource(R.string.common_back) to stringResource(R.string.remote_hint_back)))
         }
     }
 
@@ -226,7 +180,7 @@ private fun CaptureDialog(
 ) {
     val c = Jtv.colors
     val cancelFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
+    FocusOnShow(cancelFocus)
     var holding by remember { mutableStateOf<UiText?>(null) }
     // The key-down that started the current press (so a key-up alone, e.g. the OK that opened this, is ignored).
     var downCode by remember { mutableStateOf<Int?>(null) }
@@ -235,7 +189,7 @@ private fun CaptureDialog(
     // held OK and get captured instead of pressing the button.
     var repeated by remember { mutableStateOf(false) }
 
-    DialogPanel(onDismiss, width = 560.dp) {
+    StagePanel(onDismiss, stringResource(action.labelRes)) {
         Column(
             Modifier.onPreviewKeyEvent { e ->
                 val n = e.nativeKeyEvent
@@ -278,23 +232,20 @@ private fun CaptureDialog(
                 }
             },
         ) {
-            Text(stringResource(action.labelRes), style = textStyle(24.sp, FontWeight.Bold), color = c.tx)
-            Spacer(Modifier.height(12.dp))
-            Text(stringResource(R.string.remote_press), style = textStyle(20.sp, FontWeight.SemiBold), color = c.acc)
+            Text(stringResource(R.string.remote_press), style = textStyle(17.sp, FontWeight.SemiBold), color = c.tx)
             Spacer(Modifier.height(6.dp))
             Text(
                 (holding ?: note)?.text() ?: stringResource(R.string.remote_hold_hint),
-                style = textStyle(16.sp), color = if (holding != null) c.tx else c.t2,
+                style = textStyle(15.sp), color = if (holding != null) c.tx else c.t2,
             )
             Spacer(Modifier.height(10.dp))
             Text(
                 if (current.isEmpty()) stringResource(R.string.remote_no_button) else stringResource(R.string.remote_now, current.map { it.label.text() }.joinToString(", ")),
                 style = textStyle(16.sp), color = c.t2,
             )
-            Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                JtvButton(stringResource(R.string.common_cancel), onDismiss, Modifier.focusRequester(cancelFocus))
-                if (current.isNotEmpty()) JtvButton(stringResource(R.string.remote_remove), onClear)
+            PanelButtons {
+                if (current.isNotEmpty()) JtvButton(stringResource(R.string.remote_remove), onClear, Modifier.fillMaxWidth())
+                JtvButton(stringResource(R.string.common_cancel), onDismiss, Modifier.fillMaxWidth().focusRequester(cancelFocus))
             }
         }
     }

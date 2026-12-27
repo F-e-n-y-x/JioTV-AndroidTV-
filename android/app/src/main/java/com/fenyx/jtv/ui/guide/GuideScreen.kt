@@ -1,5 +1,10 @@
 package com.fenyx.jtv.ui.guide
 
+import com.fenyx.jtv.ui.stage.FocusOnShow
+import com.fenyx.jtv.ui.stage.StagePanel
+import com.fenyx.jtv.ui.stage.PanelButtons
+import com.fenyx.jtv.ui.stage.StageIntro
+import com.fenyx.jtv.ui.stage.StageShape
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -19,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -29,8 +33,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import com.fenyx.jtv.ui.player.shownNumber
@@ -51,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -68,12 +69,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.Text
 import com.fenyx.jtv.data.Catchup
 import com.fenyx.jtv.data.CatchupRequest
@@ -82,19 +82,15 @@ import com.fenyx.jtv.data.EpgProgram
 import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.theme.FormFactor
-import com.fenyx.jtv.ui.components.closeOnOutsideTap
-import com.fenyx.jtv.ui.components.keepTapsInside
-import com.fenyx.jtv.ui.components.ChannelPlate
 import com.fenyx.jtv.ui.components.JText
 import com.fenyx.jtv.ui.components.JtvButton
-import com.fenyx.jtv.ui.components.JtvClickable
-import com.fenyx.jtv.ui.components.JtvClock
 import com.fenyx.jtv.ui.components.KeyHint
 import com.fenyx.jtv.ui.components.formatDay
 import com.fenyx.jtv.ui.components.formatTime
 import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
+import com.fenyx.jtv.ui.stage.fadeLastWord
 import com.fenyx.jtv.ui.stage.stageBackground
 import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.flow.collectLatest
@@ -192,17 +188,18 @@ fun GuideScreen(
     val gridFocus = remember { FocusRequester() }
     val chipFocus = remember { FocusRequester() }
 
-    val gutter = if (isTv) 48.dp else 16.dp
-    val topPad = if (isTv) 27.dp else 12.dp
+    val gutter = com.fenyx.jtv.ui.stage.pageGutter
+    val topPad = if (isTv) 27.dp else 8.dp
 
     // In Favourites the numbers are positions 1, 2, 3, as on Home and in the player (issue #7).
     val favNumbers = remember(category, channels) {
         if (category == MainViewModel.GROUP_FAVORITES) com.fenyx.jtv.ui.player.positions(channels) else emptyMap()
     }
-    // Stage: the selected show's picture and colour behind the guide (phones keep the plain page).
+    // Stage: the selected show's picture and colour behind the guide; a phone has the colour of the other pages.
     val picked = if (isPhone || epgMode != true) null else channels.getOrNull(focusRow)
     val pickedShow = picked?.let { ch -> epgData[ch.id]?.let { programAt(it, anchor) } }
-    val tint = com.fenyx.jtv.ui.stage.rememberShowTint(pickedShow?.posterUrl)
+    val tint = com.fenyx.jtv.ui.stage.rememberShowTint(if (isPhone) com.fenyx.jtv.ui.stage.StageGround.lastPicture else pickedShow?.posterUrl)
+    LaunchedEffect(pickedShow?.posterUrl) { pickedShow?.posterUrl?.let { com.fenyx.jtv.ui.stage.StageGround.lastPicture = it } }
     CompositionLocalProvider(com.fenyx.jtv.ui.player.LocalFavNumbers provides favNumbers) {
     Box(modifier.fillMaxSize().stageBackground(tint)) {
     if (picked != null) com.fenyx.jtv.ui.stage.StageArt(
@@ -212,7 +209,8 @@ fun GuideScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = gutter, vertical = topPad),
+            // The last row runs off the bottom edge, like the channels on Live TV.
+            .padding(start = gutter, end = gutter, top = topPad),
     ) {
         // ── Header: title · day · category · clock ──
         Row(Modifier.fillMaxWidth(), verticalAlignment = if (isTv) Alignment.CenterVertically else Alignment.Top) {
@@ -220,11 +218,7 @@ fun GuideScreen(
                 com.fenyx.jtv.ui.main.TvTabs(com.fenyx.jtv.ui.main.PhoneTab.Guide, onTab)
                 Spacer(Modifier.weight(1f))
             } else Column(Modifier.weight(1f)) {
-                JText(stringResource(R.string.guide_title), if (isTv) 28.sp else 24.sp, weight = FontWeight.Bold)
-                JText(
-                    stringResource(R.string.guide_header_line, dayLabel(viewStart + HALF_HOUR, now), categoryLabel(category)),
-                    if (isTv) 16.sp else 14.sp, color = c.t2,
-                )
+                com.fenyx.jtv.ui.stage.StageTitle(stringResource(R.string.guide_title))
             }
             // Phones show the time in the status bar.
             if (Jtv.form != com.fenyx.jtv.theme.FormFactor.Phone) com.fenyx.jtv.ui.stage.StageClock(now, onArt = pickedShow?.posterUrl != null)
@@ -241,7 +235,9 @@ fun GuideScreen(
 
         if (!isPhone) FocusLine(picked, pickedShow, now, day = dayLabel(anchor, now))
         Spacer(Modifier.height(if (isTv) 4.dp else 8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
         CategoryChips(
+            modifier = Modifier.weight(1f),
             categories = categories,
             selected = category,
             onSelect = {
@@ -254,6 +250,9 @@ fun GuideScreen(
             selectedFocus = chipFocus,
             downTarget = gridFocus,
         )
+        if (isTv) KeyHint(listOf(stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_details)),
+            Modifier.padding(start = 16.dp), keyColor = c.tx.copy(alpha = 0.8f), color = c.tx.copy(alpha = 0.6f))
+        }
 
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val frozen = if (isPhone) 104.dp else 236.dp
@@ -478,7 +477,7 @@ fun GuideScreen(
                                 span = span,
                                 now = now,
                                 pxPerMs = pxPerMs,
-                                focusedStart = if (isRowFocused && (gridFocused || !isTv)) (programAt(progs ?: emptyList(), anchor)?.startMs ?: NO_PROG) else null,
+                                focusedStart = if (isRowFocused && (gridFocused || (!isTv && !isPhone))) (programAt(progs ?: emptyList(), anchor)?.startMs ?: NO_PROG) else null,
                                 rowFocused = isRowFocused,
                                 frozen = frozen,
                                 rowHeight = rowH,
@@ -501,18 +500,6 @@ fun GuideScreen(
                             )
                         }
                     }
-                }
-
-                if (isTv) {
-                    Spacer(Modifier.height(6.dp))
-                    KeyHint(
-                        listOf(
-                            stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_watch),
-                            stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_details),
-                            stringResource(R.string.nav_key_up) to stringResource(R.string.nav_hint_categories),
-                            stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_close_guide),
-                        ),
-                    )
                 }
 
                 LaunchedEffect(Unit) { if (isTv) runCatching { gridFocus.requestFocus() } }
@@ -603,31 +590,18 @@ private fun categoryLabel(group: String): String = when (group) {
 private fun GuideOff(onTurnOn: () -> Unit, onOpenSettings: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 560.dp)) {
-            Text(
-                stringResource(R.string.guide_off_message),
-                style = textStyle(22.sp, FontWeight.SemiBold),
-                color = Jtv.colors.tx,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(24.dp))
-            if (Jtv.form == com.fenyx.jtv.theme.FormFactor.Phone) {
-                // Narrow screen: stack full-width so neither label is cut off.
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    JtvButton(stringResource(R.string.guide_turn_on), onTurnOn, Modifier.fillMaxWidth().focusRequester(first), primary = true, fontSize = 18.sp)
-                    JtvButton(stringResource(R.string.guide_open_settings), onOpenSettings, Modifier.fillMaxWidth(), fontSize = 18.sp)
-                }
-            } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                JtvButton(stringResource(R.string.guide_turn_on), onTurnOn, Modifier.focusRequester(first), primary = true, fontSize = 18.sp)
-                JtvButton(stringResource(R.string.guide_open_settings), onOpenSettings, fontSize = 18.sp)
-            }
+    Column(Modifier.widthIn(max = 420.dp).padding(top = 32.dp)) {
+        StageIntro(stringResource(R.string.guide_off_message), null)
+        PanelButtons {
+            JtvButton(stringResource(R.string.guide_turn_on), onTurnOn, Modifier.fillMaxWidth().focusRequester(first), primary = true)
+            JtvButton(stringResource(R.string.guide_open_settings), onOpenSettings, Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
 private fun CategoryChips(
+    modifier: Modifier,
     categories: List<String>,
     selected: String,
     onSelect: (String) -> Unit,
@@ -637,11 +611,11 @@ private fun CategoryChips(
     val c = Jtv.colors
     val isTv = Jtv.isTv
     Row(
-        Modifier
+        modifier
             .offset(x = -com.fenyx.jtv.ui.stage.TabInset)
-            .fillMaxWidth()
+            .fadeLastWord()
             .horizontalScroll(rememberScrollState())
-            .padding(vertical = if (isTv) 2.dp else 0.dp),
+            .padding(end = 24.dp).padding(vertical = if (isTv) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         categories.forEach { cat ->
@@ -690,7 +664,9 @@ private fun TimeRuler(viewStart: Long, span: Long, now: Long, frozen: Dp, timeli
     val c = Jtv.colors
     val dpPerMs = timeline.value / span
     Row(Modifier.fillMaxWidth().height(30.dp)) {
-        Spacer(Modifier.width(frozen))
+        Box(Modifier.width(frozen).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
+            if (!Jtv.isTv) Text(dayLabel(viewStart + HALF_HOUR, now), style = textStyle(14.sp), color = c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Box(Modifier.width(timeline).fillMaxHeight().clipToBounds()) {
             val nowX = (now - viewStart) * dpPerMs
             val showPill = now in viewStart until viewStart + span
@@ -698,8 +674,8 @@ private fun TimeRuler(viewStart: Long, span: Long, now: Long, frozen: Dp, timeli
             if (k < viewStart) k += HALF_HOUR
             while (k < viewStart + span) {
                 val x = (k - viewStart) * dpPerMs
-                // Skip a tick label that would sit under the now pill.
-                if (!showPill || x > nowX + 52f || x < nowX - 88f) {
+                // Skip an hour that would sit under the now pill or be cut by the edge.
+                if ((!showPill || x > nowX + 66f || x < nowX - 88f) && x < timeline.value - 60f) {
                     Text(
                         formatTime(k),
                         modifier = Modifier.offset(x = x.dp - 2.dp).align(Alignment.CenterStart),
@@ -715,7 +691,7 @@ private fun TimeRuler(viewStart: Long, span: Long, now: Long, frozen: Dp, timeli
                     Modifier
                         .offset(x = (nowX - 26f).coerceAtLeast(0f).dp)
                         .align(Alignment.CenterStart)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(StageShape.Round)
                         .background(c.acc)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 ) {
@@ -768,8 +744,7 @@ private fun GuideRow(
                 textAlign = if (compact) TextAlign.End else TextAlign.Start,
                 maxLines = 1,
             )
-            if (compact) ChannelPlate(channel.logoUrl, 48.dp, 28.dp)
-            else com.fenyx.jtv.ui.stage.BareLogo(channel.logoUrl, Modifier.size(40.dp, 28.dp), Alignment.Center)
+            com.fenyx.jtv.ui.stage.BareLogo(channel.logoUrl, Modifier.size(if (compact) 48.dp else 40.dp, 28.dp), Alignment.Center)
             if (!compact) {
                 JText(channel.name, 16.sp, color = if (rowFocused) c.tx else c.t2, weight = if (rowFocused) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.weight(1f, fill = false))
@@ -863,7 +838,7 @@ private fun Cell(
             .fillMaxHeight()
             .padding(vertical = 3.dp)
             .then(if (past && !focused) Modifier.alpha(0.5f) else Modifier)
-            .clip(RoundedCornerShape(5.dp))
+            .clip(StageShape.Picture)
             .background(bg)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
@@ -888,7 +863,6 @@ private fun Cell(
 }
 
 @Composable
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun GuideDetails(
     channel: Channel,
     prog: EpgProgram?,
@@ -899,83 +873,36 @@ private fun GuideDetails(
     onClose: () -> Unit,
 ) {
     val c = Jtv.colors
-    val isPhone = Jtv.form == FormFactor.Phone
-    val watchFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { watchFocus.requestFocus() } }
-    // Opened by holding OK: the release of that same press must not "click" Watch. Swallow OK events
-    // until a fresh OK press starts inside the dialog.
-    var armed by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .onPreviewKeyEvent { e ->
-                    if (e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter) {
-                        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) armed = true
-                        !armed
-                    } else false
-                }
-                .background(c.bg.copy(alpha = 0.8f))
-                .then(if (Jtv.isTv) Modifier else Modifier.closeOnOutsideTap(onClose))
-                .padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                Modifier
-                    .then(if (Jtv.isTv) Modifier else Modifier.keepTapsInside())
-                    .then(if (isPhone) Modifier.fillMaxWidth() else Modifier.width(600.dp))
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(c.s1)
-                    .padding(24.dp),
-            ) {
-                Text(
-                    prog?.title ?: channel.name,
-                    style = textStyle(26.sp, FontWeight.Bold), color = c.tx, maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                val chLine = shownNumber(channel).let { if (it > 0) "$it " else "" } + channel.name
-                JText(chLine, 18.sp, color = c.t2)
-                if (prog != null) {
-                    val state = when {
-                        prog.stopMs <= now && onWatchFromStart == null -> stringResource(R.string.guide_not_replayable)
-                        prog.stopMs <= now -> stringResource(R.string.guide_already_shown)
-                        prog.startMs <= now -> stringResource(R.string.guide_on_now)
-                        else -> stringResource(R.string.time_starts_at, formatTime(prog.startMs))
-                    }
-                    JText(
-                        stringResource(R.string.guide_detail_line, dayLabel(prog.startMs, now), formatTime(prog.startMs), formatTime(prog.stopMs), state),
-                        18.sp, color = c.t2,
-                    )
-                    if (prog.description.isNotBlank()) {
-                        Spacer(Modifier.height(14.dp))
-                        Box(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                            Text(prog.description, style = textStyle(18.sp), color = c.t2)
-                        }
-                    }
-                } else {
-                    JText(stringResource(R.string.guide_no_programme_info), 18.sp, color = c.t2)
-                }
-                Spacer(Modifier.height(22.dp))
-                val onNow = prog != null && prog.startMs <= now && now < prog.stopMs
-                val past = prog != null && prog.stopMs <= now
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    val live = if (onNow || prog == null) stringResource(R.string.guide_watch) else stringResource(R.string.guide_watch_live)
-                    if (past && onWatchFromStart != null) {
-                        // A finished show: replaying it is the point of opening it.
-                        JtvButton(stringResource(R.string.guide_watch_from_start), onWatchFromStart, Modifier.focusRequester(watchFocus), primary = true, fontSize = 18.sp)
-                        JtvButton(live, onWatch, fontSize = 18.sp)
-                    } else {
-                        JtvButton(live, onWatch, Modifier.focusRequester(watchFocus), primary = true, fontSize = 18.sp)
-                        // The show on now, from its beginning (when Jio offers catch-up for it).
-                        if (onWatchFromStart != null) JtvButton(stringResource(R.string.guide_watch_from_start), onWatchFromStart, fontSize = 18.sp)
-                    }
-                    JtvButton(stringResource(R.string.guide_close), onClose, fontSize = 18.sp)
-                }
+    val first = remember { FocusRequester() }
+    FocusOnShow(first)
+    val name = shownNumber(channel).let { if (it > 0) "$it  " else "" } + channel.name
+    val time = prog?.let { p ->
+        stringResource(R.string.guide_detail_line, dayLabel(p.startMs, now), formatTime(p.startMs), formatTime(p.stopMs), when {
+            p.stopMs <= now && onWatchFromStart == null -> stringResource(R.string.guide_not_replayable)
+            p.stopMs <= now -> stringResource(R.string.guide_already_shown)
+            p.startMs <= now -> stringResource(R.string.guide_on_now)
+            else -> stringResource(R.string.time_starts_at, formatTime(p.startMs))
+        })
+    } ?: stringResource(R.string.guide_no_programme_info)
+    StagePanel(onClose, prog?.title ?: channel.name, if (prog != null) "$name\n$time" else time) {
+        if (prog != null && prog.description.isNotBlank()) Text(
+            prog.description, style = textStyle(15.sp), color = c.t2,
+            // A remote can't scroll plain text: keep the buttons on screen.
+            maxLines = if (Jtv.isTv) 8 else 14, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+        PanelButtons {
+            val wide = Modifier.fillMaxWidth()
+            val live = stringResource(if (prog == null || now in prog.startMs until prog.stopMs) R.string.guide_watch else R.string.guide_watch_live)
+            val replay = @Composable { m: Modifier -> onWatchFromStart?.let { JtvButton(stringResource(R.string.guide_watch_from_start), it, m, primary = m !== wide) }; Unit }
+            // A finished show: replaying it is the point of opening it.
+            if (prog != null && prog.stopMs <= now && onWatchFromStart != null) {
+                replay(wide.focusRequester(first))
+                JtvButton(live, onWatch, wide)
+            } else {
+                JtvButton(live, onWatch, wide.focusRequester(first), primary = true)
+                replay(wide)
             }
+            if (!Jtv.isTv) JtvButton(stringResource(R.string.guide_close), onClose, wide)
         }
     }
 }

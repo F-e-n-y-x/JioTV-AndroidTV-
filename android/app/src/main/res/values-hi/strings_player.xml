@@ -92,7 +92,7 @@
         <item quantity="one">%d मिनट बाकी</item>
         <item quantity="other">%d मिनट बाकी</item>
     </plurals>
-    <string name="player_up_down_groups">ऊपर: %1$s  ·  नीचे: %2$s</string>
+    <string name="player_up_down_groups">ऊपर: %1$s, नीचे: %2$s</string>
     <string name="player_no_channel">चैनल %s नहीं मिला</string>
     <string name="player_loading">लोड हो रहा है</string>
     <string name="player_paused">रुका हुआ है</string>
@@ -131,10 +131,10 @@
     <string name="player_go_to_live">लाइव पर जाएँ</string>
     <string name="player_seek_bar_description">सीक बार। दाईं ओर का सिरा लाइव है।</string>
     <string name="player_behind_live">लाइव से पीछे %s</string>
-    <string name="player_replay_status">रीप्ले · %s</string>
-    <string name="player_replay_line">रीप्ले · %1$s · %2$s · %3$s</string>
+    <string name="player_replay_status">रीप्ले, %s</string>
+    <string name="player_replay_line">रीप्ले, %1$s, %2$s, %3$s</string>
     <string name="player_replay_ended">%s खत्म हो गया।</string>
-    <string name="player_replay_next">इसके बाद: %1$s · %2$s</string>
+    <string name="player_replay_next">इसके बाद: %1$s, %2$s</string>
     <string name="player_started_at">%1$s पर शुरू हुआ</string>
     <string name="player_watch_next">अगला प्रोग्राम देखें</string>
     <string name="player_key_ok_right">OK / दाएँ</string>

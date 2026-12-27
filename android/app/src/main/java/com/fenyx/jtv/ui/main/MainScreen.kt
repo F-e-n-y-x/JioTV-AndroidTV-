@@ -4,7 +4,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusDirection
 import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -13,34 +12,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
@@ -73,23 +58,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
 import com.fenyx.jtv.data.Channel
-import com.fenyx.jtv.data.EpgProgram
 import com.fenyx.jtv.data.FavoriteOrder
 import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
-import com.fenyx.jtv.ui.components.ChannelPlate
 import com.fenyx.jtv.ui.components.JtvButton
-import com.fenyx.jtv.ui.components.JtvClock
-import com.fenyx.jtv.ui.components.JtvProgress
-import com.fenyx.jtv.ui.components.KeyHint
 import com.fenyx.jtv.ui.components.LocalNow
-import com.fenyx.jtv.ui.components.NumberBlock
-import com.fenyx.jtv.ui.components.formatTime
-import com.fenyx.jtv.ui.components.minutesLeft
 import com.fenyx.jtv.ui.components.nowNext
-import com.fenyx.jtv.ui.components.numberStyle
-import com.fenyx.jtv.ui.components.progress
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.stage.Featured
@@ -143,7 +118,9 @@ fun MainScreen(
     // TV and wide tablets have one view (Stage); phones and small tablets keep the list / grid choice.
     val screen = androidx.compose.ui.platform.LocalConfiguration.current
     val rail = Jtv.form == FormFactor.Tablet || Jtv.isPhoneLandscape
-    val wide = Jtv.isTv || screen.screenWidthDp - (if (rail) TabletRailWidth.value.toInt() else 0) >= 840
+    val wide = Jtv.isTv || screen.screenWidthDp - (if (rail) TabletRailWidth.value.toInt() else 0) >= 840 ||
+        // A screen this low (phone held sideways) has no room for a picture above the list.
+        (rail && screen.screenHeightDp < 480)
     val grid = wide || if (simple) simpleGrid else gridPref == true
     val scope = rememberCoroutineScope()
     com.fenyx.jtv.ui.settings.UpdatePrompt(viewModel)
@@ -201,7 +178,7 @@ fun MainScreen(
                 playlistsLoading || isLoading || playlistCounts[id] == null -> loadingLabel
                 else -> failedLabel
             }
-            id to (if (status != null) "$name · $status" else name)
+            id to (if (status != null) "$name, $status" else name)
         }
     }
     val categories = remember(displayChannels, groups, favoritesList, recentCount, ctx, catPrefs, source, sources.size) {
@@ -325,9 +302,12 @@ fun MainScreen(
     // Coming back from the player lands on the channel with its picture, whatever row it is in.
     var inGrid by remember { mutableStateOf(false) }
     var gridFocused by remember { mutableStateOf(false) }
+    // Below the first row, also on a page that reopened deep in the list: Back goes to the top before it leaves.
+    var belowTop by remember { mutableStateOf(false) }
     val lastRow = remember { intArrayOf(-1) }
     fun onCardFocus(i: Int) {
         val row = i / gridCols.coerceAtLeast(1)
+        belowTop = row > 0
         if (row == 0) inGrid = false else if (lastRow[0] != -1 && lastRow[0] != row) inGrid = true
         lastRow[0] = row
     }
@@ -364,7 +344,7 @@ fun MainScreen(
         return true
     }
     // Back from down in the grid: up to the first row, where the categories and sections are one step away.
-    androidx.activity.compose.BackHandler(enabled = wide && Jtv.isTv && inGrid && gridFocused && movingId == null) {
+    androidx.activity.compose.BackHandler(enabled = wide && Jtv.isTv && belowTop && gridFocused && movingId == null) {
         stepJob[0]?.cancel(); stepGoal[0] = -1
         stepJob[0] = scope.launch {
             gridState.scrollToItem(0)
@@ -529,7 +509,8 @@ fun MainScreen(
                                     (cardFocus[focusedId] ?: shown.firstOrNull()?.let { cardFocus[it.id] })?.requestFocus()
                             }
                         }).focusGroup(),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    // On a phone the list's own edge is 6 dp out; the cards line up with the words above them.
+                    contentPadding = if (wide) PaddingValues(bottom = 24.dp) else PaddingValues(start = 4.dp, end = 4.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -635,11 +616,12 @@ fun MainScreen(
                 )
             }
             if (digits.isNotEmpty()) {
-                NumberBlock(
-                    digits.toInt(),
-                    Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 48.dp).size(150.dp, 96.dp).clip(RoundedCornerShape(8.dp)),
-                    fontSize = 52.sp,
-                )
+                com.fenyx.jtv.theme.JtvDarkOnly {
+                    com.fenyx.jtv.ui.player.NumberEntry(
+                        digits, displayChannels.firstOrNull { it.shownNo == digits.toIntOrNull() }, null,
+                        Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 48.dp),
+                    )
+                }
             }
         }
     }

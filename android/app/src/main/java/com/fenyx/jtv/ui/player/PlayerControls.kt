@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.stage.StageShape
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -357,7 +357,7 @@ internal fun LiveSeekBar(
                         val x = (widthPx[0] * (scrub.toFloat() / span)).toInt() - labelW[0] / 2
                         IntOffset(x.coerceIn(0, (widthPx[0] - labelW[0]).coerceAtLeast(0)), -(40.dp.roundToPx()))
                     }
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(StageShape.Row)
                     .background(StrapBg)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             ) {
@@ -431,11 +431,11 @@ internal fun LiveButton(ts: Timeshift, onClick: () -> Unit, modifier: Modifier =
                 }
                 role = Role.Button
             },
-        shape = RoundedCornerShape(24.dp),
+        shape = StageShape.Round,
         container = Color.Transparent,
         focusedContainer = Color.Transparent,
     ) { focused ->
-        val shape = RoundedCornerShape(18.dp)
+        val shape = StageShape.Round
         val pill = when {
             focused -> Modifier.background(c.inv, shape)
             atLive -> Modifier.background(c.acc, shape)
@@ -555,14 +555,13 @@ internal fun CentreControls(
     }
 }
 
-/** The channel number + name on a solid plate (top bar of the controls). */
+/** The channel number + name (top bar of the controls). */
 @Composable
 internal fun ControlsTitle(ch: com.fenyx.jtv.data.Channel?, size: androidx.compose.ui.unit.TextUnit, maxWidth: Dp, modifier: Modifier = Modifier) {
     if (ch == null) return
     JText(
         listOfNotNull(shownNumber(ch).takeIf { it > 0 }?.toString(), ch.name).joinToString("  "),
         size, color = Jtv.colors.tx, weight = FontWeight.SemiBold,
-        modifier = modifier.widthIn(max = maxWidth).clip(RoundedCornerShape(6.dp))
-            .background(StrapBg).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.widthIn(max = maxWidth).padding(horizontal = 4.dp),
     )
 }

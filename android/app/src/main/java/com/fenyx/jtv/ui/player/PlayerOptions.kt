@@ -1,22 +1,16 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.stage.fadeEdges
+import com.fenyx.jtv.ui.stage.hang
+import com.fenyx.jtv.ui.stage.PanelTitle
+import com.fenyx.jtv.ui.stage.StageLine
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,23 +20,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Icon
 import com.fenyx.jtv.data.Channel
-import com.fenyx.jtv.theme.Jtv
-import com.fenyx.jtv.ui.components.JText
-import com.fenyx.jtv.ui.components.JtvClickable
 import com.fenyx.jtv.ui.components.formatTime
 
-/** Everything the options panel and quick menu show. Built by the player from its playback state. */
+/** Everything the options panel shows. Built by the player from its playback state. */
 @Immutable
 internal data class OptionsModel(
     val favourite: Boolean,
@@ -98,7 +83,7 @@ internal interface PlayerActions {
 /**
  * The options panel: labelled rows on the main page, each opening an inline list where focus lands on
  * the current value. [entry] is the page it was opened on: picking a value there closes the panel
- * (opened from the quick menu or a phone button), otherwise it returns to the main page.
+ * (opened from a phone button or a remote key), otherwise it returns to the main page.
  */
 @Composable
 internal fun OptionsPanel(
@@ -113,7 +98,6 @@ internal fun OptionsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rowH = if (touch) 60.dp else 52.dp
     val first = remember { FocusRequester() }
     val current = remember { FocusRequester() }
     var lastSub by remember { mutableStateOf<OptionsPage?>(null) }
@@ -136,181 +120,82 @@ internal fun OptionsPanel(
     }
     fun open(p: OptionsPage) { lastSub = p; onPage(p) }
 
-    Column(modifier.verticalScroll(rememberScrollState())) {
-        val title = when (page) {
-            OptionsPage.Main -> stringResource(R.string.player_options)
-            OptionsPage.Language -> stringResource(R.string.player_language)
-            OptionsPage.Quality -> stringResource(R.string.player_quality)
-            OptionsPage.Aspect -> stringResource(R.string.player_aspect)
-            OptionsPage.Voice -> stringResource(R.string.player_voice_boost)
-            OptionsPage.Sleep -> stringResource(R.string.player_sleep_timer)
-        }
-        JText(title, 22.sp, weight = FontWeight.Bold)
-        if (channel != null) {
-            JText(
-                shownNumber(channel).let { if (it > 0) "$it  ${channel.name}" else channel.name },
-                16.sp, color = Jtv.colors.t2, modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        if (page == OptionsPage.Voice) {
-            JText(stringResource(R.string.player_voice_boost_hint), 14.sp, color = Jtv.colors.t2, maxLines = 2,
-                modifier = Modifier.padding(top = 6.dp))
-        }
-        Spacer(Modifier.height(16.dp))
-
-        when (page) {
-            OptionsPage.Main -> {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // The show on now, from its start: only live (not while replaying) and when Jio can.
-                    val airing = if (channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
-                    val startOver = airing?.takeIf { channel != null && com.fenyx.jtv.data.Catchup.startOver(channel, it, com.fenyx.jtv.data.JioClock.nowMs()) != null }
-                    if (startOver != null) {
-                        OptionRow(
-                            stringResource(R.string.guide_watch_from_start), stringResource(R.string.player_started_at, formatTime(startOver.startMs)),
-                            rowH, Modifier.focusRequester(first),
-                        ) { actions.watchFromStart(startOver); onClose() }
-                    }
-                    val pickable = model.langChoices.size > 1
-                    if (pickable) {
-                        OptionRow(stringResource(R.string.player_language), model.langLabel, rowH, (if (startOver == null) Modifier.focusRequester(first) else Modifier).focusRequester(subFocus.getValue(OptionsPage.Language))) { open(OptionsPage.Language) }
-                    } else {
-                        InfoRow(stringResource(R.string.player_language), model.langLabel, rowH)
-                    }
-                    OptionRow(
-                        stringResource(R.string.player_quality), qualityLabel(model.quality), rowH,
-                        (if (pickable || startOver != null) Modifier else Modifier.focusRequester(first)).focusRequester(subFocus.getValue(OptionsPage.Quality)),
-                    ) { open(OptionsPage.Quality) }
-                    OptionRow(stringResource(R.string.player_aspect), aspectLabel(model.aspect), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect))) { open(OptionsPage.Aspect) }
-                    OptionRow(stringResource(R.string.player_voice_boost), voiceLabel(model.voice), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice))) { open(OptionsPage.Voice) }
-                    OptionRow(stringResource(R.string.player_auto_volume), onOff(model.autoVolume), rowH) { actions.toggleAutoVolume() }
-                    OptionRow(stringResource(R.string.player_sleep_timer), sleepLabel(model.sleep), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Sleep))) { open(OptionsPage.Sleep) }
-                    OptionRow(stringResource(R.string.player_favourite), onOff(model.favourite), rowH) { actions.toggleFavourite() }
-                    if (model.showRefresh) {
-                        OptionRow(stringResource(R.string.player_refresh_sign_in), stringResource(if (model.refreshing) R.string.player_refreshing else R.string.player_refresh), rowH) { actions.refreshLogin() }
-                    }
-                    OptionRow(stringResource(R.string.common_settings), "", rowH) { actions.openSettings() }
-                    // LAN sync: send this channel to a paired TV on the same Wi-Fi (phone/tablet only).
-                    if (touch && channel != null) {
-                        val tvs by com.fenyx.jtv.sync.LanSync.playTargets.collectAsState()
-                        tvs.forEach { tv ->
-                            OptionRow(stringResource(R.string.player_play_on, tv.name), "", rowH) {
-                                com.fenyx.jtv.sync.LanSync.playOn(tv.id, channel.id); onClose()
-                            }
-                        }
-                    }
-                    if (touch) OptionRow(stringResource(R.string.common_close), "", rowH) { onClose() }
+    Column(modifier) {
+        val title = stringResource(when (page) {
+            OptionsPage.Main -> R.string.player_options
+            OptionsPage.Language -> R.string.player_language
+            OptionsPage.Quality -> R.string.player_quality
+            OptionsPage.Aspect -> R.string.player_aspect
+            OptionsPage.Voice -> R.string.player_voice_boost
+            OptionsPage.Sleep -> R.string.player_sleep_timer
+        })
+        val name = channel?.let { ch -> shownNumber(ch).let { if (it > 0) "$it  ${ch.name}" else ch.name } }
+        PanelTitle(title, if (page == OptionsPage.Voice) stringResource(R.string.player_voice_boost_hint) else name)
+        // The rows scroll under the title and fade out at the end, so the list never looks cut off.
+        Column(Modifier.weight(1f, fill = false).hang().fadeEdges(bottom = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+            if (page == OptionsPage.Main) {
+                OptionLine(R.string.player_favourite, onOff(model.favourite), Modifier.focusRequester(first)) { actions.toggleFavourite() }
+                // The show on now, from its start: only live (not while replaying) and when Jio can.
+                val airing = if (channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
+                airing?.takeIf { channel != null && com.fenyx.jtv.data.Catchup.startOver(channel, it, com.fenyx.jtv.data.JioClock.nowMs()) != null }?.let { p ->
+                    OptionLine(R.string.guide_watch_from_start, stringResource(R.string.player_started_at, formatTime(p.startMs))) { actions.watchFromStart(p); onClose() }
                 }
-            }
-            else -> {
+                // One language only is no choice: no row.
+                if (model.langChoices.size > 1) OptionLine(R.string.player_language, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language))) { open(OptionsPage.Language) }
+                OptionLine(R.string.player_quality, qualityLabel(model.quality), Modifier.focusRequester(subFocus.getValue(OptionsPage.Quality))) { open(OptionsPage.Quality) }
+                OptionLine(R.string.player_aspect, aspectLabel(model.aspect), Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect))) { open(OptionsPage.Aspect) }
+                OptionLine(R.string.player_voice_boost, voiceLabel(model.voice), Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice))) { open(OptionsPage.Voice) }
+                OptionLine(R.string.player_auto_volume, onOff(model.autoVolume)) { actions.toggleAutoVolume() }
+                OptionLine(R.string.player_sleep_timer, sleepLabel(model.sleep), Modifier.focusRequester(subFocus.getValue(OptionsPage.Sleep))) { open(OptionsPage.Sleep) }
+                if (model.showRefresh) OptionLine(R.string.player_refresh_sign_in, stringResource(if (model.refreshing) R.string.player_refreshing else R.string.player_refresh)) { actions.refreshLogin() }
+                // LAN sync: send this channel to a paired TV on the same Wi-Fi (phone/tablet only).
+                if (touch && channel != null) {
+                    val tvs by com.fenyx.jtv.sync.LanSync.playTargets.collectAsState()
+                    tvs.forEach { tv -> StageLine(stringResource(R.string.player_play_on, tv.name), { com.fenyx.jtv.sync.LanSync.playOn(tv.id, channel.id); onClose() }) }
+                }
+                // Touch has the channels on the page, or behind their own button in full screen.
+                if (!touch) OptionLine(R.string.player_channel_list, "") { actions.openChannelList() }
+                OptionLine(R.string.common_settings, "") { actions.openSettings() }
+            } else {
                 val (choices, cur) = when (page) {
                     OptionsPage.Language -> model.langChoices to model.langCurrent
                     OptionsPage.Quality -> QUALITY_OPTIONS.map { it.first to stringResource(it.second) } to model.quality
                     OptionsPage.Aspect -> ASPECT_OPTIONS.map { it.first.toString() to stringResource(it.second) } to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
                     OptionsPage.Voice -> VOICE_OPTIONS.map { it.first.toString() to stringResource(it.second) } to model.voice.toString()
-                    OptionsPage.Sleep -> SLEEP_OPTIONS.map { it.toString() to sleepLabel(it) } to model.sleep.toString()
-                    OptionsPage.Main -> emptyList<Pair<String, String>>() to ""
+                    else -> SLEEP_OPTIONS.map { it.toString() to sleepLabel(it) } to model.sleep.toString()
                 }
                 val curIndex = choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    choices.forEachIndexed { i, (value, label) ->
-                        ChoiceRow(
-                            label, value == cur, rowH,
-                            if (i == curIndex) Modifier.focusRequester(current) else Modifier,
-                        ) {
-                            when (page) {
-                                OptionsPage.Language -> actions.pickLanguage(value)
-                                OptionsPage.Quality -> actions.pickQuality(value)
-                                OptionsPage.Aspect -> actions.pickAspect(value.toInt())
-                                OptionsPage.Voice -> actions.pickVoice(value.toInt())
-                                OptionsPage.Sleep -> actions.pickSleep(value.toInt())
-                                OptionsPage.Main -> {}
-                            }
-                            done()
+                choices.forEachIndexed { i, (value, label) ->
+                    StageLine(label, {
+                        when (page) {
+                            OptionsPage.Language -> actions.pickLanguage(value)
+                            OptionsPage.Quality -> actions.pickQuality(value)
+                            OptionsPage.Aspect -> actions.pickAspect(value.toInt())
+                            OptionsPage.Voice -> actions.pickVoice(value.toInt())
+                            OptionsPage.Sleep -> actions.pickSleep(value.toInt())
+                            OptionsPage.Main -> {}
                         }
-                    }
-                    if (touch) OptionRow(stringResource(R.string.common_back), "", rowH) { done() }
+                        done()
+                    }, if (i == curIndex) Modifier.focusRequester(current) else Modifier, current = value == cur)
                 }
             }
+            if (touch) StageLine(stringResource(if (page == OptionsPage.Main) R.string.common_close else R.string.common_back), { if (page == OptionsPage.Main) onClose() else done() })
         }
     }
 }
 
 @Composable
-private fun OptionRow(label: String, value: String, h: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = Jtv.colors
-    JtvClickable(onClick = onClick, modifier = modifier.fillMaxWidth().height(h)) { focused ->
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            JText(label, 18.sp, color = if (focused) c.invTx else c.tx, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (value.isNotEmpty()) JText(value, 16.sp, color = if (focused) c.invTx else c.t2)
-        }
-    }
-}
+private fun OptionLine(label: Int, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    StageLine(stringResource(label), onClick, modifier, value = value)
 
-/** A fact, not a choice (one language only): never focusable, so the D-pad skips it. */
+/** The show being watched colours the page and panels around the player. */
 @Composable
-private fun InfoRow(label: String, value: String, h: Dp) {
-    val c = Jtv.colors
-    Row(Modifier.fillMaxWidth().height(h).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        JText(label, 18.sp, color = c.tx, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        JText(value, 16.sp, color = c.t2)
-    }
-}
-
-@Composable
-private fun ChoiceRow(label: String, selected: Boolean, h: Dp, modifier: Modifier, onClick: () -> Unit) {
-    val c = Jtv.colors
-    JtvClickable(onClick = onClick, modifier = modifier.fillMaxWidth().height(h)) { focused ->
-        val fg = if (focused) c.invTx else c.tx
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            JText(label, 18.sp, color = fg, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.weight(1f))
-            if (selected) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = if (focused) c.invTx else c.acc, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(6.dp))
-                JText(stringResource(R.string.player_current), 14.sp, color = if (focused) c.invTx else c.t2)
-            }
-        }
-    }
-}
-
-/** Hold OK / Menu key / right-click / long-press: a small menu over the video. Focus on the first item. */
-@Composable
-internal fun QuickMenu(
-    model: OptionsModel,
-    channel: Channel?,
-    actions: PlayerActions,
-    touch: Boolean,
-    onOpenPage: (OptionsPage) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val c = Jtv.colors
-    val rowH = if (touch) 56.dp else 48.dp
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        if (touch) return@LaunchedEffect
-        withFrameNanos { }
-        runCatching { first.requestFocus() }
-    }
-    Column(
-        modifier.width(380.dp).clip(RoundedCornerShape(8.dp)).background(c.s1).padding(14.dp)
-            .verticalScroll(rememberScrollState()),
-    ) {
-        if (channel != null) {
-            JText(
-                shownNumber(channel).let { if (it > 0) "$it  ${channel.name}" else channel.name },
-                18.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 10.dp),
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OptionRow(stringResource(R.string.player_favourite), onOff(model.favourite), rowH, Modifier.focusRequester(first)) { actions.toggleFavourite() }
-            if (model.langChoices.size > 1) OptionRow(stringResource(R.string.player_language), model.langLabel, rowH) { onOpenPage(OptionsPage.Language) }
-            OptionRow(stringResource(R.string.player_quality), qualityLabel(model.quality), rowH) { onOpenPage(OptionsPage.Quality) }
-            OptionRow(stringResource(R.string.player_aspect), aspectLabel(model.aspect), rowH) { onOpenPage(OptionsPage.Aspect) }
-            OptionRow(stringResource(if (model.paused) R.string.player_play else R.string.player_pause), "", rowH) { actions.togglePause(); onClose() }
-            OptionRow(stringResource(R.string.player_channel_list), "", rowH) { actions.openChannelList() }
-            OptionRow(stringResource(R.string.common_settings), "", rowH) { actions.openSettings() }
-            if (touch) OptionRow(stringResource(R.string.common_close), "", rowH) { onClose() }
-        }
+internal fun PlayerGround(epg: EpgSource, channel: Channel?) {
+    if (channel == null) return
+    val now = com.fenyx.jtv.ui.components.rememberMinuteClock()
+    androidx.compose.runtime.CompositionLocalProvider(com.fenyx.jtv.ui.components.LocalNow provides now) {
+        val art = rememberNowNext(epg, channel.id, always = true)?.now?.posterUrl
+        LaunchedEffect(art) { if (art != null) com.fenyx.jtv.ui.stage.StageGround.lastPicture = art }
     }
 }
 

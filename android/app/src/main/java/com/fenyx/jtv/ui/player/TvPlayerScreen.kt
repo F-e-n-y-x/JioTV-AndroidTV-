@@ -1,12 +1,14 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.stage.stageBackground
+import com.fenyx.jtv.ui.stage.stagePlate
+import com.fenyx.jtv.ui.stage.StageShape
 import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -48,7 +50,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.view.Gravity
-import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.ui.layout.layout
 import androidx.media3.common.C
@@ -1433,7 +1434,7 @@ fun TvPlayerScreen(
         pointerGate.reanchor()
         when {
             ui.number.isNotEmpty() -> { numberJob?.cancel(); ui.number = "" }
-            ui.overlay == PlayerOverlay.Menu || ui.overlay == PlayerOverlay.Browse -> ui.overlay = PlayerOverlay.None
+            ui.overlay == PlayerOverlay.Browse -> ui.overlay = PlayerOverlay.None
             ui.overlay == PlayerOverlay.Options ->
                 if (ui.optionsPage != OptionsPage.Main && ui.optionsEntry == OptionsPage.Main) ui.optionsPage = OptionsPage.Main
                 else ui.overlay = PlayerOverlay.None
@@ -1562,7 +1563,7 @@ fun TvPlayerScreen(
         val ov = ui.overlay
         when (a) {
             com.fenyx.jtv.data.RemoteAction.QuickMenu ->
-                ui.overlay = if (ov == PlayerOverlay.Menu) PlayerOverlay.None else PlayerOverlay.Menu
+                if (ov == PlayerOverlay.Options) ui.overlay = PlayerOverlay.None else ui.openOptions()
             com.fenyx.jtv.data.RemoteAction.Options -> ui.openOptions()
             com.fenyx.jtv.data.RemoteAction.Favourite -> {
                 val id = currentChannel?.id ?: return
@@ -1603,7 +1604,7 @@ fun TvPlayerScreen(
             com.fenyx.jtv.data.RemoteAction.Search -> onRemoteScreen(a)
             com.fenyx.jtv.data.RemoteAction.GoLive -> if (ts.seekable) { doGoLive(); flash(context.getString(R.string.common_live)) }
             com.fenyx.jtv.data.RemoteAction.NumberEntry -> {
-                if (ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu || ov == PlayerOverlay.Browse) ui.overlay = PlayerOverlay.None
+                if (ov == PlayerOverlay.Options || ov == PlayerOverlay.Browse) ui.overlay = PlayerOverlay.None
                 ui.numberMiss = null
                 ui.number = (currentChannel?.shownNo?.takeIf { it > 0 } ?: 1).toString().take(4) // playlist channels: their own number, not 50000+
                 numberPicker = true
@@ -1711,23 +1712,18 @@ fun TvPlayerScreen(
         pagePlayer -> VideoBox.TopWide
         else -> VideoBox.Fill
     }
+    // Under the page players: the colour of the show being watched, like every other page.
+    val pageTint = com.fenyx.jtv.ui.stage.rememberShowTint(com.fenyx.jtv.ui.stage.StageGround.lastPicture, if (phonePortrait) JtvDark else appColors)
     val rootFrame = when {
         inPip -> Modifier.fillMaxSize().background(Color.Black)
-        !mini -> Modifier.fillMaxSize().background(
-            when {
-                tabletPage -> appColors.bg // the tablet page follows the app theme
-                phonePortrait -> JtvDark.bg
-                else -> Color.Black
-            },
-        )
+        // The tablet page follows the app theme, the phone page stays dark.
+        !mini -> Modifier.fillMaxSize().then(if (tabletPage || phonePortrait) Modifier.stageBackground(pageTint) else Modifier.background(Color.Black))
         card -> Modifier.width(MiniCardWidth)
             .offset { androidx.compose.ui.unit.IntOffset(miniDrag.x.toInt(), miniDrag.y.toInt()) }
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .background(appColors.s1)
-            .border(1.dp, appColors.line, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .clip(StageShape.Row).stagePlate()
         else -> Modifier.fillMaxWidth().height(MiniBarHeight)
             .offset { androidx.compose.ui.unit.IntOffset(miniDrag.x.toInt(), miniDrag.y.toInt()) }
-            .background(appColors.s1)
+            .stagePlate()
     }
 
 
@@ -1775,7 +1771,7 @@ fun TvPlayerScreen(
                                     }
                                 }
                                 PointerEventType.Press -> if (mouse && e.buttons.isSecondaryPressed) {
-                                    ui.overlay = PlayerOverlay.Menu
+                                    ui.openOptions()
                                     e.changes.forEach { it.consume() }
                                 } else if (!mouse && ui.overlay == PlayerOverlay.Banner) ui.bumpThrottled()
                                 else -> {}
@@ -1909,7 +1905,7 @@ fun TvPlayerScreen(
                         else -> null
                     }
                     if (digit != null) {
-                        if (ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu) return@onPreviewKeyEvent false
+                        if (ov == PlayerOverlay.Options) return@onPreviewKeyEvent false
                         if (!(ui.number.isEmpty() && digit == 0) && ui.number.length < 4) {
                             ui.number += digit.toString()
                             ui.numberMiss = null
@@ -1963,7 +1959,7 @@ fun TvPlayerScreen(
                     if (!controlsUp && (k == Key.DirectionUp || k == Key.DirectionDown || k == Key.DirectionLeft || k == Key.DirectionRight)) {
                         ui.pointerChrome = false
                     }
-                    val panel = ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu
+                    val panel = ov == PlayerOverlay.Options
                     val held = ev.nativeKeyEvent.repeatCount > 0
                     val replaying = replayRef.value != null || ts.vod
 
@@ -1985,7 +1981,7 @@ fun TvPlayerScreen(
                             }
                             true
                         }
-                        Key.Menu -> { ui.overlay = if (ov == PlayerOverlay.Menu) PlayerOverlay.None else PlayerOverlay.Menu; true }
+                        Key.Menu -> { if (ov == PlayerOverlay.Options) ui.overlay = PlayerOverlay.None else ui.openOptions(); true }
                         Key.Guide -> { if (ov != PlayerOverlay.Browse) openBrowse(); true }
                         Key.Info -> {
                             if (ov == PlayerOverlay.Banner) ui.overlay = PlayerOverlay.None
@@ -1995,7 +1991,7 @@ fun TvPlayerScreen(
                         Key.DirectionUp -> when (ov) {
                             // Strip: Up/Down switch category. Panel: its own columns take the arrows.
                             PlayerOverlay.Browse -> if (browserPanel) false else { browseCategory(-1); true }
-                            PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
+                            PlayerOverlay.Options, PlayerOverlay.Controls -> false
                             else -> { doZap(if (upIsNext) 1 else -1, held); true }
                         }
                         // Replay / older episode: Down shows the seek bar first; Down again on the bar
@@ -2007,7 +2003,7 @@ fun TvPlayerScreen(
                                     if (!held) doZap(if (upIsNext) -1 else 1, false)
                                     true
                                 } else false
-                            PlayerOverlay.Options, PlayerOverlay.Menu -> false
+                            PlayerOverlay.Options -> false
                             else -> {
                                 if (replaying && !errShown) {
                                     if (isTv) ui.openControls(ControlFocus.Bar) else ui.showBanner()
@@ -2016,12 +2012,12 @@ fun TvPlayerScreen(
                             }
                         }
                         Key.DirectionLeft -> when (ov) {
-                            PlayerOverlay.Browse, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
+                            PlayerOverlay.Browse, PlayerOverlay.Controls -> false
                             PlayerOverlay.Options -> { backLadder(); true }
                             else -> if (errShown) false else { openBrowse(); true }
                         }
                         Key.DirectionRight -> when (ov) {
-                            PlayerOverlay.Browse, PlayerOverlay.Options, PlayerOverlay.Menu, PlayerOverlay.Controls -> false
+                            PlayerOverlay.Browse, PlayerOverlay.Options, PlayerOverlay.Controls -> false
                             else -> if (errShown) false else { ui.openOptions(); true }
                         }
                         else -> false
@@ -2032,6 +2028,8 @@ fun TvPlayerScreen(
             // so it is never recreated; only its box changes (layout phase). Everything else draws over it.
             VideoSurface(exoPlayer, resizeMode, Modifier.videoBox(videoMode).pipSourceRect(activity, enabled = !isTv && !inPip), currentChannel,
                 keepScreenOn = !userPaused && playbackError == null && !replayEnded)
+
+            PlayerGround(epg, currentChannel)
 
             val name = currentChannel?.name
             val buffering = isBuffering && playbackError == null

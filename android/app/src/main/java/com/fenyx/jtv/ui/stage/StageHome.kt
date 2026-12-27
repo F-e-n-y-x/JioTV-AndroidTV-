@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.stage
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -28,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,9 +72,10 @@ internal fun StageHome(
     val c = Jtv.colors
     val tv = Jtv.isTv
     val now = LocalNow.current
-    val side = if (tv) 48.dp else 28.dp
+    val side = pageGutter
     val art = featured?.nowNext?.now?.posterUrl
     val tint = rememberShowTint(art)
+    LaunchedEffect(art) { if (art != null) StageGround.lastPicture = art }
     BoxWithConstraints(Modifier.fillMaxSize().stageBackground(tint)) {
         val infoHeight by animateDpAsState(
             if (expanded) 250.dp else 40.dp, if (animate) tween(220) else snap(), label = "stage height",
@@ -146,6 +147,7 @@ internal fun StagePhone(
     val now = LocalNow.current
     val p = featured?.nowNext?.now
     val tint = rememberShowTint(p?.posterUrl)
+    LaunchedEffect(p?.posterUrl) { p?.posterUrl?.let { StageGround.lastPicture = it } }
     BoxWithConstraints(Modifier.fillMaxSize().stageBackground(tint)) {
         val artHeight = min(maxWidth * 9f / 16f, maxHeight * 0.32f)
         val fold by animateDpAsState(if (folded || featured == null) 0.dp else artHeight + 74.dp, tween(200), label = "stage fold")

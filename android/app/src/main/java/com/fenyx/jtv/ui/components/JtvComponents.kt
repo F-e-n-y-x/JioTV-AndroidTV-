@@ -1,7 +1,5 @@
 package com.fenyx.jtv.ui.components
 
-import com.fenyx.jtv.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.composed
@@ -12,7 +10,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,14 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -150,6 +150,9 @@ fun JText(
 
 // ───────────────────────── Clickable surface ─────────────────────────
 
+/** One press of OK on a [JtvClickable] that also has a hold action. */
+private class OkPress { var down = false; var held = false }
+
 /**
  * The one focusable building block. Focus = solid inverted fill ([Jtv.colors.inv]) plus an optional
  * scale; never glow or shadow. D-pad, mouse hover-to-focus, touch tap and long-press all work (via the
@@ -169,10 +172,24 @@ fun JtvClickable(
 ) {
     val focused by interactionSource.collectIsFocusedAsState()
     val c = Jtv.colors
+    // Holding OK opens a menu in its own window, so the key's release never comes back here. The library's
+    // own click handling then swallows the next OK press, so items with a hold action read the key themselves.
+    val press = remember { OkPress() }
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier,
+        modifier = if (onLongClick == null) modifier else modifier.onPreviewKeyEvent { e ->
+            if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onPreviewKeyEvent false
+            if (e.type == KeyEventType.KeyDown) {
+                if (e.nativeKeyEvent.repeatCount == 0) { press.down = true; press.held = false }
+                else if (press.down && !press.held) { press.held = true; onLongClick() }
+            } else if (e.type == KeyEventType.KeyUp) {
+                val click = press.down && !press.held && !e.nativeKeyEvent.isCanceled
+                press.down = false
+                if (click) onClick()
+            }
+            true
+        },
         shape = ClickableSurfaceDefaults.shape(shape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = focusedScale, pressedScale = 1f),
         colors = ClickableSurfaceDefaults.colors(
@@ -211,14 +228,6 @@ fun ChannelPlate(logoUrl: String, width: Dp, height: Dp, modifier: Modifier = Mo
     }
 }
 
-/** The amber channel-number block (from the round-1 "Desk" strap the owner liked). */
-@Composable
-fun NumberBlock(number: Int, modifier: Modifier = Modifier, fontSize: TextUnit = 48.sp) {
-    Box(modifier.background(Jtv.colors.acc), contentAlignment = Alignment.Center) {
-        Text(if (number > 0) number.toString() else "–", style = numberStyle(fontSize), color = Jtv.colors.accTx, maxLines = 1)
-    }
-}
-
 /** Thin progress bar. Draws in one pass (no nested layout). */
 @Composable
 fun JtvProgress(
@@ -237,29 +246,13 @@ fun JtvProgress(
     )
 }
 
-@Composable
-fun EndsSoonPill(stopMs: Long, modifier: Modifier = Modifier, fontSize: TextUnit = 13.sp) {
-    Box(modifier.background(Jtv.colors.acc, PlateShape).padding(horizontal = 8.dp, vertical = 2.dp)) {
-        Text(stringResource(R.string.time_ends_at, formatTime(stopMs)), style = textStyle(fontSize, FontWeight.SemiBold), color = Jtv.colors.accTx, maxLines = 1)
-    }
-}
-
-/** Big clock + date, top-right of every TV screen. */
-@Composable
-fun JtvClock(now: Long, modifier: Modifier = Modifier, size: TextUnit = 22.sp, color: Color = Jtv.colors.tx, dateColor: Color = Jtv.colors.t2) {
-    Column(modifier, horizontalAlignment = Alignment.End) {
-        Text("${formatTimeShort(now)} ${formatAmPm(now)}", style = textStyle(size, FontWeight.SemiBold), color = color, maxLines = 1)
-        Text(formatDay(now), style = textStyle(size * 0.64f), color = dateColor, maxLines = 1)
-    }
-}
-
 /** "**OK** watch · **Hold OK** options" line at the bottom of TV screens. */
 @Composable
 fun KeyHint(items: List<Pair<String, String>>, modifier: Modifier = Modifier, keyColor: Color = Jtv.colors.t2, color: Color = Jtv.colors.t3) {
     val text = remember(items, keyColor, color) {
         buildAnnotatedString {
             items.forEachIndexed { i, (k, v) ->
-                if (i > 0) withStyle(SpanStyle(color = color)) { append("  ·  ") }
+                if (i > 0) withStyle(SpanStyle(color = color)) { append("     ") }
                 withStyle(SpanStyle(color = keyColor, fontWeight = FontWeight.SemiBold)) { append(k) }
                 withStyle(SpanStyle(color = color)) { append(" $v") }
             }
@@ -268,7 +261,7 @@ fun KeyHint(items: List<Pair<String, String>>, modifier: Modifier = Modifier, ke
     Text(text, modifier = modifier, style = textStyle(13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Labelled button. [primary] = inverted fill; otherwise outlined. Icons always carry a text label. */
+/** Labelled button, fully round. [primary] stands out on touch; on a TV white always means "focused". */
 @Composable
 fun JtvButton(
     text: String,
@@ -276,39 +269,25 @@ fun JtvButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     primary: Boolean = false,
-    fontSize: TextUnit = 16.sp,
-    minHeight: Dp = if (Jtv.isTv) 40.dp else 52.dp,
 ) {
     val c = Jtv.colors
+    val solid = primary && !Jtv.isTv
     JtvClickable(
         onClick = onClick,
-        modifier = modifier
-            .heightIn(min = minHeight)
-            .then(if (primary) Modifier else Modifier.border(1.dp, c.line, RoundedCornerShape(6.dp))),
-        // On a TV white means "focused", so an unfocused primary button is a quiet fill there.
-        container = if (!primary) Color.Transparent else if (Jtv.isTv) c.tx.copy(alpha = 0.18f) else c.inv,
-        focusedContainer = c.inv,
-        focusedScale = 1.03f,
+        modifier = modifier.heightIn(min = if (Jtv.isTv) 42.dp else 48.dp),
+        shape = androidx.compose.foundation.shape.CircleShape,
+        container = if (solid) c.inv else c.s2,
     ) { focused ->
-        val fg = when {
-            focused || (primary && !Jtv.isTv) -> c.invTx
-            else -> c.tx
-        }
+        val fg = if (focused || solid) c.invTx else c.tx
         Row(
-            Modifier.align(Alignment.Center).padding(horizontal = 18.dp, vertical = 8.dp),
+            Modifier.align(Alignment.Center).padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size((fontSize.value + 4).dp))
-            Text(text, style = textStyle(fontSize, FontWeight.SemiBold), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (icon != null) Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+            Text(text, style = textStyle(16.sp, FontWeight.SemiBold), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-}
-
-/** Leading 4dp amber bar, drawn behind content (focused tiles / current category). */
-@Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, style = textStyle(12.sp, FontWeight.SemiBold), color = Jtv.colors.t3, maxLines = 1)
 }
 
 @Composable

@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
@@ -62,7 +61,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,15 +109,15 @@ internal fun BareLogo(url: String, modifier: Modifier, alignment: Alignment = Al
     val ctx = LocalContext.current
     val req = remember(url) { ImageRequest.Builder(ctx).data(url).size(376, 288).crossfade(false).build() }
     val plate = if (onPlate || Jtv.colors.isDark) Modifier
-    else Modifier.background(PlateColor, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp)
+    else Modifier.background(PlateColor, StageShape.Picture).padding(horizontal = 6.dp, vertical = 3.dp)
     AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Fit, alignment = alignment, modifier = modifier.then(plate), onError = { onMissing() })
 }
 
 /** A show's 16:9 picture; without one its channel's logo on a quiet plate, and without a logo the channel's name. */
 @Composable
-internal fun ShowArt(url: String?, logoUrl: String, name: String, modifier: Modifier, radius: Dp = 7.dp) {
+internal fun ShowArt(url: String?, logoUrl: String, name: String, modifier: Modifier) {
     val ctx = LocalContext.current
-    Box(modifier.clip(RoundedCornerShape(radius)).background(PlateColor), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(StageShape.Picture).background(PlateColor), contentAlignment = Alignment.Center) {
         // Under the picture too: it shows while the picture loads, and stays if that fails.
         var noLogo by remember(logoUrl) { mutableStateOf(logoUrl.isBlank()) }
         if (noLogo) Text(name, style = textStyle(16.sp, FontWeight.SemiBold), color = Color.White, maxLines = 2, textAlign = TextAlign.Center,
@@ -134,6 +132,16 @@ internal fun ShowArt(url: String?, logoUrl: String, name: String, modifier: Modi
 
 /** Logos are drawn for dark backgrounds, so this stays dark in the light theme. */
 private val PlateColor = Color(0xFF26262B)
+
+/** A row of words that runs off the right edge: the last word fades out instead of being cut. */
+internal fun Modifier.fadeLastWord(): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val w = 28.dp.toPx()
+        drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+            topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), blendMode = BlendMode.DstIn)
+    }
 
 /** Paints the page in the show's colour (read while drawing: a fade recomposes nothing). */
 internal fun Modifier.stageBackground(tint: State<Color>): Modifier = drawBehind { drawRect(tint.value) }
@@ -280,18 +288,11 @@ internal fun StageTabs(
     LaunchedEffect(tabs.size, sel) {
         val vis = state.layoutInfo.visibleItemsInfo
         val at = sel + shift
-        if (sel >= 0 && (vis.isEmpty() || at <= vis.first().index || at >= vis.last().index)) state.scrollToItem((at - 2).coerceAtLeast(0))
+        if (sel >= 0 && (vis.isEmpty() || at <= vis.first().index || at >= vis.last().index || state.firstVisibleItemIndex >= at || vis.first().key == selected)) state.scrollToItem((at - 2).coerceAtLeast(0))
     }
     LazyRow(
         modifier
-            // The last word fades out instead of being cut.
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val w = 28.dp.toPx()
-                drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
-                    topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), blendMode = BlendMode.DstIn)
-            }
+            .fadeLastWord()
             // Coming up from the channels or down from the sections: always the current category, never the
             // one that happens to be nearest (moving onto a tab opens it).
             .focusProperties {
@@ -321,7 +322,7 @@ internal fun WordTab(
     size: TextUnit = 16.sp, outlined: Boolean = false,
 ) {
     val c = Jtv.colors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = StageShape.Round
     JtvClickable(
         onClick = onClick,
         modifier = modifier.height(if (Jtv.isTv) 32.dp else 44.dp).semantics { selected = current }
@@ -348,11 +349,13 @@ internal fun StageCard(
     onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier,
     /** The channel being watched (player): a white dot before the number. */
     playing: Boolean = false,
+    /** A show found by search: its title instead of the channel's name, and when it is on. */
+    label: String = channel.name, note: String? = null,
 ) {
     val c = Jtv.colors
     JtvClickable(
         onClick = onClick, onLongClick = onLongClick, modifier = modifier,
-        shape = RoundedCornerShape(12.dp), focusedContainer = Color.Transparent,
+        shape = StageShape.Row, focusedContainer = Color.Transparent,
     ) { focused ->
         val on = focused || isMoving
         val ring = if (isMoving) Color(0xFFF0A12E) else c.tx
@@ -361,22 +364,23 @@ internal fun StageCard(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).drawBehind {
                     if (on) {
                         val o = 4.dp.toPx(); val w = 2.5.dp.toPx()
-                        drawRoundRect(ring, Offset(-o, -o), Size(size.width + o * 2, size.height + o * 2), CornerRadius(7.dp.toPx() + o), Stroke(w))
+                        drawRoundRect(ring, Offset(-o, -o), Size(size.width + o * 2, size.height + o * 2), CornerRadius(8.dp.toPx() + o), Stroke(w))
                     }
                 },
             ) { ShowArt(art, channel.logoUrl, channel.name, Modifier.fillMaxSize()) }
             Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (playing) Box(Modifier.padding(end = 6.dp).size(7.dp).background(c.tx, RoundedCornerShape(4.dp)))
+                if (playing) Box(Modifier.padding(end = 6.dp).size(7.dp).background(c.tx, StageShape.Round))
                 if (number > 0) {
                     Text(number.toString(), style = textStyle(14.sp, FontWeight.Bold).copy(fontFeatureSettings = "tnum"), color = c.tx, maxLines = 1, softWrap = false)
                     Spacer(Modifier.width(7.dp))
                 }
-                Text(channel.name, style = textStyle(14.sp, if (on) FontWeight.SemiBold else FontWeight.Normal),
+                Text(label, style = textStyle(14.sp, if (on) FontWeight.SemiBold else FontWeight.Normal),
                     color = if (on) c.tx else c.tx.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 if (isFavorite) Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.home_favourite), tint = c.tx.copy(alpha = 0.72f),
                     modifier = Modifier.padding(start = 5.dp).size(13.dp))
             }
+            if (note != null) Text(note, style = textStyle(14.sp), color = c.tx.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -386,29 +390,36 @@ internal fun StageCard(
 internal fun StageRow(
     channel: Channel, number: Int, program: EpgProgram?, now: Long, isFavorite: Boolean, isMoving: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier,
+    /** The channel being watched (player): a white dot before the number. */
+    playing: Boolean = false,
+    /** Says when a show found by search is on, in place of the channel's name. */
+    note: String? = null,
+    /** Lower rows for the player's own list. */
+    compact: Boolean = false,
 ) {
     val c = Jtv.colors
     JtvClickable(
-        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().heightIn(min = 84.dp),
-        shape = RoundedCornerShape(12.dp), container = if (isMoving) c.tx.copy(alpha = 0.16f) else Color.Transparent,
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().heightIn(min = if (compact) 64.dp else 84.dp),
+        shape = StageShape.Row, container = if (isMoving) c.tx.copy(alpha = 0.16f) else Color.Transparent,
     ) { focused ->
         val fg = if (focused) c.invTx else c.tx
-        Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ShowArt(program?.posterUrl, channel.logoUrl, channel.name, Modifier.size(120.dp, 68.dp), 9.dp)
+        Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShowArt(program?.posterUrl, channel.logoUrl, channel.name, Modifier.size(if (compact) 92.dp else 120.dp, if (compact) 52.dp else 68.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(program?.title ?: channel.name, style = textStyle(17.sp, FontWeight.SemiBold), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (playing) Box(Modifier.padding(end = 6.dp).size(7.dp).background(fg, StageShape.Round))
                     if (number > 0) {
                         Text(number.toString(), style = textStyle(15.sp, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"), color = fg, maxLines = 1)
                         Spacer(Modifier.width(7.dp))
                     }
-                    Text(if (program != null) channel.name else groupLabel(channel.group), style = textStyle(15.sp), color = fg.copy(alpha = 0.72f),
+                    Text(note ?: if (program != null) channel.name else groupLabel(channel.group), style = textStyle(15.sp), color = fg.copy(alpha = 0.72f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (isFavorite) Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.home_favourite), tint = fg.copy(alpha = 0.72f),
                         modifier = Modifier.padding(start = 6.dp).size(14.dp))
                 }
-                if (program != null) JtvProgress(program.progress(now), Modifier.padding(top = 7.dp), color = fg, track = fg.copy(alpha = 0.22f))
+                if (program != null && now >= program.startMs) JtvProgress(program.progress(now), Modifier.padding(top = if (compact) 5.dp else 7.dp), color = fg, track = fg.copy(alpha = 0.22f))
             }
         }
     }

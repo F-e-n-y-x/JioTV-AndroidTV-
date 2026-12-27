@@ -31,8 +31,8 @@
     <string name="home_cat_hd">HD</string>
     <string name="home_cat_all_channels">All channels</string>
     <string name="home_cat_all">All</string>
-    <string name="home_header_line">%1$s · %2$s</string>
-    <string name="home_moving">Moving %1$s · %2$d of %3$d</string>
+    <string name="home_header_line">%1$s, %2$s</string>
+    <string name="home_moving">Moving %1$s, %2$d of %3$d</string>
     <string name="home_loading_channels">Loading channels…</string>
     <string name="home_no_channels_in_category">No channels in this category</string>
     <string name="home_now">Now</string>
@@ -45,7 +45,7 @@
         <item quantity="one">%d min left</item>
         <item quantity="other">%d min left</item>
     </plurals>
-    <string name="home_time_range_left">%1$s – %2$s · %3$s</string>
+    <string name="home_time_range_left">%1$s – %2$s, %3$s</string>
     <string name="home_watch">Watch</string>
     <string name="home_saved">Saved</string>
     <string name="home_favourite">Favourite</string>
@@ -121,7 +121,6 @@
 
     <!-- Guide -->
     <string name="guide_title">Guide</string>
-    <string name="guide_header_line">%1$s · %2$s</string>
     <string name="guide_cat_replay">Replay</string>
     <string name="guide_loading_channels">Loading channels…</string>
     <string name="guide_no_channels_in_category">No channels in this category.</string>
@@ -141,7 +140,7 @@
     <string name="guide_can_be_replayed">Can be replayed</string>
     <string name="guide_already_shown">Already shown</string>
     <string name="guide_on_now">On now</string>
-    <string name="guide_detail_line">%1$s · %2$s – %3$s · %4$s</string>
+    <string name="guide_detail_line">%1$s, %2$s – %3$s, %4$s</string>
     <string name="guide_no_programme_info">No programme information.</string>
     <string name="guide_watch_live">Watch channel live</string>
     <string name="guide_watch_from_start">Watch from the start</string>
@@ -159,6 +158,6 @@
     </plurals>
     <string name="search_recently_watched">Recently watched</string>
     <string name="search_favourites">Favourites</string>
-    <string name="search_scope_global">All 1000+ Channels</string>
-    <string name="search_scope_filtered">Filtered Languages</string>
+    <string name="search_scope_global">All channels</string>
+    <string name="search_scope_filtered">My languages</string>
 </resources>

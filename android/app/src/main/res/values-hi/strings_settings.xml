@@ -5,9 +5,9 @@
     <string name="settings_section_picture_sound">पिक्चर और आवाज़</string>
     <string name="settings_section_guide">प्रोग्राम गाइड</string>
     <string name="settings_section_channels">चैनल</string>
-    <string name="settings_section_backup">बैकअप</string>
-    <string name="settings_section_devices">डिवाइस</string>
-    <string name="settings_section_problems">अगर पिक्चर में दिक्कत हो</string>
+    <string name="settings_section_backup">बैकअप और डिवाइस</string>
+    <string name="settings_section_watching">प्लेयर और रिमोट</string>
+    <string name="settings_section_problems">दिक्कत ठीक करें</string>
     <string name="settings_section_account">अकाउंट</string>
     <string name="settings_section_about">ऐप के बारे में</string>
 
@@ -36,7 +36,7 @@
     <string name="autostart_permission_message">TV चालू होने पर JTV खुले, इसके लिए एक अनुमति चाहिए। अगली स्क्रीन पर \"दूसरे ऐप्स के ऊपर दिखाएं\" में JTV को चालू करें, फिर Back दबाएं।</string>
     <string name="autostart_open_settings">सेटिंग्स खोलें</string>
     <string name="settings_open_on_start">TV चालू होने पर खोलें</string>
-    <string name="settings_open_on_start_desc">TV या बॉक्स चालू होते ही JTV अपने आप खुल जाएगा। \"ऐप खुलने पर → पिछला चैनल\" के साथ यह आम TV की तरह चलेगा।</string>
+    <string name="settings_open_on_start_desc">TV या बॉक्स चालू होते ही JTV अपने आप खुल जाएगा। सीधे चैनल पर आने के लिए \"ऐप खुलने पर\" में पिछला चैनल चुनें।</string>
     <string name="settings_open_on_start_boot">बॉक्स स्टार्ट होने पर</string>
     <string name="settings_open_on_start_wake">स्टैंडबाय के बाद भी</string>
     <string name="settings_open_on_start_needs">JTV के लिए \"दूसरे ऐप्स के ऊपर दिखाएं\" चालू करें (सेटिंग्स → ऐप्स → खास ऐप एक्सेस)। अगर TV में यह सेटिंग नहीं है, तो कंप्यूटर से एक बार चलाएं: adb shell appops set %1$s SYSTEM_ALERT_WINDOW allow</string>

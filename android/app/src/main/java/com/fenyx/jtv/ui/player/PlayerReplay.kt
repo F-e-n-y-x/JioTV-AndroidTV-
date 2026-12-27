@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.saveable.Saver
@@ -49,11 +48,11 @@ internal fun isReplaying(p: EpgProgram?): Boolean {
     return p != null && r.isFor(p)
 }
 
-/** "Wed, 1 Oct · 8:00 PM – 9:00 PM". */
+/** "Wed, 1 Oct, 8:00 PM – 9:00 PM". */
 internal fun replayWhen(startMs: Long, stopMs: Long): String =
-    "${formatDay(startMs)} · ${formatTime(startMs)} – ${formatTime(stopMs)}"
+    "${formatDay(startMs)}, ${formatTime(startMs)} – ${formatTime(stopMs)}"
 
-/** "Replay · Wed, 1 Oct · 8:00 PM – 9:00 PM" (under the show title). */
+/** "Replay, Wed, 1 Oct, 8:00 PM – 9:00 PM" (under the show title). */
 @Composable
 internal fun replayStatus(p: EpgProgram): String = stringResource(R.string.player_replay_status, replayWhen(p.startMs, p.stopMs))
 
@@ -102,9 +101,8 @@ internal fun ReplayEndPanel(
     modifier: Modifier = Modifier,
 ) {
     val c = Jtv.colors
-    val h = if (touch) 56.dp else 44.dp
     Column(
-        modifier.widthIn(max = 640.dp).clip(RoundedCornerShape(8.dp)).background(StrapBg).padding(28.dp),
+        modifier.widthIn(max = 640.dp).clip(StatusShape).background(StrapBg).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -118,10 +116,10 @@ internal fun ReplayEndPanel(
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (next != null) {
-                JtvButton(stringResource(R.string.player_watch_next), onNext, Modifier.focusRequester(firstFocus), primary = true, minHeight = h, fontSize = 18.sp)
-                JtvButton(stringResource(R.string.player_go_live), onLive, minHeight = h, fontSize = 18.sp)
+                JtvButton(stringResource(R.string.player_watch_next), onNext, Modifier.focusRequester(firstFocus), primary = true)
+                JtvButton(stringResource(R.string.player_go_live), onLive)
             } else {
-                JtvButton(stringResource(R.string.player_go_live), onLive, Modifier.focusRequester(firstFocus), primary = true, minHeight = h, fontSize = 18.sp)
+                JtvButton(stringResource(R.string.player_go_live), onLive, Modifier.focusRequester(firstFocus), primary = true)
             }
         }
     }

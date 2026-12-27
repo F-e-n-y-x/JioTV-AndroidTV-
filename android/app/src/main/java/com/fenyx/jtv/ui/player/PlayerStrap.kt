@@ -1,20 +1,16 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.stage.StageShape
 import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -24,11 +20,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
@@ -45,48 +39,36 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.fenyx.jtv.data.Channel
 import com.fenyx.jtv.data.EpgProgram
 import com.fenyx.jtv.theme.Jtv
-import com.fenyx.jtv.ui.components.ChannelPlate
-import com.fenyx.jtv.ui.components.EndsSoonPill
 import com.fenyx.jtv.ui.components.JText
 import com.fenyx.jtv.ui.components.JtvButton
-import com.fenyx.jtv.ui.components.JtvClickable
-import com.fenyx.jtv.ui.components.JtvProgress
 import com.fenyx.jtv.ui.components.LocalNow
 import com.fenyx.jtv.ui.components.NowNext
-import com.fenyx.jtv.ui.components.NumberBlock
-import com.fenyx.jtv.ui.components.SectionLabel
-import com.fenyx.jtv.ui.components.formatTime
 import com.fenyx.jtv.ui.components.formatTimeShort
-import com.fenyx.jtv.ui.components.minutesLeft
 import com.fenyx.jtv.ui.components.nowNext
 import com.fenyx.jtv.ui.components.numberStyle
-import com.fenyx.jtv.ui.components.progress
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.delay
 
 // ───────────────────────── Sizes per form factor ─────────────────────────
 
-@Immutable
-internal data class TileSizes(val w: Dp, val h: Dp, val plateW: Dp, val plateH: Dp, val numSize: TextUnit, val gap: Dp)
-
-/** TV channel cards over the picture: 16:9 pictures of what's on. */
-internal val TvTiles = TileSizes(172.dp, 0.dp, 0.dp, 0.dp, 14.sp, 4.dp)
-internal val TabletTiles = TileSizes(108.dp, 80.dp, 68.dp, 38.dp, 16.sp, 12.dp)
-internal val PhoneLandTiles = TileSizes(88.dp, 64.dp, 54.dp, 30.dp, 14.sp, 8.dp)
+/** Channel cards over the picture, card width per screen. */
+internal val TvTiles = 172.dp
+internal val TabletTiles = 172.dp
+internal val PhoneLandTiles = 140.dp
 
 // ───────────────────────── EPG ─────────────────────────
 
@@ -125,13 +107,13 @@ internal fun rememberNowNext(epg: EpgSource, channelId: String, always: Boolean 
 
 @androidx.compose.runtime.Composable
 internal fun channelSubtitle(ch: Channel): String =
-    listOf(com.fenyx.jtv.ui.main.groupLabel(ch.group), com.fenyx.jtv.ui.main.languageLabel(ch.language)).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    listOf(com.fenyx.jtv.ui.main.groupLabel(ch.group), com.fenyx.jtv.ui.main.languageLabel(ch.language)).filter { it.isNotBlank() }.distinct().joinToString(", ")
 
-/** "Series · Sitcom · U · Hindi" (like the official app), skipping what the guide doesn't have. */
+/** "Series, Sitcom, U, Hindi" (like the official app), skipping what the guide doesn't have. */
 internal fun programMeta(p: EpgProgram, language: String?): String {
     val genre = p.genre?.takeUnless { it.equals(p.category, ignoreCase = true) }
     return listOfNotNull(p.category, genre, p.rating, language)
-        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+        .filter { it.isNotBlank() }.distinct().joinToString(", ")
 }
 
 // ───────────────────────── Info strap ─────────────────────────
@@ -147,16 +129,17 @@ internal fun StageStrap(channel: Channel, epg: EpgSource, modifier: Modifier = M
     val now = LocalNow.current
     val cur = nn?.now
     val num = shownNumber(channel)
+    val tv = Jtv.isTv
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (num > 0) {
-            Text(num.toString(), style = numberStyle(50.sp).copy(letterSpacing = (-1.2).sp), color = c.tx, maxLines = 1)
+            Text(num.toString(), style = numberStyle(if (tv) 50.sp else 34.sp).copy(letterSpacing = (-1).sp), color = c.tx, maxLines = 1)
             Spacer(Modifier.width(18.dp))
         }
-        com.fenyx.jtv.ui.stage.BareLogo(channel.logoUrl, Modifier.height(52.dp).widthIn(max = 92.dp))
+        com.fenyx.jtv.ui.stage.BareLogo(channel.logoUrl, Modifier.height(if (tv) 52.dp else 40.dp).widthIn(max = if (tv) 92.dp else 72.dp))
         Spacer(Modifier.width(20.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                JText(cur?.title ?: channel.name, 26.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                JText(cur?.title ?: channel.name, if (tv) 26.sp else 20.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
                 if (timeshift != null) BehindLiveTag(timeshift, 15.sp, Modifier.padding(start = 14.dp))
             }
             Spacer(Modifier.height(4.dp))
@@ -164,7 +147,7 @@ internal fun StageStrap(channel: Channel, epg: EpgSource, modifier: Modifier = M
                 when {
                     cur == null -> JText(channelSubtitle(channel), 15.sp, color = c.tx.copy(alpha = 0.76f))
                     isReplaying(cur) -> JText(replayStatus(cur), 15.sp, weight = FontWeight.SemiBold)
-                    else -> com.fenyx.jtv.ui.stage.ShowTime(cur, now, Modifier.width(360.dp), size = 15.sp)
+                    else -> com.fenyx.jtv.ui.stage.ShowTime(cur, now, Modifier.width(if (tv) 360.dp else 280.dp), size = 15.sp)
                 }
                 nn?.next?.let { n ->
                     JText("${formatTimeShort(n.startMs)}  ${n.title}", 15.sp, color = c.tx.copy(alpha = 0.76f), modifier = Modifier.padding(start = 28.dp))
@@ -179,6 +162,19 @@ internal val OverlayFoot = androidx.compose.ui.graphics.Brush.verticalGradient(
     0f to androidx.compose.ui.graphics.Color(0x000B0B0D), 0.3f to androidx.compose.ui.graphics.Color(0xA60B0B0D),
     0.6f to androidx.compose.ui.graphics.Color(0xE00B0B0D), 1f to androidx.compose.ui.graphics.Color(0xF50B0B0D),
 )
+
+/**
+ * Darkens the top edge under the clock, the category and the buttons, most in the clock's corner: that is
+ * where channels put their own logo.
+ */
+internal fun Modifier.overlayHead(): Modifier = drawBehind {
+    val ink = androidx.compose.ui.graphics.Color(0xFF0B0B0D)
+    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(ink.copy(alpha = 0.72f), ink.copy(alpha = 0f))))
+    drawRect(androidx.compose.ui.graphics.Brush.radialGradient(
+        0f to ink.copy(alpha = 0.78f), 0.45f to ink.copy(alpha = 0.6f), 1f to ink.copy(alpha = 0f),
+        center = androidx.compose.ui.geometry.Offset(size.width - 72.dp.toPx(), 38.dp.toPx()), radius = 120.dp.toPx(),
+    ))
+}
 
 /**
  * Favourites are numbered 1, 2, 3 in the user's order (issue #7): channel id → position while the
@@ -197,10 +193,8 @@ internal fun positions(list: List<Channel>): Map<String, Int> = list.withIndex()
 // ───────────────────────── Tile rail ─────────────────────────
 
 /**
- * Horizontal channel rail (D-tv-live-dark). The focused tile is inverted and slightly larger, and
- * shows the channel name (also on mouse hover);
- * and a slight scale; the playing channel has an amber dot. [focusToken] changes move focus (TV) and
- * scroll to [focusIndex].
+ * Channel cards in a row, the same as on Live TV. [focusToken] changes move focus (TV) and scroll to
+ * [focusIndex].
  */
 @Composable
 internal fun ChannelRail(
@@ -209,7 +203,7 @@ internal fun ChannelRail(
     focusIndex: Int,
     focusToken: Int,
     takeFocus: Boolean,
-    sizes: TileSizes,
+    sizes: Dp,
     onFocused: (Int) -> Unit,
     onClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -217,8 +211,8 @@ internal fun ChannelRail(
     positional: Boolean = false,
     /** Left on the first tile goes to the last, Right on the last to the first (#82). */
     wrap: Boolean = false,
-    /** TV: tiles are pictures of what's on, from this guide; null = logo tiles. */
-    art: EpgSource? = null,
+    /** Where the cards' pictures come from. */
+    art: EpgSource,
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (focusIndex - 2).coerceAtLeast(0))
     val target = remember { FocusRequester() }
@@ -245,77 +239,18 @@ internal fun ChannelRail(
             wrapToken++
             true
         },
-        horizontalArrangement = Arrangement.spacedBy(sizes.gap),
-        // Room for the focused tile's scale so it isn't clipped.
-        contentPadding = if (art != null) PaddingValues(horizontal = 48.dp - com.fenyx.jtv.ui.stage.RingRoom) else PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = if (Jtv.isTv) PaddingValues(horizontal = 48.dp - com.fenyx.jtv.ui.stage.RingRoom) else PaddingValues(0.dp),
     ) {
         itemsIndexed(channels, key = { _, ch -> ch.id }, contentType = { _, _ -> "tile" }) { i, ch ->
-            if (art != null) {
-                val now = LocalNow.current
-                val url = art.programs(ch.id)?.firstOrNull { it.startMs <= now && now < it.stopMs }?.posterUrl
-                com.fenyx.jtv.ui.stage.StageCard(
-                    channel = ch, number = if (positional) i + 1 else ch.shownNo, art = url, isFavorite = false, isMoving = false,
-                    onClick = { onClick(i) }, onLongClick = { onClick(i) }, playing = ch.id == playingId,
-                    modifier = Modifier.width(sizes.w).then(if (i == focusIndex) Modifier.focusRequester(target) else Modifier)
-                        .onFocusChanged { if (it.isFocused) onFocused(i) },
-                )
-                return@itemsIndexed
-            }
-            RailTile(
-                channel = ch,
-                number = if (positional) i + 1 else ch.shownNo,
-                playing = ch.id == playingId,
-                sizes = sizes,
-                modifier = if (i == focusIndex) Modifier.focusRequester(target) else Modifier,
-                onFocused = { onFocused(i) },
-                onClick = { onClick(i) },
+            val now = LocalNow.current
+            val url = art.programs(ch.id)?.firstOrNull { it.startMs <= now && now < it.stopMs }?.posterUrl
+            com.fenyx.jtv.ui.stage.StageCard(
+                channel = ch, number = if (positional) i + 1 else ch.shownNo, art = url, isFavorite = false, isMoving = false,
+                onClick = { onClick(i) }, onLongClick = { onClick(i) }, playing = ch.id == playingId,
+                modifier = Modifier.width(sizes).then(if (i == focusIndex) Modifier.focusRequester(target) else Modifier)
+                    .onFocusChanged { if (it.isFocused) onFocused(i) },
             )
-        }
-    }
-}
-
-@Composable
-private fun RailTile(
-    channel: Channel,
-    number: Int,
-    playing: Boolean,
-    sizes: TileSizes,
-    modifier: Modifier,
-    onFocused: () -> Unit,
-    onClick: () -> Unit,
-) {
-    val c = Jtv.colors
-    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val hovered by hover.collectIsHoveredAsState()
-    JtvClickable(
-        onClick = onClick,
-        modifier = modifier
-            .size(sizes.w, sizes.h)
-            .hoverable(hover)
-            .onFocusChanged { if (it.isFocused) onFocused() },
-        container = StrapBg,
-        focusedScale = 1.04f,
-    ) { focused ->
-        Box(Modifier.fillMaxSize()) {
-            if (playing) Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(7.dp).clip(CircleShape).background(c.acc))
-            Column(
-                Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                ChannelPlate(channel.logoUrl, sizes.plateW, sizes.plateH)
-                if (focused || hovered) Text(
-                    channel.name, style = textStyle(13.sp, FontWeight.SemiBold),
-                    color = if (focused) c.invTx else c.tx, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                ) else Text(
-                    if (number > 0) number.toString() else "–",
-                    style = numberStyle(sizes.numSize),
-                    color = c.tx,
-                    maxLines = 1,
-                )
-            }
         }
     }
 }
@@ -325,7 +260,7 @@ private fun RailTile(
 /** A small solid background so text stays readable over bright video (never a full-screen scrim). */
 @Composable
 internal fun Plaque(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(6.dp)).background(StrapBg).padding(horizontal = 14.dp, vertical = 8.dp)) {
+    Box(modifier.clip(StageShape.Row).background(StrapBg).padding(horizontal = 14.dp, vertical = 8.dp)) {
         content()
     }
 }
@@ -334,7 +269,7 @@ internal fun Plaque(modifier: Modifier = Modifier, content: @Composable () -> Un
 @Composable
 internal fun BrowseHeader(label: String, count: Int, prev: String?, next: String?, modifier: Modifier = Modifier) {
     val c = Jtv.colors
-    Plaque(modifier) {
+    Box(modifier) {
         Column {
             Row(verticalAlignment = Alignment.Bottom) {
                 JText(label, 24.sp, weight = FontWeight.Bold)
@@ -349,17 +284,13 @@ internal fun BrowseHeader(label: String, count: Int, prev: String?, next: String
     }
 }
 
-/** Big amber number while typing a channel number, top-right, with the channel it will tune to. */
+/** Big number while typing a channel number, top-right, with the channel it will tune to. */
 @Composable
 internal fun NumberEntry(digits: String, match: Channel?, miss: String?, modifier: Modifier = Modifier) {
     val c = Jtv.colors
     Column(modifier, horizontalAlignment = Alignment.End) {
         if (digits.isNotEmpty()) {
-            Box(
-                Modifier.clip(RoundedCornerShape(8.dp)).background(c.acc).padding(horizontal = 24.dp, vertical = 10.dp),
-            ) {
-                Text(digits, style = numberStyle(64.sp), color = c.accTx, maxLines = 1)
-            }
+            Plaque { Text(digits, style = numberStyle(56.sp), color = c.tx, maxLines = 1) }
         }
         val line = when {
             miss != null -> miss
@@ -375,6 +306,9 @@ internal fun NumberEntry(digits: String, match: Channel?, miss: String?, modifie
 
 // ───────────────────────── Status: buffering, paused, error ─────────────────────────
 
+/** Corners of the paused, error and end-of-replay cards. */
+internal val StatusShape = RoundedCornerShape(20.dp)
+
 @Composable
 internal fun BufferingIndicator(name: String?, modifier: Modifier = Modifier) {
     val c = Jtv.colors
@@ -389,13 +323,13 @@ internal fun BufferingIndicator(name: String?, modifier: Modifier = Modifier) {
 internal fun PausedBadge(touch: Boolean, onPlay: () -> Unit, modifier: Modifier = Modifier) {
     val c = Jtv.colors
     Column(
-        modifier.clip(RoundedCornerShape(8.dp)).background(StrapBg).padding(horizontal = 28.dp, vertical = 18.dp),
+        modifier.clip(StatusShape).background(StrapBg).padding(horizontal = 28.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         JText(stringResource(R.string.player_paused), 22.sp, weight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         if (touch) {
-            JtvButton(stringResource(R.string.player_play), onPlay, primary = true, minHeight = 56.dp, fontSize = 18.sp)
+            JtvButton(stringResource(R.string.player_play), onPlay, primary = true)
         } else {
             JText(stringResource(R.string.player_press_ok), 16.sp, color = c.t2, maxLines = 2)
         }
@@ -424,15 +358,14 @@ internal fun ErrorPanel(
     modifier: Modifier = Modifier,
 ) {
     val c = Jtv.colors
-    val h = if (touch) 48.dp else 44.dp
     Column(
-        modifier.widthIn(max = 480.dp).clip(RoundedCornerShape(12.dp)).background(StrapBg)
+        modifier.widthIn(max = 480.dp).clip(StatusShape).background(StrapBg)
             .padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (channel != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ChannelPlate(channel.logoUrl, 56.dp, 36.dp)
+                com.fenyx.jtv.ui.stage.BareLogo(channel.logoUrl, Modifier.size(56.dp, 36.dp), onPlate = true)
                 Spacer(Modifier.width(12.dp))
                 JText(
                     shownNumber(channel).let { if (it > 0) "$it  ${channel.name}" else channel.name },
@@ -449,10 +382,10 @@ internal fun ErrorPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             JtvButton(
                 errorActionLabel(error.primary), { onAction(error.primary) },
-                modifier = Modifier.focusRequester(firstFocus), primary = true, minHeight = h, fontSize = 16.sp,
+                modifier = Modifier.focusRequester(firstFocus), primary = true,
             )
             error.secondary?.let { a ->
-                JtvButton(errorActionLabel(a), { onAction(a) }, minHeight = h, fontSize = 16.sp)
+                JtvButton(errorActionLabel(a), { onAction(a) })
             }
         }
     }

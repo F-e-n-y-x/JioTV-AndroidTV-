@@ -1,7 +1,10 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.stage.panelPadding
+import com.fenyx.jtv.ui.stage.stagePlate
+import com.fenyx.jtv.ui.stage.PanelWidth
+import com.fenyx.jtv.ui.main.ignoreHeldOk
 import com.fenyx.jtv.R
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,14 +14,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.graphics.Color
-import com.fenyx.jtv.ui.components.NumberBlock
-import com.fenyx.jtv.ui.components.formatTime
-import com.fenyx.jtv.ui.components.minutesLeft
-import com.fenyx.jtv.ui.components.JtvProgress
-import com.fenyx.jtv.ui.components.progress
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -48,13 +43,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.tv.material3.Icon
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -64,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -75,7 +65,6 @@ import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.components.JText
 import com.fenyx.jtv.ui.components.JtvButton
 import com.fenyx.jtv.ui.components.JtvClickable
-import com.fenyx.jtv.ui.components.JtvClock
 import com.fenyx.jtv.ui.components.KeyHint
 import com.fenyx.jtv.ui.components.LocalNow
 import com.fenyx.jtv.ui.components.rememberMinuteClock
@@ -88,7 +77,7 @@ private val fadeOutFast = fadeOut(tween(120))
 
 private val BannerHint = listOf(
     R.string.player_key_up_down to R.string.player_hint_change_channel, R.string.player_key_left to R.string.player_hint_channel_list,
-    R.string.player_key_right to R.string.player_hint_options, R.string.player_key_hold_ok to R.string.player_hint_menu,
+    R.string.player_key_right to R.string.player_hint_options,
 )
 private val ControlsHint = listOf(
     R.string.player_key_left_right to R.string.player_hint_move, R.string.player_key_up_down to R.string.player_hint_row,
@@ -174,6 +163,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
             val onRailFocus = remember(ui) { { i: Int -> ui.browseIndex = i } }
             val onRailClick = remember(bGroup) { { i: Int -> act.tune(bGroup, i) } }
 
+            if (strapVisible && !panel) Box(Modifier.fillMaxWidth().height(170.dp).overlayHead())
             // Top-left: category header while browsing, or the mouse top bar.
             if (strip) {
                 val (prev, next) = neighbours(d.browseGroups, bGroup)
@@ -193,9 +183,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                 val match = remember(digits) { digits.toIntOrNull()?.let(d.findByNumber) }
                 NumberEntry(digits, match, miss, Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 27.dp))
             } else if (strapVisible) {
-                Plaque(Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 27.dp)) {
-                    com.fenyx.jtv.ui.stage.StageClock(now, onArt = true)
-                }
+                com.fenyx.jtv.ui.stage.StageClock(now, onArt = true, Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 27.dp))
             }
 
             AnimatedVisibility(
@@ -244,7 +232,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                 TvControls(ui, d)
             }
 
-            OptionsAndMenu(ui, d, touch = false, panelWidth = 420.dp, edge = 48.dp)
+            OptionsSide(ui, d, touch = false)
         }
     }
 }
@@ -274,6 +262,7 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
     }
     val bump = remember(ui) { { ui.bannerToken++; Unit } }
     Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().height(170.dp).overlayHead())
         Row(
             Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 48.dp, vertical = 27.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -285,10 +274,10 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
             Spacer(Modifier.weight(1f))
             OverVideoButton(stringResource(R.string.player_channels), { act.openChannelList() }, icon = Icons.AutoMirrored.Filled.List, modifier = toCentre)
             OverVideoButton(
-                stringResource(R.string.common_settings), { ui.openOptions() }, icon = Icons.Filled.Settings,
+                stringResource(R.string.player_options), { ui.openOptions() }, icon = Icons.Filled.Settings,
                 modifier = toCentre.focusRequester(settingsFr),
             )
-            Plaque { JtvClock(LocalNow.current) }
+            com.fenyx.jtv.ui.stage.StageClock(LocalNow.current, onArt = true)
         }
         CentreControls(
             paused = paused, buffering = d.buffering, actions = act,
@@ -331,30 +320,26 @@ private fun PointerTopBar(playing: Channel?, onBack: () -> Unit, onOptions: () -
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         OverVideoButton(stringResource(R.string.common_back), onBack, icon = Icons.AutoMirrored.Filled.ArrowBack)
         if (playing != null) {
-            Plaque {
-                JText(
-                    shownNumber(playing).let { if (it > 0) "$it  ${playing.name}" else playing.name },
-                    18.sp, weight = FontWeight.SemiBold,
-                )
-            }
+            JText(
+                shownNumber(playing).let { if (it > 0) "$it  ${playing.name}" else playing.name },
+                18.sp, weight = FontWeight.SemiBold,
+            )
         }
         OverVideoButton(stringResource(R.string.player_options), onOptions)
     }
 }
 
-/** An outlined button on a solid dark plate, so it reads over any picture. */
+/** A button on a dark plate, so it reads over any picture. */
 @Composable
 internal fun OverVideoButton(
     text: String,
     onClick: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
-    minHeight: Dp = if (Jtv.isTv) 44.dp else 56.dp,
     modifier: Modifier = Modifier,
 ) {
     JtvButton(
         text, onClick,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(StrapBg),
-        icon = icon, minHeight = minHeight, fontSize = if (Jtv.isTv) 16.sp else 17.sp,
+        modifier = modifier.background(StrapBg, CircleShape), icon = icon,
     )
 }
 
@@ -385,20 +370,15 @@ internal fun OverVideoIcon(
     }
 }
 
-/** Options panel (right) and quick menu (centre), shared by TV and touch. */
+/** The options panel at the right edge, for TV and full-screen touch. */
 @Composable
-internal fun OptionsAndMenu(ui: PlayerUi, d: OverlayData, touch: Boolean, panelWidth: Dp, edge: Dp) {
-    val c = Jtv.colors
+internal fun OptionsSide(ui: PlayerUi, d: OverlayData, touch: Boolean) {
     val ov = ui.overlay
     Box(Modifier.fillMaxSize()) {
-        // Touch: an invisible tap-catcher closes the panel/menu (no scrim is drawn).
-        if (touch && (ov == PlayerOverlay.Options || ov == PlayerOverlay.Menu)) {
-            Box(
-                Modifier.fillMaxSize().clickable(
-                    interactionSource = remember { MutableInteractionSource() }, indication = null,
-                ) { ui.overlay = PlayerOverlay.None },
-            )
-        }
+        // Touch: an invisible tap-catcher closes the panel (no scrim is drawn).
+        if (touch && ov == PlayerOverlay.Options) Box(
+            Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { ui.overlay = PlayerOverlay.None },
+        )
         AnimatedVisibility(
             visible = ov == PlayerOverlay.Options, enter = fadeInFast, exit = fadeOutFast,
             modifier = Modifier.align(Alignment.CenterEnd),
@@ -413,17 +393,8 @@ internal fun OptionsAndMenu(ui: PlayerUi, d: OverlayData, touch: Boolean, panelW
                 touch = touch,
                 onPage = { ui.optionsPage = it },
                 onClose = { ui.overlay = PlayerOverlay.None },
-                modifier = Modifier.width(panelWidth).fillMaxHeight().background(c.s1.copy(alpha = 0.92f))
-                    .padding(start = 24.dp, end = edge, top = 27.dp, bottom = 27.dp),
-            )
-        }
-        AnimatedVisibility(
-            visible = ov == PlayerOverlay.Menu, enter = fadeInFast, exit = fadeOutFast,
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            QuickMenu(
-                model = d.model, channel = d.playing, actions = d.actions, touch = touch,
-                onOpenPage = { ui.openOptions(it) }, onClose = { ui.overlay = PlayerOverlay.None },
+                // Opened by holding OK: the release must not press the first row.
+                modifier = Modifier.ignoreHeldOk().width(PanelWidth).fillMaxHeight().stagePlate().panelPadding(),
             )
         }
     }
@@ -431,7 +402,7 @@ internal fun OptionsAndMenu(ui: PlayerUi, d: OverlayData, touch: Boolean, panelW
 
 // ───────────────────────── Touch, full-screen video (tablet, phone landscape) ─────────────────────────
 
-/** Tap toggles controls, long-press opens the quick menu, horizontal swipe zaps. */
+/** Tap toggles controls, long-press opens the options, horizontal swipe zaps. */
 internal fun Modifier.touchVideoGestures(ui: PlayerUi, actions: State<PlayerActions>, tapToggles: Boolean): Modifier = this
     .pointerInput(ui) {
         detectTapGestures(
@@ -442,7 +413,7 @@ internal fun Modifier.touchVideoGestures(ui: PlayerUi, actions: State<PlayerActi
                     else -> ui.overlay = PlayerOverlay.None
                 }
             },
-            onLongPress = { ui.overlay = PlayerOverlay.Menu },
+            onLongPress = { ui.openOptions() },
         )
     }
     .pointerInput(ui) {
@@ -502,6 +473,7 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
 
             AnimatedVisibility(visible = controls, enter = fadeInFast, exit = fadeOutFast) {
                 Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().height(170.dp).overlayHead())
                     // ── Top: minimise · channel · (channels, settings, exit full screen, clock) ──
                     Row(
                         Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = pad, vertical = pad),
@@ -515,9 +487,9 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
                         OverVideoIcon(Icons.AutoMirrored.Filled.List, stringResource(if (showChannels) R.string.player_hide_channels else R.string.player_channels), {
                             showChannels = !showChannels; ui.bannerToken++
                         })
-                        OverVideoIcon(Icons.Filled.Settings, stringResource(R.string.common_settings), { ui.openOptions() })
+                        OverVideoIcon(Icons.Filled.Settings, stringResource(R.string.player_options), { ui.openOptions() })
                         if (exitFullScreen) OverVideoIcon(PlayerIcons.FullscreenExit, stringResource(R.string.player_exit_full_screen), { act.fullScreen(false) })
-                        if (!compact) Plaque { JtvClock(now, size = 18.sp) }
+                        if (!compact) com.fenyx.jtv.ui.stage.StageClock(now, onArt = true)
                     }
                     // ── Centre: previous · play/pause · next ──
                     if (!showChannels) CentreControls(
@@ -526,9 +498,9 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
                         gap = if (compact) 40.dp else 56.dp,
                     )
                     // ── Bottom: seek bar + Live, or the channel rail; then the slim info line ──
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = pad, end = pad, bottom = pad)) {
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(OverlayFoot).padding(start = pad, end = pad, top = 48.dp, bottom = pad)) {
                         if (showChannels) {
-                            CategoryChips(
+                            PlayerCategories(
                                 d.browseGroups, bGroup,
                                 onPick = { g ->
                                     ui.browseGroup = g
@@ -543,85 +515,27 @@ internal fun TouchOverlays(ui: PlayerUi, d: OverlayData, compact: Boolean, exitF
                                 focusIndex = ui.browseIndex.coerceIn(0, list.size - 1),
                                 focusToken = ui.browseFocusToken, takeFocus = false, sizes = tiles,
                                 onFocused = noFocus, onClick = onRailClick,
-                                positional = bGroup == MainViewModel.GROUP_FAVORITES,
+                                positional = bGroup == MainViewModel.GROUP_FAVORITES, art = d.epg,
                             )
-                            Spacer(Modifier.height(8.dp))
                         } else {
                             SeekRow(d.timeshift, act, onInteract = bump)
                             Spacer(Modifier.height(4.dp))
                         }
-                        // Full width between the same left / right / bottom gaps as the TV card.
-                        d.playing?.let { MiniInfoLine(it, d.epg, d.timeshift) }
+                        // The channel cards say what's on themselves.
+                        if (!showChannels) d.playing?.let { StageStrap(it, d.epg, timeshift = d.timeshift) }
                     }
                 }
             }
 
-            OptionsAndMenu(ui, d, touch = true, panelWidth = if (compact) 340.dp else 400.dp, edge = pad)
+            OptionsSide(ui, d, touch = true)
         }
     }
 }
 
-/** One slim line over the video: logo · show title · time left · thin progress. */
+/** The player's categories: the same words as on Live TV. */
 @Composable
-private fun MiniInfoLine(ch: Channel, epg: EpgSource, ts: Timeshift?, modifier: Modifier = Modifier) {
-    val c = Jtv.colors
-    val tv = Jtv.isTv
-    val now = LocalNow.current
-    val cur = rememberNowNext(epg, ch.id, always = true)?.now
-    val replaying = isReplaying(cur)
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(StrapBg)) {
-        Row(Modifier.height(if (tv) 56.dp else 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            com.fenyx.jtv.ui.components.ChannelPlate(ch.logoUrl, if (tv) 60.dp else 52.dp, if (tv) 40.dp else 34.dp, Modifier.padding(start = 8.dp))
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                JText(cur?.title ?: ch.name, if (tv) 18.sp else 16.sp, color = c.tx, weight = FontWeight.SemiBold)
-                JText(
-                    when {
-                        cur != null && replaying -> replayStatus(cur)
-                        cur != null -> "${formatTime(cur.startMs)} – ${formatTime(cur.stopMs)} · " + cur.minutesLeft(now).let { pluralStringResource(R.plurals.player_min_left, it, it) }
-                        else -> listOfNotNull(com.fenyx.jtv.ui.main.groupLabel(ch.group), com.fenyx.jtv.ui.main.languageLabel(ch.language)).joinToString(" · ")
-                    },
-                    14.sp, color = c.t2,
-                )
-            }
-            if (ts != null) BehindLiveTag(ts, 14.sp, Modifier.padding(end = 12.dp))
-        }
-        if (cur != null && !replaying) JtvProgress(cur.progress(now), height = 2.dp, track = Color(0x33FFFFFF))
-    }
-}
-
-/** Category pills; the selected one is inverted. */
-@Composable
-internal fun CategoryChips(
-    groups: List<String>,
-    selected: String?,
-    onPick: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    overVideo: Boolean = true,
-) {
-    val c = Jtv.colors
-    val sel = selected ?: MainViewModel.GROUP_ALL
-    val start = remember(groups) { groups.indexOf(sel).coerceAtLeast(0) }
-    val state = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 1).coerceAtLeast(0))
-    LazyRow(
-        state = state, modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-    ) {
-        items(groups, key = { it }, contentType = { "chip" }) { g ->
-            val isSel = g == sel
-            JtvClickable(
-                onClick = { onPick(g) },
-                modifier = Modifier.height(if (Jtv.isTv) 56.dp else 40.dp),
-                shape = RoundedCornerShape(28.dp),
-                container = if (isSel) c.inv else if (overVideo) StrapBg else c.s1,
-            ) { focused ->
-                JText(
-                    groupLabel(g), if (Jtv.isTv) 16.sp else 14.sp,
-                    color = if (isSel || focused) c.invTx else c.tx,
-                    weight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = if (Jtv.isTv) 18.dp else 14.dp),
-                )
-            }
-        }
-    }
+internal fun PlayerCategories(groups: List<String>, selected: String?, onPick: (String) -> Unit, modifier: Modifier = Modifier, margin: Dp = 0.dp) {
+    val tabs = groups.map { com.fenyx.jtv.ui.stage.StageTab(it, groupLabel(it)) }
+    com.fenyx.jtv.ui.stage.StageTabs(tabs, selected ?: MainViewModel.GROUP_ALL, onPick, selectOnFocus = false, modifier.fillMaxWidth(),
+        PaddingValues(start = (margin - com.fenyx.jtv.ui.stage.TabInset).coerceAtLeast(0.dp), end = 24.dp))
 }

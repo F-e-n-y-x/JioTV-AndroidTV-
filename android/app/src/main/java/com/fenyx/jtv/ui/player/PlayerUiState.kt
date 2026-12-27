@@ -17,7 +17,7 @@ import com.fenyx.jtv.ui.main.MainViewModel
  * [Banner]: the info strap on TV, and the YouTube-style controls layer on touch. [Controls]: the TV
  * controls layer (OK opens it): top bar, Previous / Play-Pause / Next, seek bar + Live.
  */
-enum class PlayerOverlay { None, Banner, Browse, Options, Menu, Controls }
+enum class PlayerOverlay { None, Banner, Browse, Options, Controls }
 
 /** Pages of the right-side options panel. Sub pages are inline lists, never a separate dialog window. */
 enum class OptionsPage { Main, Language, Quality, Aspect, Voice, Sleep }

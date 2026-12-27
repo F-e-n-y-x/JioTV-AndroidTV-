@@ -1,15 +1,13 @@
 package com.fenyx.jtv.ui.search
 
+import com.fenyx.jtv.ui.stage.*
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -18,21 +16,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
@@ -41,14 +33,8 @@ import com.fenyx.jtv.data.Channel
 import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
-import com.fenyx.jtv.ui.components.ChannelPlate
-import com.fenyx.jtv.ui.components.JText
-import com.fenyx.jtv.ui.components.JtvClickable
 import com.fenyx.jtv.ui.components.JtvButton
-import com.fenyx.jtv.ui.components.JtvClock
 import com.fenyx.jtv.ui.components.formatTime
-import com.fenyx.jtv.ui.components.KeyHint
-import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.MainViewModel
@@ -186,7 +172,6 @@ fun SearchScreen(
         kotlinx.coroutines.delay(50)
         keyboard?.show() // TV: focus alone doesn't open the on-screen keyboard
     }
-    var fieldFocused by remember { mutableStateOf(false) }
 
     // Hold OK / long-press on a result: Watch, and "Replay earlier shows" for catch-up channels.
     var menuChannel by remember { mutableStateOf<Channel?>(null) }
@@ -201,293 +186,104 @@ fun SearchScreen(
         com.fenyx.jtv.ui.main.ChannelActionsDialog(ch, actions) { menuChannel = null }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            // The remote's Search / mic key while on this screen: start voice search (or go to the field).
-            .onPreviewKeyEvent { e ->
-                val code = e.nativeKeyEvent.keyCode
-                if (code != android.view.KeyEvent.KEYCODE_SEARCH && code != android.view.KeyEvent.KEYCODE_VOICE_ASSIST) return@onPreviewKeyEvent false
-                if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
-                    if (canSpeak) speak() else runCatching { fieldFocus.requestFocus() }
-                }
-                true
-            }
-            .background(c.bg)
-            .padding(
-                horizontal = if (isTv) 48.dp else 16.dp,
-                vertical = if (isTv) 27.dp else 8.dp
-            )
-    ) {
-        // ─── Title ───
-        Row(Modifier.fillMaxWidth(), verticalAlignment = if (isTv) Alignment.CenterVertically else Alignment.Top) {
-            if (isTv && onTab != null) {
-                com.fenyx.jtv.ui.main.TvTabs(com.fenyx.jtv.ui.main.PhoneTab.Search, onTab)
-                Spacer(Modifier.weight(1f))
-            } else JText(stringResource(R.string.search_title), if (isTv) 28.sp else 24.sp, modifier = Modifier.weight(1f), weight = FontWeight.Bold)
-            if (isTv) com.fenyx.jtv.ui.stage.StageClock(now, onArt = false)
+    val searchKey = Modifier.onPreviewKeyEvent { e ->
+        // The remote's Search / mic key while on this screen: start voice search (or go to the field).
+        val code = e.nativeKeyEvent.keyCode
+        if (code != android.view.KeyEvent.KEYCODE_SEARCH && code != android.view.KeyEvent.KEYCODE_VOICE_ASSIST) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
+            if (canSpeak) speak() else runCatching { fieldFocus.requestFocus() }
         }
-        Spacer(Modifier.height(if (isTv) 12.dp else 8.dp))
-
-        // ─── Search field (visible label above it) ───
-        if (!isPhone) {
-            Text(stringResource(R.string.search_field_label), style = textStyle(16.sp, FontWeight.SemiBold), color = c.t2)
-            Spacer(Modifier.height(6.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .then(if (isTv) Modifier.widthIn(max = 720.dp) else Modifier)
-                .fillMaxWidth()
-                .heightIn(min = if (isTv) 60.dp else 52.dp)
-                .background(c.s1, RoundedCornerShape(8.dp))
-                .border(if (fieldFocused) 2.dp else 1.dp, if (fieldFocused) c.acc else c.line, RoundedCornerShape(8.dp))
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.Search, contentDescription = null, tint = c.t2, modifier = Modifier.size(26.dp))
-            Spacer(modifier = Modifier.width(12.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(stringResource(R.string.search_placeholder), style = textStyle(if (isPhone) 17.sp else 20.sp), color = c.t2, maxLines = 1)
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { fieldFocused = it.hasFocus }
-                        .focusRequester(fieldFocus)
-                        .focusable(),
-                    textStyle = textStyle(if (isPhone) 18.sp else 22.sp).copy(color = c.tx),
-                    cursorBrush = SolidColor(c.acc),
-                    singleLine = true,
+        true
+    }
+    val q = query.trim()
+    // What the keyboard's "Search" key jumps to: the first item shown.
+    val firstKey = when {
+        q.isNotEmpty() && results.isNotEmpty() -> "r:${results[0].id}"
+        q.isNotEmpty() && shows.isNotEmpty() -> showKey(shows[0])
+        recents.isNotEmpty() -> "w:${recents[0].id}"
+        else -> favourites.firstOrNull()?.let { "f:${it.id}" }
+    }
+    StagePage(modifier.then(searchKey), com.fenyx.jtv.ui.main.PhoneTab.Search, onTab, stringResource(R.string.search_title)) {
+        Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                StageField(
+                    query, { query = it }, Modifier.focusRequester(fieldFocus), placeholder = stringResource(R.string.search_placeholder),
                     // "Search" on the keyboard closes it and moves to the first result.
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
+                    keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+                    actions = KeyboardActions(onSearch = {
                         keyboard?.hide()
-                        if (results.isNotEmpty() || shows.isNotEmpty()) runCatching { firstResultFocus.requestFocus() }
-                    })
+                        if (firstKey != null) runCatching { firstResultFocus.requestFocus() }
+                    }),
+                    openKeyboard = false,
+                    leading = {
+                        Icon(Icons.Default.Search, contentDescription = null, tint = c.t2, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(12.dp))
+                    },
                 )
             }
+            if (canSpeak) JtvButton(stringResource(R.string.search_speak), { speak() }, icon = ImageVector.vectorResource(R.drawable.ic_mic))
         }
-        if (canSpeak) {
-            Spacer(Modifier.width(10.dp))
-            JtvButton(
-                text = stringResource(R.string.search_speak),
-                onClick = { speak() },
-                icon = ImageVector.vectorResource(R.drawable.ic_mic),
-                fontSize = if (isPhone) 16.sp else 18.sp,
-                minHeight = if (isTv) 60.dp else 56.dp,
-            )
+        Spacer(Modifier.height(8.dp))
+        // Every channel Jio has, or only the languages chosen in Settings.
+        StageChoice(
+            listOf(true to stringResource(R.string.search_scope_global), false to stringResource(R.string.search_scope_filtered)),
+            globalSearch, { globalSearch = it },
+        )
+
+        if (q.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
+            Text(stringResource(R.string.search_type_hint), style = textStyle(17.sp), color = c.t2, modifier = Modifier.padding(top = 24.dp))
+            return@StagePage
         }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // ─── Scope toggle: Global (all 1000+ channels) vs Filtered (active languages) ───
-        Row(
-            modifier = Modifier.padding(bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            JtvClickable(
-                onClick = { globalSearch = true },
-                shape = RoundedCornerShape(16.dp),
-                container = Color.Transparent,
-                focusedContainer = Color.Transparent
-            ) { focused ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (globalSearch) c.acc else if (focused) c.s2 else c.s1)
-                        .border(1.dp, if (focused) c.invTx else Color.Transparent, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.search_scope_global),
-                        style = textStyle(14.sp, if (globalSearch) FontWeight.Bold else FontWeight.Normal),
-                        color = if (globalSearch) c.invTx else if (focused) c.tx else c.t2
-                    )
-                }
-            }
-
-            JtvClickable(
-                onClick = { globalSearch = false },
-                shape = RoundedCornerShape(16.dp),
-                container = Color.Transparent,
-                focusedContainer = Color.Transparent
-            ) { focused ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(if (!globalSearch) c.acc else if (focused) c.s2 else c.s1)
-                        .border(1.dp, if (focused) c.invTx else Color.Transparent, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.search_scope_filtered),
-                        style = textStyle(14.sp, if (!globalSearch) FontWeight.Bold else FontWeight.Normal),
-                        color = if (!globalSearch) c.invTx else if (focused) c.tx else c.t2
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // One list, in the owner's order: search results, then Recently watched, then Favourites.
-        val q = query.trim()
-        if (q.isNotEmpty() && results.isEmpty() && shows.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
-            CenterNote(stringResource(R.string.search_no_match, q), Modifier.weight(1f))
-        } else if (q.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
-            CenterNote(stringResource(R.string.search_type_hint), Modifier.weight(1f))
-        } else {
-            // The row the keyboard's "Search" key jumps to: the first row of the first section shown.
-            val firstKey = when {
-                q.isNotEmpty() && results.isNotEmpty() -> "r:${results[0].id}"
-                q.isNotEmpty() && shows.isNotEmpty() -> showKey(shows[0])
-                recents.isNotEmpty() -> "w:${recents[0].id}"
-                else -> favourites.firstOrNull()?.let { "f:${it.id}" }
-            }
-            // Start every new query (and the empty state) at the top so section titles are visible.
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            LaunchedEffect(q, recents.size, favourites.size) { listState.scrollToItem(0) }
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth().focusRestorer(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                contentPadding = PaddingValues(bottom = 8.dp)
+        // In the owner's order: search results, then Recently watched, then Favourites.
+        val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+        LaunchedEffect(q, recents.size, favourites.size) { gridState.scrollToItem(0) }
+        val wide = isWideForm
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().hang(if (wide) RingRoom else 10.dp)) {
+            // The same cards as Live TV on wide screens, the same rows on a phone.
+            val cols = if (Jtv.isTv) 5 else if (wide) com.fenyx.jtv.ui.main.gridColumns(maxWidth.value, 156f, 4f, 2, 6) else 1
+            val inset = if (wide) RingRoom else 10.dp
+            LazyVerticalGrid(
+                GridCells.Fixed(cols), Modifier.fillMaxSize().focusRestorer(), gridState,
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                fun section(tag: String, title: String, list: List<Channel>, firstSection: Boolean) {
+                fun heading(tag: String, title: String) = item(key = "h:$tag", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
+                    StageHeading(title, Modifier.padding(start = inset))
+                }
+                @Composable
+                fun Hit(key: String, ch: Channel, show: ShowHit?) {
+                    LaunchedEffect(ch.id, epgMode) { if (epgMode) { kotlinx.coroutines.delay(200); viewModel.fetchNativeEpgIfMissing(ch.id) } }
+                    val program = show?.program ?: epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs }
+                    val note = show?.let {
+                        if (it.live) stringResource(R.string.search_show_now, ch.name, formatTime(it.program.stopMs))
+                        else stringResource(R.string.search_show_next, ch.name, formatTime(it.program.startMs))
+                    }
+                    val m = if (key == firstKey) Modifier.focusRequester(firstResultFocus) else Modifier
+                    val star = ch.id in favoriteOrder
+                    if (wide) StageCard(ch, if (show == null) ch.shownNo else 0, program?.posterUrl, star, false, { playChannel(ch) }, { menuChannel = ch }, m,
+                        label = show?.program?.title ?: ch.name, note = note)
+                    else StageRow(ch, if (show == null) ch.shownNo else 0, program, now, star, false, { playChannel(ch) }, { menuChannel = ch }, m, note = note)
+                }
+                fun section(tag: String, title: String, list: List<Channel>) {
                     if (list.isEmpty()) return
-                    item(key = "h:$tag", contentType = "header") {
-                        Text(title, style = textStyle(14.sp, FontWeight.SemiBold), color = c.t2,
-                            modifier = Modifier.padding(start = 12.dp, top = if (firstSection) 4.dp else 14.dp, bottom = 4.dp))
-                    }
-                    items(items = list, key = { "$tag:${it.id}" }, contentType = { "search-row" }) { channel ->
-                        SearchRow(
-                            channel = channel,
-                            compact = isPhone,
-                            modifier = if ("$tag:${channel.id}" == firstKey) Modifier.focusRequester(firstResultFocus) else Modifier,
-                            onClick = { playChannel(channel) },
-                            onLongClick = { menuChannel = channel },
-                        )
-                    }
+                    heading(tag, title)
+                    gridItems(list, key = { "$tag:${it.id}" }, contentType = { "channel" }) { ch -> Hit("$tag:${ch.id}", ch, null) }
                 }
-                var first = true
                 if (q.isNotEmpty()) {
-                    if (results.isEmpty() && shows.isEmpty()) item(key = "none", contentType = "note") {
-                        Text(context.getString(R.string.search_no_match, q), style = textStyle(16.sp), color = c.t2, modifier = Modifier.padding(12.dp))
+                    if (results.isEmpty() && shows.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }, contentType = "note") {
+                        Text(stringResource(R.string.search_no_match, q), style = textStyle(17.sp), color = c.t2, modifier = Modifier.padding(start = inset, top = 20.dp))
                     }
-                    section("r", context.resources.getQuantityString(R.plurals.search_results, results.size, results.size), results, first)
+                    section("r", context.resources.getQuantityString(R.plurals.search_results, results.size, results.size), results)
                     if (shows.isNotEmpty()) {
-                        item(key = "h:s", contentType = "header") {
-                            Text(stringResource(R.string.search_shows), style = textStyle(14.sp, FontWeight.SemiBold), color = c.t2,
-                                modifier = Modifier.padding(start = 12.dp, top = if (results.isEmpty()) 4.dp else 14.dp, bottom = 4.dp))
-                        }
-                        items(items = shows, key = { showKey(it) }, contentType = { "show-row" }) { hit ->
-                            ShowRow(
-                                hit = hit,
-                                compact = isPhone,
-                                modifier = if (showKey(hit) == firstKey) Modifier.focusRequester(firstResultFocus) else Modifier,
-                                onClick = { playChannel(hit.channel) },
-                                onLongClick = { menuChannel = hit.channel },
-                            )
-                        }
+                        heading("s", context.getString(R.string.search_shows))
+                        gridItems(shows, key = { showKey(it) }, contentType = { "channel" }) { hit -> Hit(showKey(hit), hit.channel, hit) }
                     }
-                    first = results.isEmpty() && shows.isEmpty()
                 }
-                section("w", context.getString(R.string.search_recently_watched), recents, first && recents.isNotEmpty())
-                if (recents.isNotEmpty()) first = false
-                section("f", context.getString(R.string.search_favourites), favourites, first)
-            }
-        }
-
-        if (isTv) {
-            Spacer(Modifier.height(6.dp))
-            KeyHint(listOfNotNull(
-                stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_watch),
-                stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options),
-                stringResource(R.string.nav_key_down) to stringResource(R.string.nav_hint_results),
-                if (canSpeak) stringResource(R.string.search_key_search) to stringResource(R.string.search_hint_speak) else null,
-                stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_close_search),
-            ))
-        }
-    }
-}
-
-@Composable
-private fun CenterNote(text: String, modifier: Modifier) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(text, style = textStyle(20.sp), color = Jtv.colors.t2, textAlign = TextAlign.Center)
-    }
-}
-
-private val NUMBER_W = 68.dp
-private val NUMBER_W_COMPACT = 54.dp
-
-/** Same row shape as the home channel list: number, logo plate, name, category underneath. */
-@Composable
-private fun SearchRow(channel: Channel, compact: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val c = Jtv.colors
-    JtvClickable(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = modifier.fillMaxWidth().height(64.dp),
-        focusedScale = 1.02f,
-    ) { focused ->
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text(
-                if (channel.shownNo > 0) channel.shownNo.toString() else "",
-                // Room for 4-digit numbers (1998 Star Sports Khel showed as "199").
-                modifier = Modifier.width(if (compact) NUMBER_W_COMPACT else NUMBER_W),
-                style = numberStyle(if (compact) 18.sp else 22.sp),
-                color = if (focused) c.invTx else c.tx,
-                textAlign = TextAlign.End,
-                maxLines = 1
-            )
-            ChannelPlate(channel.logoUrl, if (compact) 56.dp else 64.dp, if (compact) 32.dp else 36.dp)
-            Column(Modifier.weight(1f)) {
-                JText(channel.name, 18.sp, color = if (focused) c.invTx else c.tx, weight = FontWeight.SemiBold)
-                JText(com.fenyx.jtv.ui.main.groupLabel(channel.group), 14.sp, color = if (focused) c.invTx.copy(alpha = 0.75f) else c.t2)
+                section("w", context.getString(R.string.search_recently_watched), recents)
+                section("f", context.getString(R.string.search_favourites), favourites)
             }
         }
     }
 }
 
 private fun showKey(h: ShowHit) = "s:${h.channel.id}:${h.program.startMs}"
-
-/** A "Shows" result: logo plate, show title, then "Channel, on till 9:00 PM" / "Channel, starts 9:00 PM". */
-@Composable
-private fun ShowRow(hit: ShowHit, compact: Boolean, modifier: Modifier, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val c = Jtv.colors
-    JtvClickable(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = modifier.fillMaxWidth().heightIn(min = 64.dp),
-        focusedScale = 1.02f,
-    ) { focused ->
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Spacer(Modifier.width(if (compact) NUMBER_W_COMPACT else NUMBER_W))
-            ChannelPlate(hit.channel.logoUrl, if (compact) 56.dp else 64.dp, if (compact) 32.dp else 36.dp)
-            Column(Modifier.weight(1f)) {
-                JText(hit.program.title, 18.sp, color = if (focused) c.invTx else c.tx, weight = FontWeight.SemiBold)
-                JText(
-                    if (hit.live) stringResource(R.string.search_show_now, hit.channel.name, formatTime(hit.program.stopMs))
-                    else stringResource(R.string.search_show_next, hit.channel.name, formatTime(hit.program.startMs)),
-                    14.sp, color = if (focused) c.invTx.copy(alpha = 0.75f) else c.t2
-                )
-            }
-        }
-    }
-}

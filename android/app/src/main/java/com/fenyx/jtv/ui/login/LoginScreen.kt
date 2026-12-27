@@ -1,11 +1,7 @@
 package com.fenyx.jtv.ui.login
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,9 +20,9 @@ import com.fenyx.jtv.data.JioApiClient
 import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
+import com.fenyx.jtv.ui.stage.*
 import com.fenyx.jtv.ui.components.JtvButton
 import com.fenyx.jtv.ui.components.JtvClickable
-import com.fenyx.jtv.ui.components.KeyHint
 import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.textStyle
 import kotlinx.coroutines.launch
@@ -46,23 +42,16 @@ fun TvNumpad(
     firstKeyModifier: Modifier = Modifier
 ) {
     val c = Jtv.colors
-    val keySize = if (Jtv.form == FormFactor.Phone) 76.dp else 72.dp
+    val keySize = if (Jtv.form == FormFactor.Phone) 72.dp else 64.dp
     val keys = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
         listOf("7", "8", "9"),
         listOf(KEY_DELETE, "0", KEY_OK)
     )
-
-    Column(
-        modifier = modifier
-            .background(c.s1, RoundedCornerShape(10.dp))
-            .padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         keys.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { key ->
                     val isWord = key == KEY_DELETE || key == KEY_OK
                     JtvClickable(
@@ -73,17 +62,9 @@ fun TvNumpad(
                                 else -> onNumberClick(key)
                             }
                         },
-                        modifier = (if (key == "1") firstKeyModifier else Modifier).size(keySize),
-                        container = if (key == KEY_OK) c.inv else c.s2,
-                        focusedContainer = if (key == KEY_OK) c.acc else c.inv,
-                        focusedScale = 1.04f,
+                        modifier = (if (key == "1") firstKeyModifier else Modifier).size(keySize * 1.25f, keySize),
+                        shape = StageShape.Row, container = c.s1,
                     ) { focused ->
-                        val fg = when {
-                            key == KEY_OK && focused -> c.accTx
-                            key == KEY_OK -> c.invTx
-                            focused -> c.invTx
-                            else -> c.tx
-                        }
                         Text(
                             text = when (key) {
                                 KEY_DELETE -> stringResource(R.string.login_key_delete)
@@ -92,7 +73,7 @@ fun TvNumpad(
                             },
                             modifier = Modifier.align(Alignment.Center),
                             style = if (isWord) textStyle(16.sp, FontWeight.SemiBold) else numberStyle(26.sp),
-                            color = fg,
+                            color = if (focused) c.invTx else c.tx,
                             maxLines = 1
                         )
                     }
@@ -115,8 +96,6 @@ fun LoginScreen(
     val scope = rememberCoroutineScope()
     val settingsManager = remember { SettingsManager(context) }
     val c = Jtv.colors
-    val isTv = Jtv.isTv
-    val isPhone = Jtv.form == FormFactor.Phone
 
     var mobileNumber by remember { mutableStateOf("") }
     var otp by remember { mutableStateOf("") }
@@ -192,83 +171,12 @@ fun LoginScreen(
         }
     }
 
-    val form: @Composable () -> Unit = {
-        Column(horizontalAlignment = Alignment.Start) {
-            Text(
-                stringResource(if (step == 1) R.string.login_title_number else R.string.login_title_code),
-                style = textStyle(if (isPhone) 28.sp else 32.sp, FontWeight.Bold),
-                color = c.tx
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (step == 1) stringResource(R.string.login_subtitle_number)
-                else stringResource(R.string.login_subtitle_code, mobileNumber),
-                style = textStyle(18.sp),
-                color = c.t2
-            )
-            Spacer(Modifier.height(20.dp))
-
-            if (errorMessage != null) {
-                Text(errorMessage!!.text(), color = c.error, style = textStyle(18.sp, FontWeight.SemiBold))
-                Spacer(Modifier.height(12.dp))
-            }
-
-            if (step == 1) {
-                InputDisplay(value = mobileNumber, label = stringResource(R.string.login_mobile_number), placeholder = stringResource(R.string.login_mobile_number_hint))
-            } else {
-                InputDisplay(value = otp, label = stringResource(R.string.login_code), placeholder = stringResource(R.string.login_code_hint))
-            }
-            Spacer(Modifier.height(20.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                JtvButton(
-                    when {
-                        step == 1 && isLoading -> stringResource(R.string.login_sending)
-                        step == 1 -> stringResource(R.string.login_send_code)
-                        isLoading -> stringResource(R.string.login_checking)
-                        else -> stringResource(R.string.login_sign_in)
-                    },
-                    onSubmit,
-                    primary = true,
-                    fontSize = 18.sp,
-                    minHeight = if (isTv) 48.dp else 56.dp
-                )
-                if (step == 2) {
-                    JtvButton(
-                        stringResource(R.string.login_change_number),
-                        { step = 1; otp = ""; errorMessage = null },
-                        fontSize = 18.sp,
-                        minHeight = if (isTv) 48.dp else 56.dp
-                    )
-                }
-            }
-            if (onChangeMethod != null) {
-                Spacer(Modifier.height(12.dp))
-                JtvButton(stringResource(R.string.login_other_method), onChangeMethod, fontSize = 16.sp, minHeight = if (isTv) 44.dp else 56.dp)
-            }
-        }
-    }
-
-    // Right side (or below on phones): Numpad. Land initial remote focus on the "1" key so the user can
-    // type immediately without hunting for focus.
+    // Initial remote focus on "1", so the user can type at once.
     val numpadFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { numpadFocus.requestFocus() } }
-    val numpad: @Composable () -> Unit = {
-        TvNumpad(
-            onNumberClick = onNumberClick,
-            onBackspace = onBackspace,
-            onSubmit = onSubmit,
-            firstKeyModifier = Modifier.focusRequester(numpadFocus)
-        )
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .padding(horizontal = if (isTv) 48.dp else 16.dp, vertical = if (isTv) 27.dp else 16.dp)
+    FocusOnShow(numpadFocus)
+    // Hardware keyboard support
+    val typed = Modifier
             .onPreviewKeyEvent {
-                // Hardware keyboard support
                 if (it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
                     val digit = when (it.key) {
                         Key.Zero -> "0"; Key.One -> "1"; Key.Two -> "2"; Key.Three -> "3"
@@ -286,55 +194,47 @@ fun LoginScreen(
                     }
                 }
                 false
-            },
-        contentAlignment = Alignment.Center
+            }
+
+    StageEntry(
+        stringResource(if (step == 1) R.string.login_title_number else R.string.login_title_code),
+        if (step == 1) stringResource(R.string.login_subtitle_number) else stringResource(R.string.login_subtitle_code, mobileNumber),
+        modifier.then(typed), onBack = onChangeMethod,
+        side = {
+            Spacer(Modifier.height(24.dp))
+            if (step == 1) InputDisplay(mobileNumber, stringResource(R.string.login_mobile_number), stringResource(R.string.login_mobile_number_hint))
+            else InputDisplay(otp, stringResource(R.string.login_code), stringResource(R.string.login_code_hint))
+            errorMessage?.let { Text(it.text(), color = c.error, style = textStyle(15.sp, FontWeight.Medium), modifier = Modifier.padding(top = 10.dp)) }
+        },
     ) {
-        if (isPhone) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
-            ) {
-                form()
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { numpad() }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f).padding(end = 32.dp)) { form() }
-                    numpad()
-                }
-                if (isTv) KeyHint(listOf(stringResource(R.string.login_hint_number_keys) to stringResource(R.string.login_hint_type), stringResource(R.string.common_ok) to stringResource(R.string.login_hint_press_key), stringResource(R.string.common_back) to stringResource(R.string.login_hint_go_back)))
-            }
+        TvNumpad(onNumberClick, onBackspace, onSubmit, firstKeyModifier = Modifier.focusRequester(numpadFocus))
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            JtvButton(
+                when {
+                    step == 1 && isLoading -> stringResource(R.string.login_sending)
+                    step == 1 -> stringResource(R.string.login_send_code)
+                    isLoading -> stringResource(R.string.login_checking)
+                    else -> stringResource(R.string.login_sign_in)
+                },
+                onSubmit, primary = true,
+            )
+            if (step == 2) JtvButton(stringResource(R.string.login_change_number), { step = 1; otp = ""; errorMessage = null })
+            else if (onChangeMethod != null) JtvButton(stringResource(R.string.login_other_method), onChangeMethod)
         }
     }
 }
 
-/** A read-only input display (the actual entry happens via the on-screen numpad or number keys). */
+/** The number typed so far (typed with the pad or number keys), looking like every other text field. */
 @Composable
 private fun InputDisplay(value: String, label: String, placeholder: String) {
     val c = Jtv.colors
-    Column(horizontalAlignment = Alignment.Start) {
-        Text(label, style = textStyle(16.sp, FontWeight.SemiBold), color = c.t2)
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .widthIn(min = 320.dp)
-                .background(c.s1, RoundedCornerShape(8.dp))
-                .border(1.dp, c.line, RoundedCornerShape(8.dp))
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-        ) {
-            Text(
-                text = value.ifEmpty { placeholder },
-                // Only the entered digits use the wide number cut with spacing (for readability); the
-                // placeholder uses the normal text face so it reads as the same UI font as the screen.
-                style = if (value.isEmpty()) textStyle(22.sp) else numberStyle(28.sp).copy(letterSpacing = 3.sp),
-                color = if (value.isEmpty()) c.t2 else c.tx,
-                maxLines = 1
-            )
-        }
+    Text(label, style = textStyle(14.sp, FontWeight.Medium), color = c.t2, modifier = Modifier.padding(bottom = 6.dp))
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(c.s1, StageShape.Row).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+        Text(
+            value.ifEmpty { placeholder }, maxLines = 1,
+            style = if (value.isEmpty()) textStyle(18.sp) else numberStyle(26.sp).copy(letterSpacing = 2.sp),
+            color = if (value.isEmpty()) c.t3 else c.tx,
+        )
     }
 }

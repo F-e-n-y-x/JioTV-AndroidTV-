@@ -11,7 +11,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.fenyx.jtv.R
 
-/** v2 "Everyday" colour tokens. Names match the approved mockups (docs/v2/visual-research/mockup-src). */
+/**
+ * Colour tokens. The page's own colour comes from the show on it (ShowTint.kt), so fills ([s1], [s2], [line])
+ * and quieter text ([t2], [t3]) are see-through steps of [tx] that sit on any page colour.
+ */
 @Immutable
 data class JtvColors(
     val isDark: Boolean,
@@ -32,16 +35,16 @@ data class JtvColors(
 
 val JtvDark = JtvColors(
     isDark = true,
-    bg = Color(0xFF111113), s1 = Color(0xFF19191C), s2 = Color(0xFF222226), line = Color(0xFF2C2C31),
-    tx = Color(0xFFECECEE), t2 = Color(0xFFA8A8B0), t3 = Color(0xFF8E8E97),
+    bg = Color(0xFF111113), s1 = Color(0x14ECECEE), s2 = Color(0x24ECECEE), line = Color(0x2EECECEE),
+    tx = Color(0xFFECECEE), t2 = Color(0xBDECECEE), t3 = Color(0x99ECECEE),
     inv = Color(0xFFECECEE), invTx = Color(0xFF111113),
     acc = Color(0xFFF5F5F7), accTx = Color(0xFF141414), plate = Color(0xFF202024), error = Color(0xFFF2726B),
 )
 
 val JtvLight = JtvColors(
     isDark = false,
-    bg = Color(0xFFF2F2F4), s1 = Color(0xFFFFFFFF), s2 = Color(0xFFE7E7EA), line = Color(0xFFDCDCE0),
-    tx = Color(0xFF141416), t2 = Color(0xFF50505A), t3 = Color(0xFF686872),
+    bg = Color(0xFFF2F2F4), s1 = Color(0x0F141416), s2 = Color(0x1C141416), line = Color(0x26141416),
+    tx = Color(0xFF141416), t2 = Color(0xC7141416), t3 = Color(0xA8141416),
     inv = Color(0xFF141416), invTx = Color(0xFFFFFFFF),
     acc = Color(0xFF141416), accTx = Color(0xFFFFFFFF), plate = Color(0xFF1B1B1F), error = Color(0xFFC4332B),
 )

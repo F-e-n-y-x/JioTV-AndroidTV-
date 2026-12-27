@@ -99,7 +99,7 @@
         <item quantity="one">%d min left</item>
         <item quantity="other">%d min left</item>
     </plurals>
-    <string name="player_up_down_groups">Up: %1$s  ·  Down: %2$s</string>
+    <string name="player_up_down_groups">Up: %1$s, Down: %2$s</string>
     <string name="player_no_channel">No channel %s</string>
     <string name="player_loading">Loading</string>
     <string name="player_paused">Paused</string>
@@ -141,10 +141,10 @@
     <string name="player_go_to_live">Go to live</string>
     <string name="player_seek_bar_description">Seek bar. The right end is live.</string>
     <string name="player_behind_live">Behind live %s</string>
-    <string name="player_replay_status">Replay · %s</string>
-    <string name="player_replay_line">Replay · %1$s · %2$s · %3$s</string>
+    <string name="player_replay_status">Replay, %s</string>
+    <string name="player_replay_line">Replay, %1$s, %2$s, %3$s</string>
     <string name="player_replay_ended">%s has ended.</string>
-    <string name="player_replay_next">Next: %1$s · %2$s</string>
+    <string name="player_replay_next">Next: %1$s, %2$s</string>
     <string name="player_started_at">Started %1$s</string>
     <string name="player_watch_next">Watch next programme</string>
     <string name="player_key_ok_right">OK / Right</string>
