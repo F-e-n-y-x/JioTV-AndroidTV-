@@ -40,6 +40,13 @@ object PlaylistGuide {
     private const val MAX_FILES = 3
     internal const val MAX_PROGRAMS = 40_000
     private const val MAX_DESC = 240
+    private const val MAX_TITLE = 200
+    /** The parser holds a whole text (or tag, comment, CDATA) before handing it over: at most this many bytes of file. */
+    private const val MAX_EVENT_BYTES = 64 * 1024L
+    private const val MAX_DEPTH = 64
+
+    /** A guide no real provider makes; it is thrown away, not half used. */
+    private class TooBig(what: String) : java.io.IOException(what)
 
     /** Where playlist [playlistId]'s guide is, and how to ask for it. */
     data class Source(val playlistId: String, val urls: List<String>, val userAgent: String)
@@ -81,6 +88,7 @@ object PlaylistGuide {
                     if (!fresh(file, url, now) && !download(url, source.userAgent, file)) complete = false
                     if (!file.exists()) return@forEachIndexed
                     val p = read(file, entries, now)
+                    if (p == null) { complete = false; return@forEachIndexed }
                     p.byId.forEach { (id, l) -> byId.putIfAbsent(id, l) }
                     p.idByName.forEach { (n, id) -> names.putIfAbsent(n, id) }
                 }
@@ -131,31 +139,54 @@ object PlaylistGuide {
         if (runCatching { tagOf(file).readText() }.getOrNull() != url.hashCode().toString()) file.delete()
     }
 
-    private fun read(file: File, entries: Set<Entry>, now: Long): Parsed = try {
-        plain(file.inputStream()).use { input ->
-            val xpp = org.xmlpull.v1.XmlPullParserFactory.newInstance().newPullParser()
+    /**
+     * The saved guide's programmes. One that is too big for the box ([TooBig], out of memory) is deleted with
+     * its tag, so it can't fail the same way at every start.
+     */
+    internal fun read(
+        file: File, entries: Set<Entry>, now: Long,
+        newParser: () -> XmlPullParser = { org.xmlpull.v1.XmlPullParserFactory.newInstance().newPullParser() },
+    ): Parsed? = try {
+        plain(file.inputStream(), MAX_EVENT_BYTES).use { input ->
+            val xpp = newParser()
             xpp.setInput(input, null)
-            parse(xpp, entries, now)
+            parse(xpp, entries, now) { input.eventBytes = 0 }
         }
+    } catch (e: TooBig) {
+        discard(file, e)
+    } catch (e: OutOfMemoryError) {
+        discard(file, e)
     } catch (e: Exception) {
         Log.w(TAG, "Guide file unreadable: ${e.javaClass.simpleName}")
-        Parsed(emptyMap(), emptyMap())
+        null
+    }
+
+    private fun discard(file: File, why: Throwable): Parsed? {
+        file.delete()
+        tagOf(file).delete()
+        Log.w(TAG, "Guide thrown away: ${why.javaClass.simpleName}")
+        return null
     }
 
     /** [raw], unzipped when it is gzip (by its first bytes: names and headers lie), at most [MAX_XML_BYTES]. */
-    private fun plain(raw: InputStream): InputStream {
+    private fun plain(raw: InputStream, maxEvent: Long = Long.MAX_VALUE): Limited {
         val b = raw.buffered()
         b.mark(2)
         val gzip = b.read() == 0x1f && b.read() == 0x8b
         b.reset()
-        return Limited(if (gzip) GZIPInputStream(b, 32 * 1024) else b, MAX_XML_BYTES)
+        return Limited(if (gzip) GZIPInputStream(b, 32 * 1024) else b, MAX_XML_BYTES, maxEvent)
     }
 
-    /** Fails once more than [left] bytes were read (a "zip bomb" must not fill the box). */
-    private class Limited(input: InputStream, private var left: Long) : FilterInputStream(input) {
+    /**
+     * Fails once more than [left] bytes were read, or more than [maxEvent] since [eventBytes] was last set
+     * to 0 (a "zip bomb" must not fill the box's storage or memory).
+     */
+    private class Limited(input: InputStream, private var left: Long, private val maxEvent: Long) : FilterInputStream(input) {
+        var eventBytes = 0L
         private fun count(n: Int): Int {
-            if (n > 0) left -= n
-            if (left < 0) throw java.io.IOException("guide too big")
+            if (n > 0) { left -= n; eventBytes += n }
+            if (left < 0) throw TooBig("guide too big")
+            if (eventBytes > maxEvent) throw TooBig("one text too long")
             return n
         }
         override fun read(): Int = super.read().also { if (it >= 0) count(1) }
@@ -165,8 +196,14 @@ object PlaylistGuide {
     /**
      * The programmes of [entries] around [now]. A guide channel is wanted when its id is one of their
      * tvg-ids or a display name is one of their names. A file that breaks off keeps what was read.
+     * [beforeNext] runs before each parser step.
      */
-    internal fun parse(xpp: XmlPullParser, entries: Set<Entry>, now: Long): Parsed {
+    internal fun parse(xpp: XmlPullParser, entries: Set<Entry>, now: Long, beforeNext: () -> Unit = {}): Parsed {
+        fun next(): Int {
+            if (xpp.depth > MAX_DEPTH) throw TooBig("nested too deep")
+            beforeNext()
+            return xpp.next()
+        }
         val ids = entries.mapNotNullTo(HashSet()) { e -> idKey(e.tvgId).takeIf { it.isNotEmpty() } }
         val names = entries.mapNotNullTo(HashSet()) { e -> nameKey(e.name).takeIf { it.isNotEmpty() } }
         val out = HashMap<String, MutableList<EpgProgram>>()
@@ -187,7 +224,7 @@ object PlaylistGuide {
                 if (ev == XmlPullParser.START_TAG) when (xpp.name) {
                     "channel" -> channel = idKey(xpp.getAttributeValue(null, "id"))
                     "display-name" -> {
-                        val n = nameKey(textOf(xpp))
+                        val n = nameKey(textOf(MAX_TITLE, xpp, ::next))
                         if (channel.isNotEmpty() && n in names && idByName.putIfAbsent(n, channel) == null) ids.add(channel)
                     }
                     "programme" -> {
@@ -202,8 +239,8 @@ object PlaylistGuide {
                         desc = ""
                     }
                     // The first of several languages.
-                    "title" -> if (inProgramme && title.isEmpty()) title = textOf(xpp)
-                    "desc" -> if (inProgramme && desc.isEmpty()) desc = textOf(xpp).take(MAX_DESC)
+                    "title" -> if (inProgramme && title.isEmpty()) title = textOf(MAX_TITLE, xpp, ::next)
+                    "desc" -> if (inProgramme && desc.isEmpty()) desc = textOf(MAX_DESC, xpp, ::next)
                 } else if (ev == XmlPullParser.END_TAG && xpp.name == "programme" && inProgramme) {
                     inProgramme = false
                     if (title.isNotEmpty()) {
@@ -211,9 +248,11 @@ object PlaylistGuide {
                         total++
                     }
                 }
-                ev = xpp.next()
+                ev = next()
             }
         } catch (e: CancellationException) {
+            throw e
+        } catch (e: TooBig) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "Guide file broke off: ${e.javaClass.simpleName}")
@@ -234,12 +273,15 @@ object PlaylistGuide {
         }
     }
 
-    /** The text inside the tag [xpp] is on, up to its end tag. */
-    private fun textOf(xpp: XmlPullParser): String {
+    /** The text inside the tag [xpp] is on, up to its end tag; at most [max] characters are kept. */
+    private fun textOf(max: Int, xpp: XmlPullParser, next: () -> Int): String {
         val sb = StringBuilder()
         var depth = 1
-        while (depth > 0) when (xpp.next()) {
-            XmlPullParser.TEXT -> sb.append(xpp.text)
+        while (depth > 0) when (next()) {
+            XmlPullParser.TEXT -> {
+                val t = xpp.text.orEmpty().let { if (sb.isEmpty()) it.trimStart() else it }
+                sb.append(t, 0, minOf(t.length, max - sb.length))
+            }
             XmlPullParser.START_TAG -> depth++
             XmlPullParser.END_TAG -> depth--
             XmlPullParser.END_DOCUMENT -> depth = 0

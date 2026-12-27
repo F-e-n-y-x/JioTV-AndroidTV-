@@ -85,4 +85,61 @@ class PlaylistGuideTest {
         assertEquals("http://iptv.example:80/xmltv.php?username=me&password=p%26s", p.xtreamGuideUrl())
         assertEquals("", p.copy(pass = "").xtreamGuideUrl())
     }
+
+    // ── Hostile and huge files (gzipped on disk, as JTV keeps them) ──
+
+    private class Saved(val file: java.io.File, val tag: java.io.File)
+
+    private fun saved(write: (java.io.Writer) -> Unit): Saved {
+        val dir = java.nio.file.Files.createTempDirectory("guide").toFile().apply { deleteOnExit() }
+        val f = java.io.File(dir, "g.xml.gz")
+        java.util.zip.GZIPOutputStream(f.outputStream()).bufferedWriter().use(write)
+        return Saved(f, java.io.File(dir, "g.xml.gz.src").apply { writeText("1") })
+    }
+
+    private fun Saved.read(vararg e: PlaylistGuide.Entry) =
+        try { PlaylistGuide.read(file, e.toSet(), now) { KXmlParser() } } finally { file.parentFile.walk().forEach { it.deleteOnExit() } }
+
+    private fun assertThrownAway(write: (java.io.Writer) -> Unit) {
+        val s = saved { w -> w.write("<tv>" + prog("a", now, now + h, "one")); write(w); w.write("</tv>") }
+        org.junit.Assert.assertNull(s.read(e("a", "A")))
+        org.junit.Assert.assertFalse(s.file.exists())
+        org.junit.Assert.assertFalse(s.tag.exists())
+    }
+
+    private val open = "<programme start=\"20261228120000\" stop=\"20261228130000\" channel=\"a\">"
+    /** 400 MB, more than the test JVM's heap can hold as text. */
+    private fun java.io.Writer.flood(chunk: String = "x".repeat(4096)) = repeat(400 * 1024 * 1024 / chunk.length) { write(chunk) }
+
+    @Test fun hugeDescriptionIsThrownAway() = assertThrownAway { it.write("$open<title>t</title><desc>"); it.flood(); it.write("</desc></programme>") }
+
+    @Test fun hugeTitleIsThrownAway() = assertThrownAway { it.write("$open<title>"); it.flood(); it.write("</title></programme>") }
+
+    @Test fun hugeCdataWithTagsInsideIsThrownAway() =
+        assertThrownAway { it.write("$open<desc><![CDATA["); it.flood("<b>x</b>".repeat(512)); it.write("]]></desc></programme>") }
+
+    @Test fun endlessNestingIsThrownAway() = assertThrownAway { w -> repeat(100_000) { w.write("<a>") } }
+
+    @Test fun longTextsAreCutNotRefused() {
+        val s = saved { it.write("<tv>$open<title> ${"t".repeat(5_000)}</title><desc>${"d".repeat(20_000)}</desc></programme></tv>") }
+        val p = s.read(e("a", "A"))!!.byId.getValue("a").single()
+        assertEquals(200, p.title.length)
+        assertEquals(240, p.description.length)
+        assertTrue(s.file.exists())
+    }
+
+    @Test fun aCountrySizedGuideStillLoads() {
+        val times = (-4..330).map { t(now + it * h / 2) }
+        val s = saved { w ->
+            w.write("<tv>")
+            for (c in 0 until 800) for (i in 0 until times.size - 1)
+                w.write("<programme start=\"${times[i]}\" stop=\"${times[i + 1]}\" channel=\"c$c\"><title>Show $i</title><desc>${"About this show. ".repeat(6)}</desc></programme>\n")
+            w.write("</tv>")
+        }
+        val g = s.read(e("c0", "First"), e("c799", "Last"))!!
+        assertEquals(setOf("c0", "c799"), g.byId.keys)
+        assertEquals(g.byId["c0"]!!.size, g.byId["c799"]!!.size)
+        assertTrue(g.byId["c0"]!!.size in 48..56)
+        assertTrue(s.file.exists())
+    }
 }
