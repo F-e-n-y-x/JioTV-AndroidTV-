@@ -14,6 +14,7 @@ object Redact {
         "ssotoken", "accesstoken", "access_token", "authtoken", "refreshtoken", "refresh_token",
         "subscriberid", "crmid", "uniqueid", "userid", "deviceid", "lbcookie",
         "token", "code", "accesscode", "password", "otp", "mobile", "x-api-key", "appkey",
+        "nv-authorizations", "playbacktoken", "customdata",
     )
 
     private val HDNEA = Regex("(__hdnea__=)[^\\s\"'&;,]+", RegexOption.IGNORE_CASE)

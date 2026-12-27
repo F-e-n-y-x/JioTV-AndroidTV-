@@ -28,6 +28,24 @@ test("redactSecrets strips tokens, auth headers and phone numbers", () => {
   assert.ok(out.includes("index.m3u8?minrate=1"), "the rest of the URL survives");
 });
 
+test("redactSecrets strips nv-authorizations, playbacktoken, and customdata in headers, JSON, and query params", () => {
+  const raw = [
+    "Nv-Authorizations: nv_hdr_syn_1",
+    "PlaybackToken: pbt_hdr_syn_2",
+    "CustomData: cd_hdr_syn_3",
+    '{"nv-authorizations":"nv_json_syn_1","playbackToken":"pbt_json_syn_2","customData":"cd_json_syn_3"}',
+    "GET https://example.test/drm?nv-authorizations=nv_q_syn_1&playbacktoken=pbt_q_syn_2&customdata=cd_q_syn_3",
+  ].join("\n");
+  const out = redactSecrets(raw);
+  for (const secret of [
+    "nv_hdr_syn_1", "pbt_hdr_syn_2", "cd_hdr_syn_3",
+    "nv_json_syn_1", "pbt_json_syn_2", "cd_json_syn_3",
+    "nv_q_syn_1", "pbt_q_syn_2", "cd_q_syn_3",
+  ]) {
+    assert.ok(!out.includes(secret), `leaked ${secret}\n${out}`);
+  }
+});
+
 test("reports: stored redacted, newest first, only the last 50 kept", async () => {
   const { saveReport, listReports, MAX_REPORTS, deleteReport } = await import("../src/store/reports");
   assert.equal(saveReport({ text: "  " }, 1), null);

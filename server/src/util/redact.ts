@@ -13,6 +13,7 @@ const SECRET_KEYS = [
   "ssotoken", "accesstoken", "access_token", "authtoken", "refreshtoken", "refresh_token",
   "subscriberid", "crmid", "uniqueid", "userid", "deviceid", "lbcookie",
   "token", "code", "accesscode", "password", "otp", "mobile", "x-api-key", "appkey",
+  "nv-authorizations", "playbacktoken", "customdata",
 ];
 const KEY_RE = new RegExp(
   `(["']?\\b(?:${SECRET_KEYS.map((k) => k.replace(/-/g, "\\-")).join("|")})\\b["']?\\s*[:=]\\s*["']?)(?:Bearer\\s+)?[^\\s"',;&}\\]]+`,

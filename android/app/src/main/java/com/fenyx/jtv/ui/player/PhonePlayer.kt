@@ -131,7 +131,7 @@ internal fun PhonePortraitPlayer(
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
                         if (playing != null) nowSection(playing, nn?.now, later, d, ui, act)
-                        channelsSection(ui, d, bGroup, list, act)
+                        if (!d.isOtt) channelsSection(ui, d, bGroup, list, act)
                     }
                 }
             }
@@ -156,9 +156,9 @@ internal fun LazyListScope.nowSection(
     act: PlayerActions,
 ) {
     val language = pageLanguage(d)
-    item(key = "now", contentType = "now") { NowCard(playing, cur, language) }
+    item(key = "now", contentType = "now") { NowCard(playing, cur, language, isOtt = d.isOtt) }
     item(key = "actions", contentType = "actions") {
-        ActionRow(d.model, onFavourite = { act.toggleFavourite() }, onOpen = { ui.openOptions(it) })
+        ActionRow(d.model, onFavourite = { act.toggleFavourite() }, onOpen = { ui.openOptions(it) }, showFavourite = !d.isOtt)
     }
     if (later.isNotEmpty()) {
         item(key = "next-h", contentType = "header") { SectionHeader(stringResource(R.string.player_next_on, playing.name)) }
@@ -227,6 +227,7 @@ internal fun BoxScope.PlayerSheets(ui: PlayerUi, d: OverlayData, sheetMaxWidth: 
                     } else Modifier,
                 )
                 .padding(16.dp),
+            isOtt = d.isOtt,
         )
     }
     if (ov == PlayerOverlay.Menu) {
@@ -234,6 +235,7 @@ internal fun BoxScope.PlayerSheets(ui: PlayerUi, d: OverlayData, sheetMaxWidth: 
             model = d.model, channel = d.playing, actions = d.actions, touch = true,
             onOpenPage = { ui.openOptions(it) }, onClose = { ui.overlay = PlayerOverlay.None },
             modifier = Modifier.align(Alignment.Center),
+            isOtt = d.isOtt,
         )
     }
 }
@@ -258,7 +260,7 @@ internal fun PhoneVideo(
     // videoBox); this box only carries the controls and gestures. Swipe down minimises (YouTube).
     Box(
         Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-            .touchVideoGestures(ui, actionsState, tapToggles = true)
+            .touchVideoGestures(ui, actionsState, tapToggles = true, canZap = !d.isOtt)
             .swipeDownToMinimize(actionsState),
     ) {
         if (buffering && !controls) {
@@ -309,6 +311,7 @@ internal fun PhoneVideo(
                     paused = paused, buffering = buffering, actions = act,
                     modifier = Modifier.align(Alignment.Center),
                     side = 48.dp, main = 56.dp, gap = 28.dp,
+                    isOtt = d.isOtt,
                 )
                 // ── Bottom: seek bar · time behind · Live · full screen ──
                 SeekRow(
@@ -325,7 +328,7 @@ internal fun PhoneVideo(
 // ───────────────────────── 2. Now ─────────────────────────
 
 @Composable
-internal fun NowCard(ch: Channel, cur: EpgProgram?, language: String?) {
+internal fun NowCard(ch: Channel, cur: EpgProgram?, language: String?, isOtt: Boolean = false) {
     val c = Jtv.colors
     val now = LocalNow.current
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
@@ -334,12 +337,14 @@ internal fun NowCard(ch: Channel, cur: EpgProgram?, language: String?) {
             JText(ch.name, 20.sp, weight = FontWeight.Bold, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
             val sub = listOfNotNull(com.fenyx.jtv.ui.main.groupLabel(ch.group), language).filter { it.isNotBlank() }.distinct().joinToString(" · ")
             if (sub.isNotEmpty()) JText(sub, 14.sp, color = c.t2, modifier = Modifier.padding(top = 4.dp))
-            // Give the one guide request a moment before saying there's nothing.
-            var noGuide by remember(ch.id) { mutableStateOf(false) }
-            LaunchedEffect(ch.id) { delay(2_500); noGuide = true }
-            if (noGuide) {
-                JText(stringResource(R.string.player_no_details), 16.sp, color = c.t2, maxLines = 2,
-                    modifier = Modifier.padding(top = 8.dp))
+            if (!isOtt) {
+                // Give the one guide request a moment before saying there's nothing.
+                var noGuide by remember(ch.id) { mutableStateOf(false) }
+                LaunchedEffect(ch.id) { delay(2_500); noGuide = true }
+                if (noGuide) {
+                    JText(stringResource(R.string.player_no_details), 16.sp, color = c.t2, maxLines = 2,
+                        modifier = Modifier.padding(top = 8.dp))
+                }
             }
             return@Column
         }
@@ -406,16 +411,18 @@ internal fun NowCard(ch: Channel, cur: EpgProgram?, language: String?) {
 
 /** One compact row of labelled icons (no boxes). Language only when there is a real choice. */
 @Composable
-internal fun ActionRow(m: OptionsModel, onFavourite: () -> Unit, onOpen: (OptionsPage) -> Unit) {
+internal fun ActionRow(m: OptionsModel, onFavourite: () -> Unit, onOpen: (OptionsPage) -> Unit, showFavourite: Boolean = true) {
     val c = Jtv.colors
     // Held together on wide pages (tablet) instead of spreading across the whole column.
     Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 8.dp)) {
-        val fav = m.favourite
-        ActionIcon(
-            if (fav) Icons.Filled.Star else PlayerIcons.StarBorder,
-            stringResource(if (fav) R.string.player_favourite_saved else R.string.player_favourite),
-            tint = if (fav) c.acc else c.tx, onClick = onFavourite,
-        )
+        if (showFavourite) {
+            val fav = m.favourite
+            ActionIcon(
+                if (fav) Icons.Filled.Star else PlayerIcons.StarBorder,
+                stringResource(if (fav) R.string.player_favourite_saved else R.string.player_favourite),
+                tint = if (fav) c.acc else c.tx, onClick = onFavourite,
+            )
+        }
         if (m.langChoices.size > 1) ActionIcon(PlayerIcons.Translate, stringResource(R.string.player_language), onClick = { onOpen(OptionsPage.Language) })
         ActionIcon(PlayerIcons.Hd, stringResource(R.string.player_quality_short), onClick = { onOpen(OptionsPage.Quality) })
         ActionIcon(
