@@ -2,12 +2,10 @@
 <resources>
     <!-- ───── Settings: sections ───── -->
     <string name="settings_section_general">General</string>
-    <string name="settings_section_picture_sound">Picture and sound</string>
     <string name="settings_section_guide">Programme guide</string>
     <string name="settings_section_channels">Channels</string>
-    <string name="settings_section_backup">Backup and devices</string>
-    <string name="settings_section_watching">Player and remote</string>
-    <string name="settings_section_problems">Fix problems</string>
+    <string name="settings_section_backup">Sync and backup</string>
+    <string name="settings_section_watching">Watching</string>
     <string name="settings_section_account">Account</string>
     <string name="settings_section_about">About</string>
 
@@ -17,16 +15,14 @@
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_accent">Accent colour</string>
-    <string name="settings_accent_desc">Used for highlights, the channel number and progress</string>
     <string name="settings_start">Start with</string>
-    <string name="settings_start_desc">What you see when the app opens</string>
     <string name="settings_fast_zap">Fast channel switching</string>
-    <string name="settings_fast_zap_desc">Gets the channels above and below ready while you watch, so Up and Down change channel faster. Uses a little more data. Auto: only on devices with enough memory and not on mobile data.</string>
+    <string name="settings_fast_zap_desc">The next channels load ahead. Uses a little more data.</string>
     <string name="settings_fast_zap_auto">Auto</string>
     <string name="settings_fast_zap_on">On</string>
     <string name="settings_fast_zap_off">Off</string>
     <string name="settings_number_wait">Channel number wait</string>
-    <string name="settings_number_wait_desc">How long a typed number waits for the next digit. OK changes channel at once.</string>
+    <string name="settings_number_wait_desc">Time to type the next digit. OK changes channel at once.</string>
     <string name="settings_number_wait_1_5">1.5 seconds</string>
     <string name="settings_number_wait_3">3 seconds</string>
     <string name="settings_number_wait_5">5 seconds</string>
@@ -36,11 +32,10 @@
     <string name="autostart_permission_message">This TV needs one permission so JTV can open when it turns on. On the next screen, find JTV under \"Display over other apps\" and turn it on, then press Back.</string>
     <string name="autostart_open_settings">Open settings</string>
     <string name="settings_open_on_start">Open when the TV turns on</string>
-    <string name="settings_open_on_start_desc">Opens JTV by itself when the TV or box is switched on. To land straight on a channel, set \"Start with\" to Last channel.</string>
+    <string name="settings_open_on_start_desc">To land straight on a channel, also set \"Start with\" to Last channel.</string>
     <string name="settings_open_on_start_boot">After the box starts up</string>
     <string name="settings_open_on_start_wake">Also after standby</string>
     <string name="settings_open_on_start_needs">Needs \"Display over other apps\" for JTV (Settings → Apps → Special app access). If your TV has no such setting, run once from a computer: adb shell appops set %1$s SYSTEM_ALERT_WINDOW allow</string>
-    <string name="settings_app_language_desc">Language of the app\'s words</string>
 
     <!-- Picture and sound -->
     <string name="settings_quality">Picture quality</string>
@@ -63,16 +58,14 @@
     <string name="settings_lang_or">Odia</string>
     <string name="settings_lang_as">Assamese</string>
     <string name="settings_picture_size">Picture size</string>
-    <string name="settings_size_fit">Fit the screen (default)</string>
+    <string name="settings_size_fit">Fit the screen</string>
     <string name="settings_size_fit_short">Fit the screen</string>
     <string name="settings_size_fill">Stretch / Fill</string>
     <string name="settings_size_zoom">Zoom (Crop black bars)</string>
     <string name="settings_size_4_3">4:3 (Pillarbox)</string>
     <string name="settings_size_16_9">16:9 (Widescreen)</string>
-    <string name="settings_size_stretch_width">Stretch to width</string>
-    <string name="settings_size_stretch_height">Stretch to height</string>
-    <string name="settings_buffer">Smooth playback</string>
-    <string name="settings_buffer_desc">More smoothness uses more memory</string>
+    <string name="settings_buffer">Buffering</string>
+    <string name="settings_buffer_desc">Longer is smoother but uses more memory</string>
     <string name="settings_buffer_30">Data saver (30 seconds)</string>
     <string name="settings_buffer_60">Balanced (60 seconds)</string>
     <string name="settings_buffer_90">Smooth (90 seconds)</string>
@@ -81,17 +74,14 @@
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>
     </plurals>
-    <string name="settings_pip">Picture-in-picture when leaving the app</string>
-    <string name="settings_pip_desc">Keeps the channel playing in a small window</string>
+    <string name="settings_pip">Keep playing in a small window</string>
     <string name="settings_remote">Remote buttons</string>
-    <string name="settings_remote_desc">Choose what each button on your remote does</string>
 
     <!-- Programme guide -->
-    <string name="settings_guide_desc">Show pictures and what\'s on now and later. Off uses less data.</string>
+    <string name="settings_guide_desc">Show pictures and times. Off saves data.</string>
     <string name="settings_guide_source">Guide source</string>
     <string name="settings_change">Change</string>
-    <string name="settings_guide_update">Update the guide now</string>
-    <string name="settings_guide_status_idle">Update</string>
+    <string name="settings_guide_update">Update guide now</string>
     <string name="settings_guide_status_downloading">Downloading…</string>
     <string name="settings_guide_status_extracting">Unpacking…</string>
     <string name="settings_guide_status_parsing">Reading…</string>
@@ -99,25 +89,22 @@
     <string name="settings_web_address">Web address</string>
 
     <!-- Channels -->
-    <string name="settings_group_languages">Group languages together</string>
+    <string name="settings_group_languages">Combine language versions</string>
     <string name="settings_group_languages_desc">One entry per channel; pick the language while watching</string>
     <string name="settings_hide_not_in_plan">Hide channels not in my plan</string>
-    <string name="settings_hide_not_in_plan_desc">Hides paid add-on channels and channels Jio said are not in your plan</string>
+    <string name="settings_hide_not_in_plan_desc">Paid add-ons and channels Jio said are not included</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">Back up settings and favourites</string>
-    <string name="settings_backup_save_desc">Saves them to Downloads, to restore after reinstalling</string>
+    <string name="settings_backup_save_desc">Saves a file to Downloads</string>
     <string name="settings_backup_restore">Restore backup</string>
-    <string name="settings_backup_restore_value">Restore</string>
-    <string name="settings_backup_restore_desc">Brings back your settings and adds your favourites</string>
 
     <!-- Devices -->
     <string name="settings_device_name">This device\'s name</string>
-    <string name="settings_device_pair">Sync with another device</string>
+    <string name="settings_device_pair">Add a device</string>
     <string name="settings_device_pair_desc">Share favourites with a phone, tablet or TV on the same Wi-Fi</string>
     <string name="settings_device_forget">Forget</string>
     <string name="settings_device_auto">Sync favourites automatically</string>
-    <string name="settings_device_auto_desc">Changes on one device appear on the others</string>
     <string name="settings_device_sync_now">Sync now</string>
     <string name="settings_device_sync">Sync</string>
     <string name="settings_forget_title">Forget %s?</string>
@@ -127,23 +114,18 @@
     <string name="settings_hw">Hardware decoder</string>
     <string name="settings_hw_desc">Keep on for most TVs. Applies to the next channel.</string>
     <string name="settings_tunnel">Tunnelling</string>
-    <string name="settings_tunnel_desc">Keep off if the picture freezes or goes black. Applies to the next channel.</string>
+    <string name="settings_tunnel_desc">Turn off if the picture freezes or goes black</string>
 
     <!-- Account -->
     <string name="settings_number">Phone number</string>
-    <string name="settings_number_desc">The Jio number this device is signed in with.</string>
     <string name="settings_method">Sign-in method</string>
     <string name="settings_method_server">Own server</string>
     <string name="settings_method_jtv">Access code</string>
     <string name="settings_method_jio">Jio number</string>
     <string name="settings_method_no_server">Server address not set</string>
-    <string name="settings_method_desc">Change how this device signs in</string>
-    <string name="settings_refresh">Refresh from server</string>
+    <string name="settings_refresh">Refresh sign-in and channels</string>
     <string name="settings_refreshing">Refreshing…</string>
-    <string name="settings_refresh_value">Refresh</string>
-    <string name="settings_refresh_desc">Get the latest sign-in and channel list</string>
     <string name="settings_signout">Sign out</string>
-    <string name="settings_signout_desc">Removes your sign-in from this device</string>
     <string name="settings_signout_title">Sign out?</string>
     <string name="settings_signout_message">You will need to sign in again to watch.</string>
     <string name="settings_change_method_title">Change sign-in method?</string>
@@ -155,7 +137,6 @@
     <string name="settings_update">Check for updates</string>
     <string name="settings_update_checking">Checking…</string>
     <string name="settings_update_ready">Version %s ready</string>
-    <string name="settings_update_check_now">Check now</string>
     <string name="settings_update_downloading">Downloading the update</string>
     <string name="settings_update_available_desc">Choose to see what\'s new and install</string>
     <string name="settings_update_title">Update available</string>
@@ -171,9 +152,6 @@
 
     <!-- Lists, pickers, key hints -->
     <string name="settings_selected">Selected</string>
-    <string name="settings_hint_ok_key">OK</string>
-    <string name="settings_hint_change">change</string>
-    <string name="settings_hint_close">close settings</string>
 
     <!-- ───── Accent colours ───── -->
     <string name="accent_white">Neutral</string>
@@ -248,7 +226,6 @@
     <string name="remote_section_actions">Buttons for each action</string>
     <string name="remote_not_set">Not set</string>
     <string name="remote_note">Back, OK and the arrows always keep their job. The Remote type profiles can still put a long press on OK. Volume buttons and game controller buttons can take an action too; a volume button with no action still changes the volume.</string>
-    <string name="remote_hint_back">go back</string>
     <string name="remote_reset_title">Reset remote buttons?</string>
     <string name="remote_reset_message">Every button goes back to the standard Android TV remote.</string>
     <string name="remote_reset_confirm">Reset</string>
@@ -352,9 +329,7 @@
     <string name="device_phone">Phone</string>
     <string name="device_tablet">Tablet</string>
     <string name="settings_channel_view">Channel view</string>
-    <string name="settings_channel_view_desc">Show channels as a list, or as a grid of cards</string>
     <string name="settings_categories">Categories</string>
-    <string name="settings_categories_desc">Choose which categories to show, and their order</string>
     <string name="categories_intro">Press OK on a category to show or hide it, or move it. All channels always stays.</string>
     <string name="categories_shown">Shown</string>
     <string name="categories_hidden">Hidden</string>
@@ -368,14 +343,13 @@
 
     <!-- Channel languages -->
     <string name="settings_channel_languages">Channel languages</string>
-    <string name="settings_channel_languages_desc">Choose which language channels to show in the app</string>
     <string name="channel_languages_intro">Select which languages appear across all categories and channels.</string>
-    <string name="channel_languages_all_shown">All languages shown</string>
+    <string name="channel_languages_all_shown">All shown</string>
     <string name="channel_languages_n_hidden">%d hidden</string>
     <string name="channel_languages_show_all">Show all</string>
     <string name="channel_languages_hide_all">Hide all</string>
-    <string name="settings_browser_style">Channel browser</string>
-    <string name="settings_browser_style_desc">The list that opens when you press Left while watching</string>
+    <string name="settings_browser_style">Channel list style</string>
+    <string name="settings_browser_style_desc">Opens with Left while you watch</string>
     <string name="settings_browser_panel">List at the side</string>
     <string name="settings_browser_strip">Pictures along the bottom</string>
 
@@ -385,9 +359,7 @@
 
     <!-- Simple / Advanced mode -->
     <string name="settings_mode">Mode</string>
-    <string name="settings_mode_desc">Simple shows your favourites in one list, with fewer buttons and settings</string>
-    <string name="mode_simple">Simple</string>
-    <string name="mode_advanced">Advanced</string>
+    <string name="settings_mode_desc">Your favourites in one list, with fewer buttons</string>
     <plurals name="custom_playlist_count">
         <item quantity="one">%1$d channel</item>
         <item quantity="other">%1$d channels</item>
@@ -396,17 +368,15 @@
     <string name="custom_playlist_channel_gone">This channel is no longer in your playlist.</string>
     <string name="playlists_section">Playlists</string>
     <string name="playlist_jiotv">JioTV</string>
-    <string name="playlist_jiotv_on_desc">Jio channels, guide and replays. Turn off to use only your own playlists</string>
-    <string name="playlist_jiotv_off_desc">Off. Turn on to sign in and add the Jio channels; your playlists stay</string>
     <string name="playlist_off">Off</string>
     <string name="playlist_needs_password">Password needed</string>
     <string name="playlist_failed_short">Couldn\'t load</string>
     <string name="playlist_add">Add playlist</string>
-    <string name="playlist_add_desc">An M3U link or an Xtream login, in its own section</string>
+    <string name="playlist_add_desc">An M3U link or an Xtream login</string>
     <string name="playlist_web">Add from phone or PC</string>
-    <string name="playlist_web_desc">Type the link on your phone or computer instead of the remote</string>
+    <string name="playlist_web_desc">Type the link there instead of with the remote</string>
     <string name="settings_auto_update">Automatic updates</string>
-    <string name="settings_auto_update_desc">Install new versions by itself when you leave JTV, so a show is never cut off. The first update asks once.</string>
+    <string name="settings_auto_update_desc">Installs when you leave JTV. The first one asks once.</string>
     <string name="playlist_reload">Reload playlists</string>
     <string name="playlist_reload_desc">How often your playlists download again, also while JTV stays open. A channel that stops playing reloads its playlist at once.</string>
     <string name="playlist_reload_12h">Every 12 hours</string>
@@ -447,4 +417,9 @@
     <string name="home_no_sources_title">Add your first playlist</string>
     <string name="home_no_sources_desc">Add an M3U link or an Xtream login, here with the remote or from your phone. Or turn JioTV on.</string>
     <string name="home_turn_on_jiotv">Turn on JioTV</string>
+    <string name="settings_simple_mode">Simple mode</string>
+    <string name="settings_section_advanced">Advanced</string>
+    <string name="playlist_jiotv_desc">Off shows only your own playlists</string>
+    <string name="settings_fast_zap_long">Gets the channels above and below ready while you watch, so Up and Down are faster. Auto: only with enough memory, and not on mobile data.</string>
+    <string name="settings_open_on_start_blocked">JTV may not open by itself yet: choose this again to allow it</string>
 </resources>

@@ -1,6 +1,5 @@
 package com.fenyx.jtv.ui.stage
 
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -74,15 +73,13 @@ internal fun StageHome(
     val now = LocalNow.current
     val side = pageGutter
     val art = featured?.nowNext?.now?.posterUrl
-    val tint = rememberShowTint(art)
-    LaunchedEffect(art) { if (art != null) StageGround.lastPicture = art }
-    BoxWithConstraints(Modifier.fillMaxSize().stageBackground(tint)) {
+    BoxWithConstraints(Modifier.fillMaxSize().stageGround()) {
         val infoHeight by animateDpAsState(
             if (expanded) 250.dp else 40.dp, if (animate) tween(220) else snap(), label = "stage height",
         )
         if (expanded && featured != null) {
             val w = min(maxWidth * 0.634f, 760.dp)
-            StageArt(art, featured.channel.logoUrl, tint, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
+            StageArt(art, featured.channel.logoUrl, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
         }
         Column(Modifier.fillMaxSize().padding(top = if (tv) 27.dp else 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
@@ -146,15 +143,13 @@ internal fun StagePhone(
     val c = Jtv.colors
     val now = LocalNow.current
     val p = featured?.nowNext?.now
-    val tint = rememberShowTint(p?.posterUrl)
-    LaunchedEffect(p?.posterUrl) { p?.posterUrl?.let { StageGround.lastPicture = it } }
-    BoxWithConstraints(Modifier.fillMaxSize().stageBackground(tint)) {
+    BoxWithConstraints(Modifier.fillMaxSize().stageGround()) {
         val artHeight = min(maxWidth * 9f / 16f, maxHeight * 0.32f)
         val fold by animateDpAsState(if (folded || featured == null) 0.dp else artHeight + 74.dp, tween(200), label = "stage fold")
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(fold).clipToBounds().clickable(enabled = featured != null, onClick = onWatch)) {
                 if (featured != null && fold > 0.dp) {
-                    StageArt(p?.posterUrl, featured.channel.logoUrl, tint, Modifier.fillMaxWidth().height(artHeight), fullWidth = true)
+                    StageArt(p?.posterUrl, featured.channel.logoUrl, Modifier.fillMaxWidth().height(artHeight), fullWidth = true)
                     Column(Modifier.offset(y = artHeight + 2.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
                         Text(p?.title ?: featured.channel.name, style = textStyle(24.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Row(verticalAlignment = Alignment.CenterVertically) {

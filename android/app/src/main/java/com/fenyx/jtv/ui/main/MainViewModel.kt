@@ -514,7 +514,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val fetchingEpgChannels = mutableSetOf<String>()
     // Cap concurrent native-EPG requests: scrolling the EPG list fast used to fire one network call
     // per newly-visible row, flooding a weak TV with dozens of parallel connections.
-    private val epgFetchSemaphore = kotlinx.coroutines.sync.Semaphore(6) // Jio CDN caches guide data
+    private val epgFetchSemaphore = kotlinx.coroutines.sync.Semaphore(4)
 
     // Guide data for the visible rows arrives one channel at a time. Publishing each one separately
     // re-laid-out the whole list ~15 times in a row on weak TVs; collect them and publish at most every
@@ -551,6 +551,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 try {
                     epgFetchSemaphore.withPermit {
+                        com.fenyx.jtv.data.StreamFirst.await()
                         var programs = epgRepository.getNativeEpgForChannel(channelId)
                         // Jio's "today" (offset 0) lags for hours after midnight and ends before now;
                         // then its "tomorrow" is the real today.

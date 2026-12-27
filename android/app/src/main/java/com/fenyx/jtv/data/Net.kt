@@ -21,6 +21,25 @@ object JioClock {
 }
 
 /**
+ * While a channel is starting, its stream has the network and the processor to itself: pictures and guide
+ * requests wait until the first video frame, or [MAX_MS] at most (a channel that never starts, sound only).
+ */
+object StreamFirst {
+    internal const val MAX_MS = 5_000L
+    private const val STEP_MS = 40L
+    @Volatile private var until = 0L
+    internal var clock: () -> Long = { System.nanoTime() / 1_000_000 }
+
+    fun begin() { until = clock() + MAX_MS }
+    fun end() { until = 0L }
+    fun starting(): Boolean = clock() < until
+
+    /** Waits on a background thread; [cancelled] ends the wait early. */
+    fun block(cancelled: () -> Boolean) { while (starting() && !cancelled()) Thread.sleep(STEP_MS) }
+    suspend fun await() { while (starting()) kotlinx.coroutines.delay(STEP_MS) }
+}
+
+/**
  * The app's single OkHttp client, shared by the player (manifests, segments, AES keys via
  * OkHttpDataSource), the zap prefetch's manifest probe and Coil (channel logos), so they all reuse
  * the same pooled HTTP/2 connections instead of each opening their own.
@@ -58,6 +77,20 @@ object Net {
                 // Drop it and let OkHttp ask for gzip and unzip the response itself.
                 if (req.header("Accept-Encoding") != null) b.removeHeader("Accept-Encoding")
                 chain.proceed(b.build())
+            }
+            .build()
+    }
+
+    /**
+     * Logos and show pictures (Jio serves those at Full HD, ~250 KB each, one per card). Same connections as
+     * [client], but a few at a time and never while a channel is starting ([StreamFirst]).
+     */
+    val pictures: OkHttpClient by lazy {
+        client.newBuilder()
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 4; maxRequestsPerHost = 4 })
+            .addInterceptor { chain ->
+                StreamFirst.block { chain.call().isCanceled() }
+                chain.proceed(chain.request())
             }
             .build()
     }

@@ -1,5 +1,7 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.stage.StageIcons
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.fenyx.jtv.ui.stage.fadeEdges
 import com.fenyx.jtv.ui.stage.hang
 import com.fenyx.jtv.ui.stage.PanelTitle
@@ -134,28 +136,28 @@ internal fun OptionsPanel(
         // The rows scroll under the title and fade out at the end, so the list never looks cut off.
         Column(Modifier.weight(1f, fill = false).hang().fadeEdges(bottom = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             if (page == OptionsPage.Main) {
-                OptionLine(R.string.player_favourite, onOff(model.favourite), Modifier.focusRequester(first)) { actions.toggleFavourite() }
+                OptionLine(R.string.player_favourite, PlayerIcons.StarBorder, "", Modifier.focusRequester(first), on = model.favourite) { actions.toggleFavourite() }
                 // The show on now, from its start: only live (not while replaying) and when Jio can.
                 val airing = if (channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
                 airing?.takeIf { channel != null && com.fenyx.jtv.data.Catchup.startOver(channel, it, com.fenyx.jtv.data.JioClock.nowMs()) != null }?.let { p ->
-                    OptionLine(R.string.guide_watch_from_start, stringResource(R.string.player_started_at, formatTime(p.startMs))) { actions.watchFromStart(p); onClose() }
+                    OptionLine(R.string.guide_watch_from_start, StageIcons.Replay, stringResource(R.string.player_started_at, formatTime(p.startMs))) { actions.watchFromStart(p); onClose() }
                 }
                 // One language only is no choice: no row.
-                if (model.langChoices.size > 1) OptionLine(R.string.player_language, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language))) { open(OptionsPage.Language) }
-                OptionLine(R.string.player_quality, qualityLabel(model.quality), Modifier.focusRequester(subFocus.getValue(OptionsPage.Quality))) { open(OptionsPage.Quality) }
-                OptionLine(R.string.player_aspect, aspectLabel(model.aspect), Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect))) { open(OptionsPage.Aspect) }
-                OptionLine(R.string.player_voice_boost, voiceLabel(model.voice), Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice))) { open(OptionsPage.Voice) }
-                OptionLine(R.string.player_auto_volume, onOff(model.autoVolume)) { actions.toggleAutoVolume() }
-                OptionLine(R.string.player_sleep_timer, sleepLabel(model.sleep), Modifier.focusRequester(subFocus.getValue(OptionsPage.Sleep))) { open(OptionsPage.Sleep) }
-                if (model.showRefresh) OptionLine(R.string.player_refresh_sign_in, stringResource(if (model.refreshing) R.string.player_refreshing else R.string.player_refresh)) { actions.refreshLogin() }
+                if (model.langChoices.size > 1) OptionLine(R.string.player_language, StageIcons.Translate, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language)), more = true) { open(OptionsPage.Language) }
+                OptionLine(R.string.player_quality, StageIcons.HighQuality, qualityLabel(model.quality), Modifier.focusRequester(subFocus.getValue(OptionsPage.Quality)), more = true) { open(OptionsPage.Quality) }
+                OptionLine(R.string.player_aspect, StageIcons.AspectRatio, aspectLabel(model.aspect), Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect)), more = true) { open(OptionsPage.Aspect) }
+                OptionLine(R.string.player_voice_boost, StageIcons.RecordVoiceOver, voiceLabel(model.voice), Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice)), more = true) { open(OptionsPage.Voice) }
+                OptionLine(R.string.player_auto_volume, StageIcons.VolumeUp, on = model.autoVolume) { actions.toggleAutoVolume() }
+                OptionLine(R.string.player_sleep_timer, StageIcons.Bedtime, sleepLabel(model.sleep), Modifier.focusRequester(subFocus.getValue(OptionsPage.Sleep)), more = true) { open(OptionsPage.Sleep) }
+                if (model.showRefresh) OptionLine(R.string.player_refresh_sign_in, StageIcons.Refresh, if (model.refreshing) stringResource(R.string.player_refreshing) else "") { actions.refreshLogin() }
                 // LAN sync: send this channel to a paired TV on the same Wi-Fi (phone/tablet only).
                 if (touch && channel != null) {
                     val tvs by com.fenyx.jtv.sync.LanSync.playTargets.collectAsState()
-                    tvs.forEach { tv -> StageLine(stringResource(R.string.player_play_on, tv.name), { com.fenyx.jtv.sync.LanSync.playOn(tv.id, channel.id); onClose() }) }
+                    tvs.forEach { tv -> StageLine(stringResource(R.string.player_play_on, tv.name), { com.fenyx.jtv.sync.LanSync.playOn(tv.id, channel.id); onClose() }, icon = StageIcons.Tv) }
                 }
                 // Touch has the channels on the page, or behind their own button in full screen.
-                if (!touch) OptionLine(R.string.player_channel_list, "") { actions.openChannelList() }
-                OptionLine(R.string.common_settings, "") { actions.openSettings() }
+                if (!touch) OptionLine(R.string.player_channel_list, StageIcons.ViewList, more = true) { actions.openChannelList() }
+                OptionLine(R.string.common_settings, StageIcons.Settings, more = true) { actions.openSettings() }
             } else {
                 val (choices, cur) = when (page) {
                     OptionsPage.Language -> model.langChoices to model.langCurrent
@@ -185,19 +187,6 @@ internal fun OptionsPanel(
 }
 
 @Composable
-private fun OptionLine(label: Int, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    StageLine(stringResource(label), onClick, modifier, value = value)
+private fun OptionLine(label: Int, icon: ImageVector, value: String = "", modifier: Modifier = Modifier, on: Boolean? = null, more: Boolean = false, onClick: () -> Unit) =
+    StageLine(stringResource(label), onClick, modifier, value = value, icon = icon, on = on, more = more)
 
-/** The show being watched colours the page and panels around the player. */
-@Composable
-internal fun PlayerGround(epg: EpgSource, channel: Channel?) {
-    if (channel == null) return
-    val now = com.fenyx.jtv.ui.components.rememberMinuteClock()
-    androidx.compose.runtime.CompositionLocalProvider(com.fenyx.jtv.ui.components.LocalNow provides now) {
-        val art = rememberNowNext(epg, channel.id, always = true)?.now?.posterUrl
-        LaunchedEffect(art) { if (art != null) com.fenyx.jtv.ui.stage.StageGround.lastPicture = art }
-    }
-}
-
-@Composable
-private fun onOff(on: Boolean) = stringResource(if (on) R.string.common_on else R.string.common_off)

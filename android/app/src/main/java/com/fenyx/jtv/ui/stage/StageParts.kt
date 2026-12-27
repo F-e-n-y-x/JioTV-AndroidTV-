@@ -1,5 +1,10 @@
 package com.fenyx.jtv.ui.stage
 
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -136,17 +141,13 @@ internal fun Modifier.fadeEdges(top: Dp = 0.dp, bottom: Dp = 28.dp): Modifier = 
             topLeft = Offset(0f, size.height - b), size = Size(size.width, b), blendMode = BlendMode.DstIn)
     }
 
-/** The colour of the show looked at last: the ground of every page that has no picture of its own. */
+/** The page: plain black (light theme: off-white) everywhere. Colour comes from the pictures only. */
 @Composable
-internal fun Modifier.stageGround(): Modifier = stageBackground(rememberShowTint(StageGround.lastPicture))
+internal fun Modifier.stageGround(): Modifier = background(Jtv.colors.bg)
 
-/** A panel or bar lying on the page: the page's colour, one step lighter. */
+/** A panel, sheet or bar lying on the page. */
 @Composable
-internal fun Modifier.stagePlate(alpha: Float = 1f): Modifier {
-    val tint = rememberShowTint(StageGround.lastPicture)
-    val lift = Jtv.colors.tx.copy(alpha = if (Jtv.colors.isDark) 0.06f else 0.04f)
-    return drawBehind { drawRect(tint.value.copy(alpha = alpha)); drawRect(lift) }
-}
+internal fun Modifier.stagePlate(): Modifier = background(Jtv.colors.panel)
 
 // ───────────────────────── Page ─────────────────────────
 
@@ -238,16 +239,28 @@ internal fun StageHeading(text: String, modifier: Modifier = Modifier) {
 internal fun StageLine(
     label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     value: String = "", hint: String? = null, current: Boolean = false, destructive: Boolean = false,
+    icon: ImageVector? = null,
+    /** On or off: draws a switch. */
+    on: Boolean? = null,
+    /** Opens a list or a page: an arrow after the value. */
+    more: Boolean = false,
     leading: (@Composable () -> Unit)? = null, onLongClick: (() -> Unit)? = null,
 ) {
     val c = Jtv.colors
     JtvClickable(
         onClick = onClick, onLongClick = onLongClick, shape = StageShape.Row,
-        modifier = modifier.fillMaxWidth().heightIn(min = if (Jtv.isTv) 48.dp else 56.dp).semantics { if (current) selected = true },
+        modifier = modifier.fillMaxWidth().heightIn(min = if (Jtv.isTv) 50.dp else 60.dp).semantics {
+            if (current) selected = true
+            if (on != null) { role = Role.Switch; toggleableState = ToggleableState(on) }
+        },
     ) { focused ->
         val fg = if (focused) c.invTx else c.tx
         val fg2 = if (focused) c.invTx.copy(alpha = 0.72f) else c.t2
         Row(Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = RowInset, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = if (destructive && !focused) c.error else fg2, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(18.dp))
+            }
             if (leading != null) { leading(); Spacer(Modifier.width(14.dp)) }
             Column(Modifier.weight(1f)) {
                 Text(label, style = textStyle(17.sp, FontWeight.Medium), color = if (destructive && !focused) c.error else fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -255,20 +268,38 @@ internal fun StageLine(
             }
             if (value.isNotEmpty()) Text(value, style = textStyle(15.sp), color = fg2, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 16.dp).widthIn(max = 200.dp))
+            if (on != null) StageSwitch(on, focused, Modifier.padding(start = 16.dp))
+            if (more) Icon(StageIcons.ChevronRight, contentDescription = null, tint = fg2, modifier = Modifier.padding(start = 6.dp).size(22.dp))
             if (current) Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.settings_selected), tint = if (focused) c.invTx else c.acc,
                 modifier = Modifier.padding(start = 14.dp).size(20.dp))
         }
     }
 }
 
+/** On: a filled track. Off: an outline. Never by colour alone, and it turns dark on a focused (white) row. */
+@Composable
+internal fun StageSwitch(on: Boolean, focused: Boolean, modifier: Modifier = Modifier) {
+    val c = Jtv.colors
+    val ink = if (focused) c.invTx else if (on) c.tx else c.t3
+    val under = if (focused) c.inv else c.bg
+    Box(
+        modifier.size(42.dp, 24.dp).then(if (on) Modifier.background(ink, StageShape.Round) else Modifier.border(2.dp, ink, StageShape.Round)).padding(horizontal = if (on) 3.dp else 5.dp),
+        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+    ) { Box(Modifier.size(if (on) 18.dp else 14.dp).background(if (on) under else ink, StageShape.Round)) }
+}
+
 /** A section in the left column: white fill under focus, a quiet one while its rows are being used. */
 @Composable
-internal fun SectionTab(label: String, current: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int? = null) {
+internal fun SectionTab(label: String, current: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int? = null, icon: ImageVector? = null) {
     val c = Jtv.colors
-    JtvClickable(onClick, modifier.fillMaxWidth().heightIn(min = if (Jtv.isTv) 42.dp else 52.dp).semantics { selected = current },
+    JtvClickable(onClick, modifier.fillMaxWidth().heightIn(min = if (Jtv.isTv) 46.dp else 54.dp).semantics { selected = current },
         shape = StageShape.Row, container = if (current) c.s2 else Color.Transparent) { focused ->
         val fg = if (focused) c.invTx else if (current) c.tx else c.t2
         Row(Modifier.fillMaxWidth().align(Alignment.CenterStart).padding(horizontal = RowInset), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+            }
             Text(label, style = textStyle(17.sp, if (current) FontWeight.Bold else FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = fg, modifier = Modifier.weight(1f))
             if (count != null) Text(count.toString(), style = textStyle(14.sp).copy(fontFeatureSettings = "tnum"), color = fg.copy(alpha = 0.7f), maxLines = 1)

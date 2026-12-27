@@ -91,7 +91,7 @@ import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.stage.fadeLastWord
-import com.fenyx.jtv.ui.stage.stageBackground
+import com.fenyx.jtv.ui.stage.stageGround
 import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -195,16 +195,14 @@ fun GuideScreen(
     val favNumbers = remember(category, channels) {
         if (category == MainViewModel.GROUP_FAVORITES) com.fenyx.jtv.ui.player.positions(channels) else emptyMap()
     }
-    // Stage: the selected show's picture and colour behind the guide; a phone has the colour of the other pages.
+    // Stage: the selected show's picture behind the guide (not on a phone).
     val picked = if (isPhone || epgMode != true) null else channels.getOrNull(focusRow)
     val pickedShow = picked?.let { ch -> epgData[ch.id]?.let { programAt(it, anchor) } }
-    val tint = com.fenyx.jtv.ui.stage.rememberShowTint(if (isPhone) com.fenyx.jtv.ui.stage.StageGround.lastPicture else pickedShow?.posterUrl)
-    LaunchedEffect(pickedShow?.posterUrl) { pickedShow?.posterUrl?.let { com.fenyx.jtv.ui.stage.StageGround.lastPicture = it } }
     CompositionLocalProvider(com.fenyx.jtv.ui.player.LocalFavNumbers provides favNumbers) {
-    Box(modifier.fillMaxSize().stageBackground(tint)) {
+    Box(modifier.fillMaxSize().stageGround()) {
     if (picked != null) com.fenyx.jtv.ui.stage.StageArt(
-        pickedShow?.posterUrl, picked.logoUrl, tint,
-        Modifier.align(Alignment.TopEnd).size(302.dp, 170.dp),
+        pickedShow?.posterUrl, picked.logoUrl,
+        Modifier.align(Alignment.TopEnd).size(302.dp, 170.dp), darkTop = true,
     )
     Column(
         Modifier
@@ -843,7 +841,7 @@ private fun Cell(
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (w > 36.dp) {
+        if (w > 64.dp) { // narrower, only "L…" would fit
             Column {
                 JText(title, 16.sp, color = fg, weight = if (muted) FontWeight.Normal else FontWeight.SemiBold)
                 if (time != null) {

@@ -5,7 +5,7 @@
     <string name="player_group_recent">Recent</string>
 
     <!-- Player options: values -->
-    <string name="player_quality_auto">Auto (recommended)</string>
+    <string name="player_quality_auto">Automatic</string>
     <string name="player_quality_high">Best picture</string>
     <string name="player_quality_medium">Good picture</string>
     <string name="player_quality_low">Data saver</string>

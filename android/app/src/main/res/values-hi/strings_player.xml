@@ -3,7 +3,7 @@
     <string name="player_group_all">सभी चैनल</string>
     <string name="player_group_recent">हाल में देखे</string>
 
-    <string name="player_quality_auto">ऑटो (सुझाया गया)</string>
+    <string name="player_quality_auto">ऑटोमैटिक</string>
     <string name="player_quality_high">सबसे अच्छी पिक्चर</string>
     <string name="player_quality_medium">अच्छी पिक्चर</string>
     <string name="player_quality_low">कम डेटा</string>

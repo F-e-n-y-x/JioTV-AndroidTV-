@@ -2,12 +2,10 @@
 <resources>
     <!-- ───── Settings: sections ───── -->
     <string name="settings_section_general">सामान्य</string>
-    <string name="settings_section_picture_sound">पिक्चर और आवाज़</string>
     <string name="settings_section_guide">प्रोग्राम गाइड</string>
     <string name="settings_section_channels">चैनल</string>
-    <string name="settings_section_backup">बैकअप और डिवाइस</string>
-    <string name="settings_section_watching">प्लेयर और रिमोट</string>
-    <string name="settings_section_problems">दिक्कत ठीक करें</string>
+    <string name="settings_section_backup">सिंक और बैकअप</string>
+    <string name="settings_section_watching">देखना</string>
     <string name="settings_section_account">अकाउंट</string>
     <string name="settings_section_about">ऐप के बारे में</string>
 
@@ -17,16 +15,14 @@
     <string name="settings_theme_dark">डार्क</string>
     <string name="settings_theme_light">लाइट</string>
     <string name="settings_accent">खास रंग</string>
-    <string name="settings_accent_desc">चुनी हुई चीज़ें, चैनल नंबर और प्रोग्रेस इसी रंग में दिखते हैं</string>
     <string name="settings_start">ऐप खुलने पर</string>
-    <string name="settings_start_desc">ऐप खोलते ही क्या दिखे</string>
     <string name="settings_fast_zap">तेज़ चैनल बदलना</string>
-    <string name="settings_fast_zap_desc">देखते समय ऊपर और नीचे वाले चैनल पहले से तैयार रहते हैं, ताकि ऊपर और नीचे दबाने पर चैनल जल्दी बदले। थोड़ा ज़्यादा डेटा लगता है। ऑटो: सिर्फ़ ज़्यादा मेमोरी वाले डिवाइस पर, मोबाइल डेटा पर नहीं।</string>
+    <string name="settings_fast_zap_desc">अगले चैनल पहले से तैयार रहते हैं। थोड़ा ज़्यादा डेटा लगता है।</string>
     <string name="settings_fast_zap_auto">ऑटो</string>
     <string name="settings_fast_zap_on">चालू</string>
     <string name="settings_fast_zap_off">बंद</string>
     <string name="settings_number_wait">चैनल नंबर का इंतज़ार</string>
-    <string name="settings_number_wait_desc">नंबर टाइप करने पर अगले अंक का कितनी देर इंतज़ार हो। OK दबाते ही चैनल बदल जाता है।</string>
+    <string name="settings_number_wait_desc">अगला अंक दबाने का समय। OK दबाते ही चैनल बदल जाता है।</string>
     <string name="settings_number_wait_1_5">1.5 सेकंड</string>
     <string name="settings_number_wait_3">3 सेकंड</string>
     <string name="settings_number_wait_5">5 सेकंड</string>
@@ -36,11 +32,10 @@
     <string name="autostart_permission_message">TV चालू होने पर JTV खुले, इसके लिए एक अनुमति चाहिए। अगली स्क्रीन पर \"दूसरे ऐप्स के ऊपर दिखाएं\" में JTV को चालू करें, फिर Back दबाएं।</string>
     <string name="autostart_open_settings">सेटिंग्स खोलें</string>
     <string name="settings_open_on_start">TV चालू होने पर खोलें</string>
-    <string name="settings_open_on_start_desc">TV या बॉक्स चालू होते ही JTV अपने आप खुल जाएगा। सीधे चैनल पर आने के लिए \"ऐप खुलने पर\" में पिछला चैनल चुनें।</string>
+    <string name="settings_open_on_start_desc">सीधे चैनल पर आने के लिए \"ऐप खुलने पर\" में पिछला चैनल भी चुनें।</string>
     <string name="settings_open_on_start_boot">बॉक्स स्टार्ट होने पर</string>
     <string name="settings_open_on_start_wake">स्टैंडबाय के बाद भी</string>
     <string name="settings_open_on_start_needs">JTV के लिए \"दूसरे ऐप्स के ऊपर दिखाएं\" चालू करें (सेटिंग्स → ऐप्स → खास ऐप एक्सेस)। अगर TV में यह सेटिंग नहीं है, तो कंप्यूटर से एक बार चलाएं: adb shell appops set %1$s SYSTEM_ALERT_WINDOW allow</string>
-    <string name="settings_app_language_desc">ऐप के शब्द किस भाषा में हों</string>
 
     <!-- Picture and sound -->
     <string name="settings_quality">पिक्चर क्वालिटी</string>
@@ -63,16 +58,14 @@
     <string name="settings_lang_or">ओड़िया</string>
     <string name="settings_lang_as">असमिया</string>
     <string name="settings_picture_size">पिक्चर का साइज़</string>
-    <string name="settings_size_fit">स्क्रीन में फ़िट (डिफ़ॉल्ट)</string>
+    <string name="settings_size_fit">स्क्रीन में फ़िट</string>
     <string name="settings_size_fit_short">स्क्रीन में फ़िट</string>
     <string name="settings_size_fill">खींचें / पूरी स्क्रीन</string>
     <string name="settings_size_zoom">ज़ूम (काली पट्टियाँ हटाएँ)</string>
     <string name="settings_size_4_3">4:3</string>
     <string name="settings_size_16_9">16:9</string>
-    <string name="settings_size_stretch_width">चौड़ाई तक खींचें</string>
-    <string name="settings_size_stretch_height">ऊँचाई तक खींचें</string>
-    <string name="settings_buffer">बिना रुकावट चलना</string>
-    <string name="settings_buffer_desc">ज़्यादा स्मूद करने पर ज़्यादा मेमोरी लगती है</string>
+    <string name="settings_buffer">बफ़रिंग</string>
+    <string name="settings_buffer_desc">ज़्यादा रखने पर स्मूद चलता है, पर ज़्यादा मेमोरी लगती है</string>
     <string name="settings_buffer_30">डेटा बचत (30 सेकंड)</string>
     <string name="settings_buffer_60">बीच का (60 सेकंड)</string>
     <string name="settings_buffer_90">स्मूद (90 सेकंड)</string>
@@ -81,17 +74,14 @@
         <item quantity="one">%d सेकंड</item>
         <item quantity="other">%d सेकंड</item>
     </plurals>
-    <string name="settings_pip">ऐप छोड़ने पर छोटी विंडो में चलाएँ</string>
-    <string name="settings_pip_desc">चैनल एक छोटी विंडो में चलता रहता है</string>
+    <string name="settings_pip">छोटी विंडो में चलता रहे</string>
     <string name="settings_remote">रिमोट के बटन</string>
-    <string name="settings_remote_desc">चुनें कि रिमोट का हर बटन क्या करे</string>
 
     <!-- Programme guide -->
-    <string name="settings_guide_desc">तस्वीरें और अभी व बाद के प्रोग्राम दिखाएँ। बंद करने पर कम डेटा लगता है।</string>
+    <string name="settings_guide_desc">तस्वीरें और समय दिखाएँ। बंद करने पर कम डेटा लगता है।</string>
     <string name="settings_guide_source">गाइड कहाँ से आए</string>
     <string name="settings_change">बदलें</string>
     <string name="settings_guide_update">गाइड अभी अपडेट करें</string>
-    <string name="settings_guide_status_idle">अपडेट करें</string>
     <string name="settings_guide_status_downloading">डाउनलोड हो रहा है…</string>
     <string name="settings_guide_status_extracting">खुल रहा है…</string>
     <string name="settings_guide_status_parsing">पढ़ रहा है…</string>
@@ -99,25 +89,22 @@
     <string name="settings_web_address">वेब पता</string>
 
     <!-- Channels -->
-    <string name="settings_group_languages">एक चैनल की सभी भाषाएँ साथ रखें</string>
+    <string name="settings_group_languages">सभी भाषाएँ एक साथ</string>
     <string name="settings_group_languages_desc">हर चैनल एक बार दिखेगा; देखते समय भाषा चुनें</string>
     <string name="settings_hide_not_in_plan">जो चैनल मेरे प्लान में नहीं हैं, उन्हें छिपाएँ</string>
-    <string name="settings_hide_not_in_plan_desc">पैसे वाले ऐड-ऑन चैनल और वे चैनल छिपाता है जिन्हें Jio ने आपके प्लान से बाहर बताया</string>
+    <string name="settings_hide_not_in_plan_desc">पेड ऐड-ऑन और जो Jio ने प्लान में नहीं बताए</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">सेटिंग्स और फ़ेवरेट का बैकअप लें</string>
-    <string name="settings_backup_save_desc">Downloads में सेव होता है, ऐप दोबारा डालने के बाद वापस लाने के लिए</string>
+    <string name="settings_backup_save_desc">Downloads में फ़ाइल सेव होती है</string>
     <string name="settings_backup_restore">बैकअप वापस लाएँ</string>
-    <string name="settings_backup_restore_value">वापस लाएँ</string>
-    <string name="settings_backup_restore_desc">आपकी सेटिंग्स वापस लाता है और फ़ेवरेट जोड़ता है</string>
 
     <!-- Devices -->
     <string name="settings_device_name">इस डिवाइस का नाम</string>
-    <string name="settings_device_pair">दूसरे डिवाइस से सिंक करें</string>
+    <string name="settings_device_pair">डिवाइस जोड़ें</string>
     <string name="settings_device_pair_desc">उसी Wi-Fi पर फ़ोन, टैबलेट या TV के साथ फ़ेवरेट शेयर करें</string>
     <string name="settings_device_forget">हटाएँ</string>
     <string name="settings_device_auto">फ़ेवरेट अपने-आप सिंक करें</string>
-    <string name="settings_device_auto_desc">एक डिवाइस पर बदलाव बाकी पर भी दिखेंगे</string>
     <string name="settings_device_sync_now">अभी सिंक करें</string>
     <string name="settings_device_sync">सिंक</string>
     <string name="settings_forget_title">%s को हटाएँ?</string>
@@ -127,23 +114,18 @@
     <string name="settings_hw">हार्डवेयर डिकोडर</string>
     <string name="settings_hw_desc">ज़्यादातर TV पर चालू रखें। अगले चैनल से लागू होगा।</string>
     <string name="settings_tunnel">टनलिंग</string>
-    <string name="settings_tunnel_desc">अगर पिक्चर रुक जाए या काली हो जाए तो बंद रखें। अगले चैनल से लागू होगा।</string>
+    <string name="settings_tunnel_desc">पिक्चर रुक जाए या काली हो जाए तो बंद करें</string>
 
     <!-- Account -->
     <string name="settings_number">फ़ोन नंबर</string>
-    <string name="settings_number_desc">वह Jio नंबर जिससे यह डिवाइस साइन इन है।</string>
     <string name="settings_method">लॉग इन का तरीका</string>
     <string name="settings_method_server">अपना सर्वर</string>
     <string name="settings_method_jtv">एक्सेस कोड</string>
     <string name="settings_method_jio">Jio नंबर</string>
     <string name="settings_method_no_server">सर्वर का पता नहीं डाला गया</string>
-    <string name="settings_method_desc">यह डिवाइस कैसे लॉग इन करे, बदलें</string>
-    <string name="settings_refresh">सर्वर से ताज़ा करें</string>
+    <string name="settings_refresh">लॉग इन और चैनल ताज़ा करें</string>
     <string name="settings_refreshing">ताज़ा हो रहा है…</string>
-    <string name="settings_refresh_value">ताज़ा करें</string>
-    <string name="settings_refresh_desc">नया लॉग इन और चैनल लिस्ट लाएँ</string>
     <string name="settings_signout">लॉग आउट</string>
-    <string name="settings_signout_desc">इस डिवाइस से आपका लॉग इन हटा देता है</string>
     <string name="settings_signout_title">लॉग आउट करें?</string>
     <string name="settings_signout_message">देखने के लिए आपको फिर से लॉग इन करना होगा।</string>
     <string name="settings_change_method_title">लॉग इन का तरीका बदलें?</string>
@@ -155,7 +137,6 @@
     <string name="settings_update">अपडेट देखें</string>
     <string name="settings_update_checking">देख रहे हैं…</string>
     <string name="settings_update_ready">वर्ज़न %s तैयार है</string>
-    <string name="settings_update_check_now">अभी देखें</string>
     <string name="settings_update_downloading">अपडेट डाउनलोड हो रहा है</string>
     <string name="settings_update_available_desc">क्या नया है देखने और इंस्टॉल करने के लिए चुनें</string>
     <string name="settings_update_title">अपडेट आया है</string>
@@ -171,9 +152,6 @@
 
     <!-- Lists, pickers, key hints -->
     <string name="settings_selected">चुना हुआ</string>
-    <string name="settings_hint_ok_key">OK</string>
-    <string name="settings_hint_change">बदलें</string>
-    <string name="settings_hint_close">सेटिंग्स बंद करें</string>
 
     <!-- ───── Accent colours ───── -->
     <string name="accent_white">सादा</string>
@@ -248,7 +226,6 @@
     <string name="remote_section_actions">हर काम के बटन</string>
     <string name="remote_not_set">सेट नहीं</string>
     <string name="remote_note">वापस, OK और तीर वाले बटन का काम नहीं बदलता। रिमोट के प्रकार वाले प्रोफ़ाइल OK को दबाकर रखने का काम अब भी दे सकते हैं। आवाज़ के बटन और गेम कंट्रोलर के बटन पर भी काम सेट कर सकते हैं; बिना काम वाला आवाज़ का बटन आवाज़ ही बदलेगा।</string>
-    <string name="remote_hint_back">वापस जाएँ</string>
     <string name="remote_reset_title">रिमोट के बटन पहले जैसे करें?</string>
     <string name="remote_reset_message">हर बटन सामान्य Android TV रिमोट जैसा हो जाएगा।</string>
     <string name="remote_reset_confirm">पहले जैसा करें</string>
@@ -352,9 +329,7 @@
     <string name="device_phone">फ़ोन</string>
     <string name="device_tablet">टैबलेट</string>
     <string name="settings_channel_view">चैनल दृश्य</string>
-    <string name="settings_channel_view_desc">चैनल सूची में दिखें या कार्ड के ग्रिड में</string>
     <string name="settings_categories">कैटेगरी</string>
-    <string name="settings_categories_desc">कौन सी कैटेगरी दिखें और किस क्रम में, यह चुनें</string>
     <string name="categories_intro">किसी कैटेगरी पर OK दबाकर उसे दिखाएँ, छिपाएँ या खिसकाएँ। सभी चैनल हमेशा दिखेगा।</string>
     <string name="categories_shown">दिख रही है</string>
     <string name="categories_hidden">छिपी है</string>
@@ -368,14 +343,13 @@
 
     <!-- Channel languages -->
     <string name="settings_channel_languages">चैनल भाषाएं</string>
-    <string name="settings_channel_languages_desc">चुनें कि ऐप में किन भाषाओं के चैनल दिखाई दें</string>
     <string name="channel_languages_intro">चुनें कि सभी श्रेणियों और चैनलों में कौन सी भाषाएं दिखाई दें।</string>
-    <string name="channel_languages_all_shown">सभी भाषाएं दिख रही हैं</string>
+    <string name="channel_languages_all_shown">सब दिख रही हैं</string>
     <string name="channel_languages_n_hidden">%d छिपी हैं</string>
     <string name="channel_languages_show_all">सभी दिखाएं</string>
     <string name="channel_languages_hide_all">सभी छिपाएं</string>
-    <string name="settings_browser_style">चैनल ब्राउज़र</string>
-    <string name="settings_browser_style_desc">देखते समय बाएँ दबाने पर खुलने वाली सूची</string>
+    <string name="settings_browser_style">चैनल लिस्ट का रूप</string>
+    <string name="settings_browser_style_desc">देखते समय बाएँ दबाने पर खुलती है</string>
     <string name="settings_browser_panel">किनारे पर लिस्ट</string>
     <string name="settings_browser_strip">नीचे तस्वीरें</string>
 
@@ -385,9 +359,7 @@
 
     <!-- Simple / Advanced mode -->
     <string name="settings_mode">मोड</string>
-    <string name="settings_mode_desc">आसान मोड में आपके फ़ेवरेट एक ही लिस्ट में, कम बटन और सेटिंग्स के साथ</string>
-    <string name="mode_simple">आसान</string>
-    <string name="mode_advanced">एडवांस्ड</string>
+    <string name="settings_mode_desc">आपके फ़ेवरेट एक ही लिस्ट में, कम बटन के साथ</string>
     <plurals name="custom_playlist_count">
         <item quantity="one">%1$d चैनल</item>
         <item quantity="other">%1$d चैनल</item>
@@ -396,17 +368,15 @@
     <string name="custom_playlist_channel_gone">यह चैनल अब आपकी प्लेलिस्ट में नहीं है।</string>
     <string name="playlists_section">प्लेलिस्ट</string>
     <string name="playlist_jiotv">JioTV</string>
-    <string name="playlist_jiotv_on_desc">Jio चैनल, गाइड और रीप्ले। सिर्फ़ अपनी प्लेलिस्ट के लिए बंद करें</string>
-    <string name="playlist_jiotv_off_desc">बंद। Jio चैनल जोड़ने के लिए चालू करें और साइन इन करें; आपकी प्लेलिस्ट बनी रहेंगी</string>
     <string name="playlist_off">बंद</string>
     <string name="playlist_needs_password">पासवर्ड चाहिए</string>
     <string name="playlist_failed_short">लोड नहीं हुई</string>
     <string name="playlist_add">प्लेलिस्ट जोड़ें</string>
-    <string name="playlist_add_desc">M3U लिंक या Xtream लॉगिन, अपने अलग सेक्शन में</string>
+    <string name="playlist_add_desc">M3U लिंक या Xtream लॉगिन</string>
     <string name="playlist_web">फ़ोन या PC से जोड़ें</string>
-    <string name="playlist_web_desc">रिमोट की जगह फ़ोन या कंप्यूटर पर लिंक लिखें</string>
+    <string name="playlist_web_desc">रिमोट की जगह वहाँ लिंक लिखें</string>
     <string name="settings_auto_update">अपने आप अपडेट</string>
-    <string name="settings_auto_update_desc">JTV से बाहर जाने पर नया वर्ज़न अपने आप इंस्टॉल हो, ताकि कोई शो बीच में न कटे। पहली बार एक बार पूछा जाएगा।</string>
+    <string name="settings_auto_update_desc">JTV से बाहर जाने पर इंस्टॉल होता है। पहली बार पूछा जाएगा।</string>
     <string name="playlist_reload">प्लेलिस्ट फिर से लोड करें</string>
     <string name="playlist_reload_desc">आपकी प्लेलिस्ट कितनी बार फिर से डाउनलोड हो, JTV खुला रहने पर भी। जो चैनल चलना बंद करे, उसकी प्लेलिस्ट तुरंत फिर से लोड होती है।</string>
     <string name="playlist_reload_12h">हर 12 घंटे</string>
@@ -447,4 +417,9 @@
     <string name="home_no_sources_title">अपनी पहली प्लेलिस्ट जोड़ें</string>
     <string name="home_no_sources_desc">यहाँ रिमोट से या अपने फ़ोन से M3U लिंक या Xtream लॉगिन जोड़ें। या JioTV चालू करें।</string>
     <string name="home_turn_on_jiotv">JioTV चालू करें</string>
+    <string name="settings_simple_mode">आसान मोड</string>
+    <string name="settings_section_advanced">एडवांस्ड</string>
+    <string name="playlist_jiotv_desc">बंद करने पर सिर्फ़ आपकी प्लेलिस्ट दिखेंगी</string>
+    <string name="settings_fast_zap_long">देखते समय ऊपर और नीचे वाले चैनल पहले से तैयार रहते हैं, ताकि चैनल जल्दी बदले। ऑटो: सिर्फ़ ज़्यादा मेमोरी वाले डिवाइस पर, मोबाइल डेटा पर नहीं।</string>
+    <string name="settings_open_on_start_blocked">JTV अभी अपने आप नहीं खुल सकता: अनुमति देने के लिए इसे फिर चुनें</string>
 </resources>

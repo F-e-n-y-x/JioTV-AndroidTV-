@@ -12,13 +12,14 @@ import androidx.compose.ui.text.font.FontWeight
 import com.fenyx.jtv.R
 
 /**
- * Colour tokens. The page's own colour comes from the show on it (ShowTint.kt), so fills ([s1], [s2], [line])
- * and quieter text ([t2], [t3]) are see-through steps of [tx] that sit on any page colour.
+ * Colour tokens. The page ([bg]) is black, or white in the light theme, on every screen; panels, sheets and bars
+ * lying on it are [panel]. Fills ([s1], [s2], [line]) and quieter text ([t2], [t3]) are see-through steps of [tx].
  */
 @Immutable
 data class JtvColors(
     val isDark: Boolean,
     val bg: Color,
+    val panel: Color,
     val s1: Color,
     val s2: Color,
     val line: Color,
@@ -35,15 +36,15 @@ data class JtvColors(
 
 val JtvDark = JtvColors(
     isDark = true,
-    bg = Color(0xFF111113), s1 = Color(0x14ECECEE), s2 = Color(0x24ECECEE), line = Color(0x2EECECEE),
-    tx = Color(0xFFECECEE), t2 = Color(0xBDECECEE), t3 = Color(0x99ECECEE),
-    inv = Color(0xFFECECEE), invTx = Color(0xFF111113),
+    bg = Color(0xFF000000), panel = Color(0xFF161616), s1 = Color(0x1AF2F2F2), s2 = Color(0x2EF2F2F2), line = Color(0x2EF2F2F2),
+    tx = Color(0xFFF2F2F2), t2 = Color(0xBDF2F2F2), t3 = Color(0x99F2F2F2),
+    inv = Color(0xFFF2F2F2), invTx = Color(0xFF000000),
     acc = Color(0xFFF5F5F7), accTx = Color(0xFF141414), plate = Color(0xFF202024), error = Color(0xFFF2726B),
 )
 
 val JtvLight = JtvColors(
     isDark = false,
-    bg = Color(0xFFF2F2F4), s1 = Color(0x0F141416), s2 = Color(0x1C141416), line = Color(0x26141416),
+    bg = Color(0xFFFFFFFF), panel = Color(0xFFF3F3F3), s1 = Color(0x0F141416), s2 = Color(0x1C141416), line = Color(0x26141416),
     tx = Color(0xFF141416), t2 = Color(0xC7141416), t3 = Color(0xA8141416),
     inv = Color(0xFF141416), invTx = Color(0xFFFFFFFF),
     acc = Color(0xFF141416), accTx = Color(0xFFFFFFFF), plate = Color(0xFF1B1B1F), error = Color(0xFFC4332B),

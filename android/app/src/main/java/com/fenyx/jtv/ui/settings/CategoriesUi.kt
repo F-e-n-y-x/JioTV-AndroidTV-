@@ -68,7 +68,7 @@ internal fun CategoriesScreen(modifier: Modifier, groups: List<String>, onTab: (
                 StageLine(
                     "${i + 1}  ${label(key)}", { picked = key },
                     if (key == (focusKey ?: rows.firstOrNull())) Modifier.focusRequester(focus) else Modifier,
-                    value = stringResource(if (shown) R.string.categories_shown else R.string.categories_hidden),
+                    value = stringResource(if (shown) R.string.categories_shown else R.string.categories_hidden), more = true,
                 )
             }
         }

@@ -1,8 +1,12 @@
 package com.fenyx.jtv.ui.main
 
+import com.fenyx.jtv.ui.stage.StageIcons
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import com.fenyx.jtv.ui.stage.stagePlate
 import com.fenyx.jtv.ui.stage.StageShape
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.focusRequester
@@ -14,7 +18,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,14 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,19 +48,23 @@ enum class PhoneTab { Live, Guide, Search, Settings }
 /** Simple mode (Settings → Mode), or JioTV turned off (the guide is Jio's): the tab bars leave out Guide. */
 val LocalSimpleMode = androidx.compose.runtime.compositionLocalOf { false }
 
-/** The four sections with their icons, for the phone bar and the tablet rail. */
-@Composable
-private fun tabItems(): List<Triple<PhoneTab, String, androidx.compose.ui.graphics.vector.ImageVector>> = listOf(
-    Triple(PhoneTab.Live, stringResource(R.string.nav_live_tv), Icons.Filled.Home),
-    Triple(PhoneTab.Guide, stringResource(R.string.nav_guide), Icons.Filled.DateRange),
-    Triple(PhoneTab.Search, stringResource(R.string.nav_search), Icons.Filled.Search),
-    Triple(PhoneTab.Settings, stringResource(R.string.nav_settings), Icons.Filled.Settings),
-).filter { !LocalSimpleMode.current || it.first != PhoneTab.Guide }
+private class TabItem(val tab: PhoneTab, val label: String, val icon: ImageVector, val iconOn: ImageVector)
 
+/** The four sections with their icons (outlined, filled when current), for the phone bar and the tablet rail. */
+@Composable
+private fun tabItems(): List<TabItem> = listOf(
+    TabItem(PhoneTab.Live, stringResource(R.string.nav_live_tv), StageIcons.LiveTv, StageIcons.LiveTvFilled),
+    TabItem(PhoneTab.Guide, stringResource(R.string.nav_guide), StageIcons.CalendarToday, StageIcons.CalendarTodayFilled),
+    TabItem(PhoneTab.Search, stringResource(R.string.nav_search), Icons.Filled.Search, Icons.Filled.Search),
+    TabItem(PhoneTab.Settings, stringResource(R.string.nav_settings), StageIcons.Settings, StageIcons.SettingsFilled),
+).filter { !LocalSimpleMode.current || it.tab != PhoneTab.Guide }
+
+/** Same black as the page, set off by one thin line; the current section is white and filled, the rest quiet. */
 @Composable
 fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
-    Row(Modifier.fillMaxWidth().stagePlate()) {
-        tabItems().forEach { (tab, label, icon) -> NavItem(label, icon, tab == selected, Modifier.weight(1f).height(PhoneBottomBarHeight)) { onSelect(tab) } }
+    val line = Jtv.colors.line
+    Row(Modifier.fillMaxWidth().background(Jtv.colors.bg).drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) }) {
+        tabItems().forEach { t -> NavItem(t, t.tab == selected, Modifier.weight(1f).height(PhoneBottomBarHeight)) { onSelect(t.tab) } }
     }
 }
 
@@ -95,23 +99,26 @@ val TabletRailWidth = 80.dp
 /** Tablet: the same four tabs as the phone bar, down the left side. */
 @Composable
 fun TabletNavRail(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.width(TabletRailWidth).fillMaxHeight().stagePlate().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        tabItems().forEach { (tab, label, icon) -> NavItem(label, icon, tab == selected, Modifier.fillMaxWidth().height(64.dp)) { onSelect(tab) } }
+    val line = Jtv.colors.line
+    Column(
+        modifier.width(TabletRailWidth).fillMaxHeight().background(Jtv.colors.bg)
+            .drawBehind { val w = 1.dp.toPx(); drawRect(line, topLeft = Offset(size.width - w, 0f), size = Size(w, size.height)) }.padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tabItems().forEach { t -> NavItem(t, t.tab == selected, Modifier.fillMaxWidth().height(64.dp)) { onSelect(t.tab) } }
     }
 }
 
-/** Icon over its name; the current one is white with a soft pill behind the icon. */
+/** Icon over its name. */
 @Composable
-private fun NavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, current: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun NavItem(item: TabItem, current: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val c = Jtv.colors
     JtvClickable(onClick, modifier.semantics { this.selected = current }, shape = StageShape.Row) { focused ->
-        val fg = if (focused) c.invTx else if (current) c.tx else c.t2
+        val fg = if (focused) c.invTx else if (current) c.tx else c.t3
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(52.dp, 28.dp).background(if (current && !focused) c.s2 else Color.Transparent, StageShape.Round), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
-            }
-            Text(label, style = textStyle(12.sp, if (current) FontWeight.Bold else FontWeight.Medium), color = fg, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp))
+            Icon(if (current) item.iconOn else item.icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
+            Text(item.label, style = textStyle(12.sp, if (current) FontWeight.Bold else FontWeight.Medium), color = fg, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp))
         }
     }
 }

@@ -1,0 +1,5 @@
+# The generated profile (src/release) was recorded on the old pages: compile the new ones ahead of time too.
+HSPLcom/fenyx/jtv/ui/stage/**->**(**)**
+HSPLcom/fenyx/jtv/ui/main/**->**(**)**
+HSPLcom/fenyx/jtv/ui/player/**->**(**)**
+Lcom/fenyx/jtv/ui/stage/**;

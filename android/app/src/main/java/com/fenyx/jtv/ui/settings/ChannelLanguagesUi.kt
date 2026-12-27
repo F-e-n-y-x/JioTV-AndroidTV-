@@ -78,7 +78,7 @@ internal fun ChannelLanguagesScreen(
                         )
                     },
                     if (i == 0) Modifier.focusRequester(focus) else Modifier,
-                    value = stringResource(if (isShown) R.string.categories_shown else R.string.categories_hidden),
+                    on = isShown,
                     hint = pluralStringResource(R.plurals.common_channel_count, count, count),
                 )
             }

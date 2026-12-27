@@ -1,6 +1,5 @@
 package com.fenyx.jtv.ui.player
 
-import com.fenyx.jtv.ui.stage.stageBackground
 import com.fenyx.jtv.ui.stage.stagePlate
 import com.fenyx.jtv.ui.stage.StageShape
 import com.fenyx.jtv.data.shownNo
@@ -484,6 +483,7 @@ fun TvPlayerScreen(
                 if (!w.isPlaceholder && !w.isLive && !vodItem && replayRef.value == null) vodItem = true
             }
             override fun onRenderedFirstFrame() {
+                com.fenyx.jtv.data.StreamFirst.end()
                 zapT.log(android.os.SystemClock.elapsedRealtime())
             }
             override fun onPlaybackStateChanged(state: Int) {
@@ -595,6 +595,7 @@ fun TvPlayerScreen(
         // right after it starts. NOTE: `quality` is deliberately NOT a key here — it does not change
         // the stream URL, only track selection, which the separate effect below applies live.
         if (ch != null && prefsLoaded) {
+            com.fenyx.jtv.data.StreamFirst.begin()
             if (cu == null) zapT.apply {
                 reload = this.ch == ch.channelNumber.toString() && open.not() && t0 != 0L
                 t0 = android.os.SystemClock.elapsedRealtime(); url = 0L; prep = 0L; ready = 0L; keys = 0L
@@ -1712,12 +1713,12 @@ fun TvPlayerScreen(
         pagePlayer -> VideoBox.TopWide
         else -> VideoBox.Fill
     }
-    // Under the page players: the colour of the show being watched, like every other page.
-    val pageTint = com.fenyx.jtv.ui.stage.rememberShowTint(com.fenyx.jtv.ui.stage.StageGround.lastPicture, if (phonePortrait) JtvDark else appColors)
+    // The phone page stays dark, the tablet page follows the app theme.
+    val pageColour = (if (phonePortrait) JtvDark else appColors).bg
     val rootFrame = when {
         inPip -> Modifier.fillMaxSize().background(Color.Black)
         // The tablet page follows the app theme, the phone page stays dark.
-        !mini -> Modifier.fillMaxSize().then(if (tabletPage || phonePortrait) Modifier.stageBackground(pageTint) else Modifier.background(Color.Black))
+        !mini -> Modifier.fillMaxSize().then(if (tabletPage || phonePortrait) Modifier.background(pageColour) else Modifier.background(Color.Black))
         card -> Modifier.width(MiniCardWidth)
             .offset { androidx.compose.ui.unit.IntOffset(miniDrag.x.toInt(), miniDrag.y.toInt()) }
             .clip(StageShape.Row).stagePlate()
@@ -2028,8 +2029,6 @@ fun TvPlayerScreen(
             // so it is never recreated; only its box changes (layout phase). Everything else draws over it.
             VideoSurface(exoPlayer, resizeMode, Modifier.videoBox(videoMode).pipSourceRect(activity, enabled = !isTv && !inPip), currentChannel,
                 keepScreenOn = !userPaused && playbackError == null && !replayEnded)
-
-            PlayerGround(epg, currentChannel)
 
             val name = currentChannel?.name
             val buffering = isBuffering && playbackError == null

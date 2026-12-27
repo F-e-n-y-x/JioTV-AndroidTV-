@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Dark, full-screen theme for a TV app. The window background matches the app's own background
-         (TvDarkBackground #0D1117), NOT pure black — otherwise any area the Compose UI doesn't cover
-         (e.g. the region left when the on-screen keyboard opens) shows as a black bar against the navy
-         UI. A dark window background still prevents the cold-start white flash. -->
+    <!-- Dark, full-screen theme for a TV app. The window has the page's own black, so what Compose doesn't cover
+         (behind the on-screen keyboard, the first frame) looks the same and nothing flashes white. -->
     <style name="Theme.JioTVGoTV" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#FF0D1117</item>
-        <item name="android:colorBackground">#FF0D1117</item>
+        <item name="android:windowBackground">#FF000000</item>
+        <item name="android:colorBackground">#FF000000</item>
     </style>
 </resources>

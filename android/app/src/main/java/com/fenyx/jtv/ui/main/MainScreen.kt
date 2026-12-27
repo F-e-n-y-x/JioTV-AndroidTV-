@@ -472,10 +472,13 @@ fun MainScreen(
         2 -> com.fenyx.jtv.ui.settings.WebSetupDialog(onDismiss = { addSource = 0 })
     }
 
+    // The list is sorted and filtered off the main thread: channels are here, this category's aren't yet.
+    // Without this the page flashed "No channels in this category" at every start.
+    val listPending = allChannels.isNotEmpty() && (displayChannels.isEmpty() || (categories.firstOrNull { it.key == group }?.count ?: 0) > 0)
     val listContent: @Composable () -> Unit = {
         when {
             gridPref == null -> {}
-            isLoading && shown.isEmpty() -> CenterMessage { CircularProgressIndicator(color = c.acc) ; Spacer(Modifier.height(14.dp)); Text(stringResource(R.string.home_loading_channels), style = textStyle(16.sp), color = c.t2) }
+            (isLoading || listPending) && shown.isEmpty() -> CenterMessage { CircularProgressIndicator(color = c.acc) ; Spacer(Modifier.height(14.dp)); Text(stringResource(R.string.home_loading_channels), style = textStyle(16.sp), color = c.t2) }
             error != null && shown.isEmpty() -> CenterMessage {
                 Text(error ?: "", style = textStyle(17.sp), color = c.tx, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))

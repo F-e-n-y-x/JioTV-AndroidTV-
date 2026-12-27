@@ -39,7 +39,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,7 +82,7 @@ import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.groupLabel
 import com.fenyx.jtv.ui.main.languageLabel
 
-// "Stage": the show's own picture carries the screen. The page takes its colour from that picture, text sits
+// "Stage": the show's own picture carries the screen. The page is plain black, text sits
 // beside it (Jio's pictures have the show's title drawn in, so nothing is laid over them), and the only
 // highlight is white.
 
@@ -143,20 +142,20 @@ internal fun Modifier.fadeLastWord(): Modifier = this
             topLeft = Offset(size.width - w, 0f), size = Size(w, size.height), blendMode = BlendMode.DstIn)
     }
 
-/** Paints the page in the show's colour (read while drawing: a fade recomposes nothing). */
-internal fun Modifier.stageBackground(tint: State<Color>): Modifier = drawBehind { drawRect(tint.value) }
-
 /**
  * The show's picture, melting into the page on its left and bottom edges. The left fade is short: titles
  * drawn into the picture often start right at that edge.
  */
 @Composable
 internal fun StageArt(
-    url: String?, logoUrl: String?, tint: State<Color>, modifier: Modifier,
+    url: String?, logoUrl: String?, modifier: Modifier,
     /** Edge to edge (phone): nothing beside it, so only the bottom fades, and there is no clock on it. */
     fullWidth: Boolean = false,
+    /** The small guide picture: titles drawn into it land right under the clock, so its whole top goes dark. */
+    darkTop: Boolean = false,
 ) {
     val ctx = LocalContext.current
+    val t = Jtv.colors.bg
     if (url == null) {
         if (logoUrl != null) Box(modifier, contentAlignment = Alignment.Center) {
             BareLogo(logoUrl, Modifier.fillMaxWidth(0.42f).fillMaxHeight(0.5f), Alignment.Center)
@@ -168,10 +167,10 @@ internal fun StageArt(
         model = req, contentDescription = null, contentScale = ContentScale.Crop,
         modifier = modifier.drawWithContent {
             drawContent()
+            if (darkTop) drawRect(Brush.verticalGradient(0f to t, 0.55f to t.copy(alpha = 0.92f), 1f to t.copy(alpha = 0f), endY = 78.dp.toPx()), size = Size(size.width, 78.dp.toPx()))
             // The clock sits on the picture's top right corner.
             if (!fullWidth) drawRect(Brush.radialGradient(0f to Color.Black.copy(alpha = 0.72f), 0.5f to Color.Black.copy(alpha = 0.42f), 1f to Color.Transparent,
                 center = Offset(size.width - 66.dp.toPx(), 34.dp.toPx()), radius = 150.dp.toPx()))
-            val t = tint.value
             val clear = t.copy(alpha = 0f)
             val w = size.width * 0.12f
             if (!fullWidth) drawRect(
