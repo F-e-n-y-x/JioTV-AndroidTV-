@@ -967,6 +967,8 @@ fun TvPlayerScreen(
     // Keyed on each load (streamRefreshTrigger) so every new file gets its own start seek + end timer.
     LaunchedEffect(vodItem, playingChannel, streamRefreshTrigger) {
         if (!vodItem) return@LaunchedEffect
+        // Only Jio's: a file in an own playlist isn't cut to that playlist's guide.
+        if (playingChannel?.let { com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) } == true) return@LaunchedEffect
         val ids = listOfNotNull(playingChannel?.id, currentChannel?.id).distinct()
         if (ids.isEmpty() || vm == null) return@LaunchedEffect
         ids.forEach { vm.fetchNativeEpgIfMissing(it) }

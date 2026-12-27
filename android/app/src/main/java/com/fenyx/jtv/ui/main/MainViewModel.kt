@@ -550,6 +550,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fetchingEpgChannels.add(channelId)
             viewModelScope.launch {
                 try {
+                    // Own playlists: their guide file, off the permits (its first download can take a minute).
+                    if (com.fenyx.jtv.data.CustomPlaylist.isCustom(channelId)) {
+                        val programs = com.fenyx.jtv.data.PlaylistGuide.programs(getApplication(), channelId)
+                        if (programs.isNotEmpty()) queueEpg(channelId, programs)
+                        return@launch
+                    }
                     epgFetchSemaphore.withPermit {
                         var programs = epgRepository.getNativeEpgForChannel(channelId)
                         // Jio's "today" (offset 0) lags for hours after midnight and ends before now;
