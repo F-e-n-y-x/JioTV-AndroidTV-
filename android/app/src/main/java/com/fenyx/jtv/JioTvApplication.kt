@@ -62,7 +62,7 @@ class JioTvApplication : Application(), ImageLoaderFactory {
             }
             .diskCache {
                 DiskCache.Builder()
-                    .maxSizeBytes(64L * 1024 * 1024) // 64 MB disk cache (channel logos rarely change)
+                    .maxSizeBytes(128L * 1024 * 1024) // logos + show pictures (~250 KB each)
                     .directory(cacheDir.resolve("image_cache"))
                     .build()
             }

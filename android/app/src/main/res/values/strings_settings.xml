@@ -87,7 +87,7 @@
     <string name="settings_remote_desc">Choose what each button on your remote does</string>
 
     <!-- Programme guide -->
-    <string name="settings_guide_desc">Show what\'s on now and later</string>
+    <string name="settings_guide_desc">Show pictures and what\'s on now and later. Off uses less data.</string>
     <string name="settings_guide_source">Guide source</string>
     <string name="settings_change">Change</string>
     <string name="settings_guide_update">Update the guide now</string>
@@ -176,6 +176,7 @@
     <string name="settings_hint_close">close settings</string>
 
     <!-- ───── Accent colours ───── -->
+    <string name="accent_white">Neutral</string>
     <string name="accent_amber">Amber</string>
     <string name="accent_purple">Purple</string>
     <string name="accent_blue">Blue</string>

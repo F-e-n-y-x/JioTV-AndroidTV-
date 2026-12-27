@@ -229,7 +229,7 @@ fun TvPlayerScreen(
     // Programme guide: the channel being watched always gets its guide; other rows follow the setting.
     val epgModeState = settingsManager.epgModeFlow.collectAsState(initial = false)
     // TV channel browser: two-pane panel (default) or the old tile strip.
-    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = true)
+    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = false)
     val epg = remember(vm) { EpgSource(vm, epgModeState) }
 
     var quality by remember { mutableStateOf("auto") }

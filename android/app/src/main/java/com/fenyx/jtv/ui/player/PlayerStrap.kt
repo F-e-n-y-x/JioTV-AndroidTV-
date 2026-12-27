@@ -69,6 +69,7 @@ import com.fenyx.jtv.ui.components.NowNext
 import com.fenyx.jtv.ui.components.NumberBlock
 import com.fenyx.jtv.ui.components.SectionLabel
 import com.fenyx.jtv.ui.components.formatTime
+import com.fenyx.jtv.ui.components.formatTimeShort
 import com.fenyx.jtv.ui.components.minutesLeft
 import com.fenyx.jtv.ui.components.nowNext
 import com.fenyx.jtv.ui.components.numberStyle
@@ -80,18 +81,10 @@ import kotlinx.coroutines.delay
 // ───────────────────────── Sizes per form factor ─────────────────────────
 
 @Immutable
-internal data class StrapSizes(
-    val plateW: Dp, val plateH: Dp, val nameSize: TextUnit,
-    val titleSize: TextUnit, val metaSize: TextUnit, val maxW: Dp,
-)
-
-@Immutable
 internal data class TileSizes(val w: Dp, val h: Dp, val plateW: Dp, val plateH: Dp, val numSize: TextUnit, val gap: Dp)
 
-/** maxW = width of the times / Next column on the right. */
-internal val TvStrap = StrapSizes(84.dp, 56.dp, 16.sp, 22.sp, 15.sp, 380.dp)
-
-internal val TvTiles = TileSizes(100.dp, 72.dp, 62.dp, 34.dp, 15.sp, 10.dp)
+/** TV channel cards over the picture: 16:9 pictures of what's on. */
+internal val TvTiles = TileSizes(172.dp, 0.dp, 0.dp, 0.dp, 14.sp, 4.dp)
 internal val TabletTiles = TileSizes(108.dp, 80.dp, 68.dp, 38.dp, 16.sp, 12.dp)
 internal val PhoneLandTiles = TileSizes(88.dp, 64.dp, 54.dp, 30.dp, 14.sp, 8.dp)
 
@@ -143,19 +136,50 @@ internal fun programMeta(p: EpgProgram, language: String?): String {
 
 // ───────────────────────── Info strap ─────────────────────────
 
+/**
+ * TV: the channel on zap, on Info and while browsing. Big number, logo, show and its time, straight on the
+ * darkened foot of the picture ([OverlayFoot]) so the picture itself stays uncovered.
+ */
 @Composable
-internal fun EpgStrap(
-    channel: Channel, epg: EpgSource, s: StrapSizes, modifier: Modifier = Modifier, playing: Boolean = true,
-    timeshift: Timeshift? = null,
-) {
-    val nn = rememberNowNext(epg, channel.id, always = playing)
-    InfoStrap(channel, nn, LocalNow.current, s, modifier, timeshift)
+internal fun StageStrap(channel: Channel, epg: EpgSource, modifier: Modifier = Modifier, timeshift: Timeshift? = null) {
+    val c = Jtv.colors
+    val nn = rememberNowNext(epg, channel.id, always = true)
+    val now = LocalNow.current
+    val cur = nn?.now
+    val num = shownNumber(channel)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (num > 0) {
+            Text(num.toString(), style = numberStyle(50.sp).copy(letterSpacing = (-1.2).sp), color = c.tx, maxLines = 1)
+            Spacer(Modifier.width(18.dp))
+        }
+        com.fenyx.jtv.ui.stage.BareLogo(channel.logoUrl, Modifier.height(52.dp).widthIn(max = 92.dp))
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                JText(cur?.title ?: channel.name, 26.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                if (timeshift != null) BehindLiveTag(timeshift, 15.sp, Modifier.padding(start = 14.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when {
+                    cur == null -> JText(channelSubtitle(channel), 15.sp, color = c.tx.copy(alpha = 0.76f))
+                    isReplaying(cur) -> JText(replayStatus(cur), 15.sp, weight = FontWeight.SemiBold)
+                    else -> com.fenyx.jtv.ui.stage.ShowTime(cur, now, Modifier.width(360.dp), size = 15.sp)
+                }
+                nn?.next?.let { n ->
+                    JText("${formatTimeShort(n.startMs)}  ${n.title}", 15.sp, color = c.tx.copy(alpha = 0.76f), modifier = Modifier.padding(start = 28.dp))
+                }
+            }
+        }
+    }
 }
 
-/**
- * The channel card on zap / Info, full width and two lines tall: logo · "151 Movies Now HD" over the
- * show · times, progress and "Next" on the right. Low and wide so it covers as little picture as possible.
- */
+/** Darkens the foot of the picture under [StageStrap] and the channel cards; clear above them. */
+internal val OverlayFoot = androidx.compose.ui.graphics.Brush.verticalGradient(
+    0f to androidx.compose.ui.graphics.Color(0x000B0B0D), 0.3f to androidx.compose.ui.graphics.Color(0xA60B0B0D),
+    0.6f to androidx.compose.ui.graphics.Color(0xE00B0B0D), 1f to androidx.compose.ui.graphics.Color(0xF50B0B0D),
+)
+
 /**
  * Favourites are numbered 1, 2, 3 in the user's order (issue #7): channel id → position while the
  * player is in Favourites, empty elsewhere. Provided by the player around its overlays.
@@ -169,62 +193,6 @@ internal fun shownNumber(ch: Channel): Int = LocalFavNumbers.current[ch.id] ?: c
 
 /** Channel id → 1-based position in [list]. */
 internal fun positions(list: List<Channel>): Map<String, Int> = list.withIndex().associate { (i, c) -> c.id to i + 1 }
-
-@Composable
-internal fun InfoStrap(
-    channel: Channel, nn: NowNext?, now: Long, s: StrapSizes, modifier: Modifier = Modifier,
-    /** The playing channel's timeshift: "Behind live −02:35" next to the name while behind. */
-    timeshift: Timeshift? = null,
-) {
-    val c = Jtv.colors
-    val cur = nn?.now
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(StrapBg).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ChannelPlate(channel.logoUrl, s.plateW, s.plateH)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val num = shownNumber(channel)
-                if (num > 0) {
-                    JText("$num", s.nameSize, color = c.acc, weight = FontWeight.Bold)
-                    Spacer(Modifier.width(8.dp))
-                }
-                JText(channel.name, s.nameSize, color = if (cur != null) c.t2 else c.tx, weight = FontWeight.SemiBold)
-                if (timeshift != null) BehindLiveTag(timeshift, s.metaSize, Modifier.padding(start = 12.dp))
-            }
-            JText(
-                cur?.title ?: channelSubtitle(channel), if (cur != null) s.titleSize else s.metaSize,
-                weight = if (cur != null) FontWeight.Bold else FontWeight.Normal,
-                color = if (cur != null) c.tx else c.t2, modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        if (cur != null) {
-            Spacer(Modifier.width(24.dp))
-            Column(Modifier.width(s.maxW)) {
-                if (isReplaying(cur)) {
-                    JText(replayStatus(cur), s.metaSize, color = c.tx, weight = FontWeight.SemiBold)
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        JText("${formatTime(cur.startMs)} – ${formatTime(cur.stopMs)}", s.metaSize, color = c.t2, modifier = Modifier.weight(1f, fill = false))
-                        Spacer(Modifier.width(10.dp))
-                        val left = cur.minutesLeft(now)
-                        if (left <= 10) EndsSoonPill(cur.stopMs, fontSize = s.metaSize)
-                        else JText(pluralStringResource(R.plurals.player_min_left, left, left), s.metaSize, color = c.t2)
-                    }
-                    JtvProgress(cur.progress(now), Modifier.fillMaxWidth().padding(vertical = 6.dp))
-                }
-                nn.later.firstOrNull()?.let { p ->
-                    JText(
-                        "${stringResource(R.string.player_next_label)}  ${formatTime(p.startMs)}  ${p.title}",
-                        s.metaSize, color = c.t2,
-                    )
-                }
-            }
-        }
-    }
-}
 
 // ───────────────────────── Tile rail ─────────────────────────
 
@@ -249,6 +217,8 @@ internal fun ChannelRail(
     positional: Boolean = false,
     /** Left on the first tile goes to the last, Right on the last to the first (#82). */
     wrap: Boolean = false,
+    /** TV: tiles are pictures of what's on, from this guide; null = logo tiles. */
+    art: EpgSource? = null,
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (focusIndex - 2).coerceAtLeast(0))
     val target = remember { FocusRequester() }
@@ -277,9 +247,20 @@ internal fun ChannelRail(
         },
         horizontalArrangement = Arrangement.spacedBy(sizes.gap),
         // Room for the focused tile's scale so it isn't clipped.
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+        contentPadding = if (art != null) PaddingValues(horizontal = 48.dp - com.fenyx.jtv.ui.stage.RingRoom) else PaddingValues(horizontal = 4.dp, vertical = 4.dp),
     ) {
         itemsIndexed(channels, key = { _, ch -> ch.id }, contentType = { _, _ -> "tile" }) { i, ch ->
+            if (art != null) {
+                val now = LocalNow.current
+                val url = art.programs(ch.id)?.firstOrNull { it.startMs <= now && now < it.stopMs }?.posterUrl
+                com.fenyx.jtv.ui.stage.StageCard(
+                    channel = ch, number = if (positional) i + 1 else ch.shownNo, art = url, isFavorite = false, isMoving = false,
+                    onClick = { onClick(i) }, onLongClick = { onClick(i) }, playing = ch.id == playingId,
+                    modifier = Modifier.width(sizes.w).then(if (i == focusIndex) Modifier.focusRequester(target) else Modifier)
+                        .onFocusChanged { if (it.isFocused) onFocused(i) },
+                )
+                return@itemsIndexed
+            }
             RailTile(
                 channel = ch,
                 number = if (positional) i + 1 else ch.shownNo,

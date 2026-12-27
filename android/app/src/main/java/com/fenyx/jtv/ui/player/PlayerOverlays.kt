@@ -194,7 +194,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                 NumberEntry(digits, match, miss, Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 27.dp))
             } else if (strapVisible) {
                 Plaque(Modifier.align(Alignment.TopEnd).padding(end = 48.dp, top = 27.dp)) {
-                    JtvClock(now)
+                    com.fenyx.jtv.ui.stage.StageClock(now, onArt = true)
                 }
             }
 
@@ -207,8 +207,21 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                 visible = ov == PlayerOverlay.Banner || strip, enter = fadeInFast, exit = fadeOutFast,
                 modifier = Modifier.align(Alignment.BottomStart),
             ) {
-                Column(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 27.dp)) {
+                Column(Modifier.fillMaxWidth().background(OverlayFoot).padding(top = 72.dp)) {
+                    val strapCh = if (browsing) browseList.getOrNull(ui.browseIndex) ?: d.playing else d.playing
+                    if (strapCh != null) {
+                        val isPlaying = strapCh.id == d.playing?.id
+                        val nums = when {
+                            !browsing -> LocalFavNumbers.current
+                            ui.browseGroup == MainViewModel.GROUP_FAVORITES -> positions(browseList)
+                            else -> emptyMap()
+                        }
+                        CompositionLocalProvider(LocalFavNumbers provides nums) {
+                            StageStrap(strapCh, d.epg, Modifier.padding(horizontal = 48.dp), timeshift = if (isPlaying) d.timeshift else null)
+                        }
+                    }
                     if (strip && browseList.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
                         ChannelRail(
                             channels = browseList,
                             playingId = d.playing?.id,
@@ -220,20 +233,8 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                             onClick = onRailClick,
                             positional = ui.browseGroup == MainViewModel.GROUP_FAVORITES,
                             wrap = true,
+                            art = d.epg,
                         )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    val strapCh = if (browsing) browseList.getOrNull(ui.browseIndex) ?: d.playing else d.playing
-                    if (strapCh != null) {
-                        val isPlaying = strapCh.id == d.playing?.id
-                        val nums = when {
-                            !browsing -> LocalFavNumbers.current
-                            ui.browseGroup == MainViewModel.GROUP_FAVORITES -> positions(browseList)
-                            else -> emptyMap()
-                        }
-                        CompositionLocalProvider(LocalFavNumbers provides nums) {
-                            EpgStrap(strapCh, d.epg, TvStrap, playing = isPlaying, timeshift = if (isPlaying) d.timeshift else null)
-                        }
                     }
                     BottomHint(hints(if (browsing) BrowseHint else BannerHint))
                 }
@@ -280,7 +281,7 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
         ) {
             val toCentre = Modifier.focusProperties { down = playFr }
             if (ui.pointerChrome) OverVideoButton(stringResource(R.string.common_back), { act.leave() }, icon = Icons.AutoMirrored.Filled.ArrowBack, modifier = toCentre)
-            ControlsTitle(d.playing, 18.sp, 520.dp)
+            // The channel and show are at the foot of the picture.
             Spacer(Modifier.weight(1f))
             OverVideoButton(stringResource(R.string.player_channels), { act.openChannelList() }, icon = Icons.AutoMirrored.Filled.List, modifier = toCentre)
             OverVideoButton(
@@ -300,7 +301,7 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
                 else if (ui.focusedControl == ControlFocus.Play) ui.focusedControl = ControlFocus.None
             },
         )
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 48.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(OverlayFoot).padding(start = 48.dp, end = 48.dp, top = 56.dp)) {
             SeekRow(
                 ts, act, onInteract = bump,
                 barFocus = barFr, liveFocus = liveFr, upFocus = playFr,
@@ -310,23 +311,18 @@ private fun TvControls(ui: PlayerUi, d: OverlayData) {
                 },
             )
             Spacer(Modifier.height(10.dp))
-            d.playing?.let { EpgStrap(it, d.epg, TvStrap) }
-            BottomHint(hints(if (paused && ts.seekable) ControlsPausedHint else ControlsHint))
+            d.playing?.let { StageStrap(it, d.epg) }
+            BottomHint(hints(if (paused && ts.seekable) ControlsPausedHint else ControlsHint), side = 0.dp)
         }
     }
 }
 
-/**
- * The key hint under the channel card: small and centred in a 48dp bottom gap, so the card sits the
- * same 48dp from the bottom as from the left and right edges.
- */
+/** The key hint on the darkened foot, in the 48dp gap under the channel. */
 @Composable
-private fun BottomHint(items: List<Pair<String, String>>) {
+private fun BottomHint(items: List<Pair<String, String>>, side: androidx.compose.ui.unit.Dp = 48.dp) {
     val c = Jtv.colors
-    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.clip(RoundedCornerShape(6.dp)).background(StrapBg).padding(horizontal = 12.dp, vertical = 4.dp)) {
-            KeyHint(items, keyColor = c.t2, color = c.t3)
-        }
+    Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = side), contentAlignment = Alignment.CenterStart) {
+        KeyHint(items, keyColor = c.tx.copy(alpha = 0.8f), color = c.tx.copy(alpha = 0.6f))
     }
 }
 

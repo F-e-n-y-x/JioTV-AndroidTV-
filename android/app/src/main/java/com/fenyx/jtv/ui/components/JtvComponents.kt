@@ -119,11 +119,11 @@ fun nowNext(programs: List<EpgProgram>, now: Long): NowNext {
 fun EpgProgram.progress(now: Long): Float =
     ((now - startMs).toFloat() / (stopMs - startMs).coerceAtLeast(1)).coerceIn(0f, 1f)
 
-fun EpgProgram.minutesLeft(now: Long): Int = ((stopMs - now) / 60_000).toInt().coerceAtLeast(0)
+fun EpgProgram.minutesLeft(now: Long): Int = ((stopMs - now + 59_999) / 60_000).toInt().coerceAtLeast(0) // rounded up: never "0 min left" while it is on
 
 // ───────────────────────── Text helpers ─────────────────────────
 
-/** Channel numbers, clock, times: Anek extended cut, tabular figures. */
+/** Channel numbers, clock, times: bold, tabular figures. */
 fun numberStyle(size: TextUnit) = TextStyle(
     fontFamily = JtvFonts.wide, fontWeight = FontWeight.Bold, fontSize = size,
     fontFeatureSettings = "tnum", lineHeight = size * 1.1f,
@@ -285,14 +285,13 @@ fun JtvButton(
         modifier = modifier
             .heightIn(min = minHeight)
             .then(if (primary) Modifier else Modifier.border(1.dp, c.line, RoundedCornerShape(6.dp))),
-        container = if (primary) c.inv else Color.Transparent,
-        focusedContainer = if (primary) c.acc else c.inv,
+        // On a TV white means "focused", so an unfocused primary button is a quiet fill there.
+        container = if (!primary) Color.Transparent else if (Jtv.isTv) c.tx.copy(alpha = 0.18f) else c.inv,
+        focusedContainer = c.inv,
         focusedScale = 1.03f,
     ) { focused ->
         val fg = when {
-            primary && focused -> c.accTx
-            primary -> c.invTx
-            focused -> c.invTx
+            focused || (primary && !Jtv.isTv) -> c.invTx
             else -> c.tx
         }
         Row(

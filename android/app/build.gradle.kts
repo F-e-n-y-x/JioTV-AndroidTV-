@@ -24,6 +24,14 @@ android {
         targetSdk = 36       // Android 16 (latest)
         versionCode = 241   // v2 track (2.0-beta.x = 200..); stable 1.5.x stays below
         versionName = "2.0-beta.41"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        // Test build of a UI that isn't released yet: `-Pstage=<n>` gives it its own package and name, so it
+        // installs next to the real app and leaves that app's sign-in and favourites alone.
+        providers.gradleProperty("stage").orNull?.let {
+            applicationIdSuffix = ".stage"
+            versionNameSuffix = "-stage$it"
+            manifestPlaceholders["appLabel"] = "JTV Stage"
+        }
     }
 
     signingConfigs {

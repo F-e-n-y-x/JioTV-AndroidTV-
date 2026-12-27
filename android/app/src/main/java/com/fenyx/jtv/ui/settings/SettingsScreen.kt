@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.settings
 
+import androidx.compose.ui.layout.layout
 import com.fenyx.jtv.i18n.AppLocale
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.pluralStringResource
@@ -106,7 +107,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     }
     val advancedGrid by settingsManager.channelGridFlow.collectAsState(initial = false)
     val simpleGrid by settingsManager.simpleGridFlow.collectAsState(initial = true)
-    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = true)
+    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = false)
     val groupLanguageVariants by settingsManager.groupLanguageVariantsFlow.collectAsState(initial = true)
     val hideNotInPlan by settingsManager.hideNotInPlanFlow.collectAsState(initial = false)
     val setupMode by settingsManager.setupModeFlow.collectAsState(initial = null)
@@ -216,7 +217,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // No stored choice = dark on TV, device setting on phone/tablet (see JioTVGoTVTheme).
     val themeValue = themeMode ?: if (isTv) "dark" else "system"
     val accentMode by settingsManager.accentFlow.collectAsState(initial = null)
-    val accentValue = accentMode ?: "amber"
+    val accentValue = accentMode ?: "white"
     val openOnStartOptions = listOf(
         com.fenyx.jtv.AutoStart.OFF to stringResource(R.string.common_off),
         com.fenyx.jtv.AutoStart.BOOT to stringResource(R.string.settings_open_on_start_boot),
@@ -294,7 +295,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         add(SRow.Item("categories", stringResource(R.string.settings_categories),
             value = if (hiddenCats == 0) stringResource(R.string.categories_all_shown) else stringResource(R.string.categories_n_hidden, hiddenCats),
             description = stringResource(R.string.settings_categories_desc)) { categoriesScreen = true })
-        add(SRow.Item("channelView", stringResource(R.string.settings_channel_view),
+        if (!isTv) add(SRow.Item("channelView", stringResource(R.string.settings_channel_view),
             value = stringResource(if (channelGrid) R.string.home_view_grid else R.string.home_view_list),
             description = stringResource(R.string.settings_channel_view_desc)) { sheet = Sheet.ChannelView })
         add(SRow.Item("start", stringResource(R.string.settings_start), value = stringResource(if (autoplayLastChannel) R.string.settings_start_last else R.string.settings_start_list),
@@ -496,15 +497,22 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // No Back button: phone has the bottom tab bar, tablet the navigation rail, TV the tabs.
-                JText(stringResource(R.string.common_settings), if (isTv) 28.sp else 24.sp, Modifier.weight(1f), weight = FontWeight.Bold)
-                if (isTv && onTab != null) com.fenyx.jtv.ui.main.TvTabs(com.fenyx.jtv.ui.main.PhoneTab.Settings, onTab, Modifier.padding(end = 20.dp))
-                if (form != FormFactor.Phone) JtvClock(now, size = if (isTv) 22.sp else 20.sp)
+                if (isTv && onTab != null) {
+                    com.fenyx.jtv.ui.main.TvTabs(com.fenyx.jtv.ui.main.PhoneTab.Settings, onTab)
+                    Spacer(Modifier.weight(1f))
+                } else JText(stringResource(R.string.common_settings), if (isTv) 28.sp else 24.sp, Modifier.weight(1f), weight = FontWeight.Bold)
+                if (form != FormFactor.Phone) com.fenyx.jtv.ui.stage.StageClock(now, onArt = false)
             }
             Spacer(Modifier.height(8.dp))
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
+                    // TV: a row's own padding hangs outside the margin, so its text lines up with the tabs.
+                    .then(if (isTv) Modifier.layout { m, k ->
+                        val hang = 12.dp.roundToPx()
+                        val p = m.measure(k.copy(minWidth = k.maxWidth + hang * 2, maxWidth = k.maxWidth + hang * 2))
+                        layout(k.maxWidth, p.height) { p.place(-hang, 0) }
+                    } else Modifier.fillMaxWidth())
                     .focusRestorer(),
                 state = listState,
                 contentPadding = PaddingValues(bottom = 16.dp),

@@ -87,7 +87,7 @@
     <string name="settings_remote_desc">चुनें कि रिमोट का हर बटन क्या करे</string>
 
     <!-- Programme guide -->
-    <string name="settings_guide_desc">अभी और बाद में क्या आएगा, यह दिखाएँ</string>
+    <string name="settings_guide_desc">तस्वीरें और अभी व बाद के प्रोग्राम दिखाएँ। बंद करने पर कम डेटा लगता है।</string>
     <string name="settings_guide_source">गाइड कहाँ से आए</string>
     <string name="settings_change">बदलें</string>
     <string name="settings_guide_update">गाइड अभी अपडेट करें</string>
@@ -176,6 +176,7 @@
     <string name="settings_hint_close">सेटिंग्स बंद करें</string>
 
     <!-- ───── Accent colours ───── -->
+    <string name="accent_white">सादा</string>
     <string name="accent_amber">केसरिया</string>
     <string name="accent_purple">बैंगनी</string>
     <string name="accent_blue">नीला</string>

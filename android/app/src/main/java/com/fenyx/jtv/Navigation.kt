@@ -118,7 +118,11 @@ private fun TopLevel(
     when (if (Jtv.isPhoneLandscape) FormFactor.Tablet else Jtv.form) {
         FormFactor.Phone -> {
             val inset = LocalMiniBarInset.current
-            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+            // Live TV's picture runs up under the status bar; the other tabs start below it.
+            Column(Modifier.fillMaxSize().then(
+                if (tab == PhoneTab.Live) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                else Modifier.safeDrawingPadding()
+            )) {
                 // Room for the docked mini bar, read in layout only (no recomposition on toggle).
                 Box(Modifier.weight(1f).miniInsetPadding(inset)) { content(Modifier) }
                 com.fenyx.jtv.ui.main.PhoneBottomBar(tab, onTab)

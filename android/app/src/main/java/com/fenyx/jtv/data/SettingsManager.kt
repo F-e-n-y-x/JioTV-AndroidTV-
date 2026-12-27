@@ -84,7 +84,7 @@ class SettingsManager(private val context: Context) {
 
         // v2 appearance: "system" | "dark" | "light". Absent = system on phone/tablet, dark on TV.
         private val THEME_MODE = stringPreferencesKey("theme_mode")
-        // v2 accent colour key (see theme/Jtv.kt ACCENTS); absent = amber.
+        // v2 accent colour key (see theme/Jtv.kt ACCENTS); absent = white.
         private val ACCENT = stringPreferencesKey("accent")
         // Recently watched channel ids, newest first (comma-joined, capped).
         private val RECENT_CHANNELS = stringPreferencesKey("recent_channels")
@@ -205,8 +205,9 @@ class SettingsManager(private val context: Context) {
         preferences[GROUP_LANGUAGE_VARIANTS] ?: true
     }.distinctUntilChanged()
 
+    // On unless switched off: home and the player show each show's picture, which comes with the guide.
     val epgModeFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[EPG_MODE] ?: false
+        preferences[EPG_MODE] ?: true
     }.distinctUntilChanged()
 
     val channelGridFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -214,7 +215,7 @@ class SettingsManager(private val context: Context) {
     }.distinctUntilChanged()
 
     val playerBrowserPanelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PLAYER_BROWSER_STYLE] != "strip"
+        preferences[PLAYER_BROWSER_STYLE] == "panel"
     }.distinctUntilChanged()
 
     suspend fun setPlayerBrowserPanel(panel: Boolean) {

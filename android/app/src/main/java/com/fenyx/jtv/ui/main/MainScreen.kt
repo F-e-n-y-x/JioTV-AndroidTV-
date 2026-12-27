@@ -1,5 +1,7 @@
 package com.fenyx.jtv.ui.main
 
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusDirection
 import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.pluralStringResource
@@ -90,6 +92,13 @@ import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.progress
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
+import com.fenyx.jtv.ui.stage.Featured
+import com.fenyx.jtv.ui.stage.NoFocusScroll
+import com.fenyx.jtv.ui.stage.StageCard
+import com.fenyx.jtv.ui.stage.StageHome
+import com.fenyx.jtv.ui.stage.StagePhone
+import com.fenyx.jtv.ui.stage.StageRow
+import com.fenyx.jtv.ui.stage.StageTabs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -131,7 +140,11 @@ fun MainScreen(
     // and its own list/grid choice in Settings (grid unless changed; no switch on the home screen).
     val simple = settingsManager.uiModeFlow.collectAsState(initial = null).value == SettingsManager.UI_SIMPLE
     val simpleGrid by settingsManager.simpleGridFlow.collectAsState(initial = true)
-    val grid = if (simple) simpleGrid else gridPref == true
+    // TV and wide tablets have one view (Stage); phones and small tablets keep the list / grid choice.
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val rail = Jtv.form == FormFactor.Tablet || Jtv.isPhoneLandscape
+    val wide = Jtv.isTv || screen.screenWidthDp - (if (rail) TabletRailWidth.value.toInt() else 0) >= 840
+    val grid = wide || if (simple) simpleGrid else gridPref == true
     val scope = rememberCoroutineScope()
     com.fenyx.jtv.ui.settings.UpdatePrompt(viewModel)
     val lastChannelId by settingsManager.lastChannelIdFlow.collectAsState(initial = null)
@@ -308,6 +321,57 @@ fun MainScreen(
     // Columns of the grid as laid out (0 until it has been measured once).
     var gridCols by remember { mutableIntStateOf(0) }
     var focusedId by remember { mutableStateOf<String?>(null) }
+    // Stage: the picture steps aside once the user goes down into the grid, and is back on its first row.
+    // Coming back from the player lands on the channel with its picture, whatever row it is in.
+    var inGrid by remember { mutableStateOf(false) }
+    var gridFocused by remember { mutableStateOf(false) }
+    val lastRow = remember { intArrayOf(-1) }
+    fun onCardFocus(i: Int) {
+        val row = i / gridCols.coerceAtLeast(1)
+        if (row == 0) inGrid = false else if (lastRow[0] != -1 && lastRow[0] != row) inGrid = true
+        lastRow[0] = row
+    }
+    // Another category picked from the tabs: start at its first channel.
+    val shownGroup = remember { arrayOf(group) }
+    LaunchedEffect(group) {
+        if (shownGroup[0] == group) return@LaunchedEffect
+        shownGroup[0] = group
+        if (wide && !gridFocused) { focusedId = null; inGrid = false; lastRow[0] = -1; gridState.scrollToItem(0) }
+    }
+    // Stage grid: Up/Down are worked out here instead of by focus search, which picks the wrong column when the
+    // next row isn't laid out yet. The row you are on sits second, with the row above and the rows below in view.
+    val cardFocus = remember { HashMap<String, FocusRequester>() }
+    val stepJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    val stepGoal = remember { intArrayOf(-1) }
+    val lowRam = remember { (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true }
+    fun stepRow(key: GridKey): Boolean {
+        val from = stepGoal[0].takeIf { it in shown.indices } ?: shown.indexOfFirst { it.id == focusedId }
+        if (from < 0) return false
+        val cols = gridCols.coerceAtLeast(1)
+        val to = gridMoveTarget(from, key, cols, shown.size)
+        if (to == from) return key == GridKey.Down // Up from the first row goes on to the categories
+        stepGoal[0] = to
+        stepJob[0]?.cancel()
+        stepJob[0] = scope.launch {
+            val id = shown[to].id
+            val top = (to / cols - 1).coerceAtLeast(0) * cols
+            if (id !in cardFocus) { gridState.scrollToItem(top); androidx.compose.runtime.withFrameNanos { } }
+            cardFocus[id]?.let { f -> runCatching { f.requestFocus() } }
+            stepGoal[0] = -1
+            androidx.compose.runtime.withFrameNanos { }
+            if (lowRam) gridState.scrollToItem(top) else gridState.animateScrollToItem(top)
+        }
+        return true
+    }
+    // Back from down in the grid: up to the first row, where the categories and sections are one step away.
+    androidx.activity.compose.BackHandler(enabled = wide && Jtv.isTv && inGrid && gridFocused && movingId == null) {
+        stepJob[0]?.cancel(); stepGoal[0] = -1
+        stepJob[0] = scope.launch {
+            gridState.scrollToItem(0)
+            androidx.compose.runtime.withFrameNanos { }
+            shown.firstOrNull()?.let { cardFocus[it.id] }?.let { f -> runCatching { f.requestFocus() } }
+        }
+    }
     // Set when the user flips List/Grid: the channel they were on gets scrolled into view and is the one
     // focus lands on when they press Down into the new view. Cleared as soon as a channel takes focus.
     var restoreId by remember { mutableStateOf<String?>(null) }
@@ -327,7 +391,8 @@ fun MainScreen(
         if (!requestInitialFocus || initialFocusDone || focusTargetId == null || movingId != null || gridPref == null) return@LaunchedEffect
         if (grid && gridCols == 0) return@LaunchedEffect // wait for the grid's first measure
         val idx = shown.indexOfFirst { it.id == focusTargetId }
-        if (grid) gridState.scrollToItem(gridScrollTarget(idx.coerceAtLeast(0), gridCols))
+        if (wide) gridState.scrollToItem(idx.coerceAtLeast(0) / gridCols * gridCols)
+        else if (grid) gridState.scrollToItem(gridScrollTarget(idx.coerceAtLeast(0), gridCols))
         else if (idx > 2) listState.scrollToItem(idx - 2)
         androidx.compose.runtime.withFrameNanos { }
         runCatching { targetFocus.requestFocus() }
@@ -418,7 +483,7 @@ fun MainScreen(
         2 -> com.fenyx.jtv.ui.settings.WebSetupDialog(onDismiss = { addSource = 0 })
     }
 
-    val listContent: @Composable (RowMetrics, Boolean) -> Unit = { m, touch ->
+    val listContent: @Composable () -> Unit = {
         when {
             gridPref == null -> {}
             // JioTV off and no playlist channels: how to add one (or turn JioTV back on).
@@ -445,33 +510,49 @@ fun MainScreen(
             }
             shown.isEmpty() -> CenterMessage { Text(stringResource(R.string.home_no_channels_in_category), style = textStyle(16.sp), color = c.t2) }
             grid -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                val cm = when (Jtv.form) { FormFactor.Tv -> TvCard; FormFactor.Tablet -> TabletCard; FormFactor.Phone -> PhoneCard }
-                val cols = gridColumns(maxWidth.value - 8f, cm.minCardDp, cm.gap.value, cm.minCols, cm.maxCols)
+                // Cards carry 6 dp of their own room for the focus ring, so the visible gap is 16 dp.
+                val cols = if (Jtv.isTv) 5 else gridColumns(maxWidth.value, 156f, 4f, 2, 6)
                 LaunchedEffect(cols) { gridCols = cols }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(cols),
                     state = gridState,
-                    modifier = Modifier.fillMaxSize().focusRestorer { if (restoreId != null && targetAttached[0]) targetFocus else FocusRequester.Default }.focusGroup(),
-                    // 4dp sides: the focused card scales up 3% and the grid clips what overflows it.
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(cm.gap),
-                    horizontalArrangement = Arrangement.spacedBy(cm.gap),
+                    modifier = Modifier.fillMaxSize().onFocusChanged { gridFocused = it.hasFocus }
+                        .then(if (!wide) Modifier.focusRestorer { if (restoreId != null && targetAttached[0]) targetFocus else FocusRequester.Default }
+                        else Modifier.onPreviewKeyEvent { e ->
+                            val up = e.key == Key.DirectionUp
+                            if (movingId != null || e.type != KeyEventType.KeyDown || (!up && e.key != Key.DirectionDown)) false
+                            else stepRow(if (up) GridKey.Up else GridKey.Down)
+                        }.focusProperties {
+                            // Down from the categories: the card you were on, else the first one.
+                            onEnter = {
+                                if (requestedFocusDirection == FocusDirection.Down)
+                                    (cardFocus[focusedId] ?: shown.firstOrNull()?.let { cardFocus[it.id] })?.requestFocus()
+                            }
+                        }).focusGroup(),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     gridItemsIndexed(shown, key = { _, ch -> ch.id }, contentType = { _, _ -> "card" }) { i, ch ->
-                        val programs = if (epgMode) epgData[ch.id] else null
-                        if (epgMode) LaunchedEffect(ch.id) { if (programs.isNullOrEmpty()) viewModel.fetchNativeEpgIfMissing(ch.id) }
-                        val nowProg = programs?.let { p -> p.firstOrNull { it.startMs <= now && now < it.stopMs } }
+                        // The show's picture comes from Jio's guide: one small request per card, once the list rests.
+                        LaunchedEffect(ch.id, epgMode) { if (epgMode) { delay(200); viewModel.fetchNativeEpgIfMissing(ch.id) } }
+                        val nowProg = epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs }
                         if (ch.id == focusTargetId) TrackAttached(targetAttached)
-                        ChannelCard(
-                            channel = ch, nowProgram = nowProg, now = now, m = cm,
+                        val own = remember(ch.id) { FocusRequester() }
+                        androidx.compose.runtime.DisposableEffect(ch.id) {
+                            cardFocus[ch.id] = own
+                            onDispose { if (cardFocus[ch.id] === own) cardFocus.remove(ch.id) }
+                        }
+                        StageCard(
+                            channel = ch, art = nowProg?.posterUrl,
                             isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
                             isMoving = ch.id == movingId,
                             number = if (isFavoritesGroup) i + 1 else ch.shownNo,
                             onClick = { play(ch) },
                             onLongClick = { if (movingId == null) menuChannel = ch },
-                            modifier = Modifier
+                            modifier = Modifier.focusRequester(own)
                                 .then(if (ch.id == focusTargetId) Modifier.focusRequester(targetFocus) else Modifier)
-                                .onFocusChanged { if (it.isFocused) { focusedId = ch.id; restoreId = null; viewModel.prefetchSoon(ch.id) } }
+                                .onFocusChanged { if (it.isFocused) { onCardFocus(i); focusedId = ch.id; restoreId = null; viewModel.prefetchSoon(ch.id) } }
                                 .then(if (movingId != null) Modifier.animateItem() else Modifier),
                         )
                     }
@@ -484,18 +565,16 @@ fun MainScreen(
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
                 itemsIndexed(shown, key = { _, ch -> ch.id }, contentType = { _, _ -> "row" }) { i, ch ->
-                    val programs = if (epgMode) epgData[ch.id] else null
-                    if (epgMode) LaunchedEffect(ch.id) { if (programs.isNullOrEmpty()) viewModel.fetchNativeEpgIfMissing(ch.id) }
-                    val nowProg = programs?.let { p -> p.firstOrNull { it.startMs <= now && now < it.stopMs } }
+                    LaunchedEffect(ch.id, epgMode) { if (epgMode) { delay(200); viewModel.fetchNativeEpgIfMissing(ch.id) } }
+                    val nowProg = epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs }
                     if (ch.id == focusTargetId) TrackAttached(targetAttached)
-                    ChannelRow(
-                        channel = ch, nowProgram = nowProg, now = now, m = m,
+                    StageRow(
+                        channel = ch, program = nowProg, now = now,
                         isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
                         isMoving = ch.id == movingId,
                         number = if (isFavoritesGroup) i + 1 else ch.shownNo,
                         onClick = { play(ch) },
                         onLongClick = { if (movingId == null) menuChannel = ch },
-                        
                         modifier = Modifier
                             .then(if (ch.id == focusTargetId) Modifier.focusRequester(targetFocus) else Modifier)
                             .onFocusChanged { if (it.isFocused) { focusedId = ch.id; restoreId = null; viewModel.prefetchSoon(ch.id) } }
@@ -506,66 +585,53 @@ fun MainScreen(
         }
     }
 
-    val onViewSelect: (Boolean) -> Unit = { g -> restoreId = focusedId; scope.launch { settingsManager.setChannelGrid(g) } }
+
+    val tabs = remember(categories, simple) {
+        categories.filter { !simple || it.key == MainViewModel.GROUP_FAVORITES || it.key == MainViewModel.GROUP_ALL }
+            .map { com.fenyx.jtv.ui.stage.StageTab(it.key, it.label) }
+    }
+    val tabRow: @Composable (Modifier, PaddingValues) -> Unit = { m, pad ->
+        StageTabs(
+            tabs, group, { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null, m, pad,
+            sources = if (simple) emptyList() else sources, source = source, onSource = ::selectSource,
+        )
+    }
+    // Touch has no focus: the picture is about the channel watched last, if it is in this list.
+    val featuredChannel = if (Jtv.isTv) focusedChannel else shown.firstOrNull { it.id == lastChannelId } ?: shown.firstOrNull()
+    featuredChannel?.let { ch -> LaunchedEffect(ch.id) { delay(100); viewModel.fetchNativeEpgIfMissing(ch.id) } }
+    val featured = featuredChannel?.let { ch ->
+        val programs = epgData[ch.id]
+        Featured(ch, if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.shownNo,
+            remember(programs, now) { programs?.let { nowNext(it, now) } })
+    }
+    // Only a long list folds the picture away: a short one would fit again, scroll back and flicker.
+    val scrolled by remember { androidx.compose.runtime.derivedStateOf { (if (grid) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex) > 0 } }
+    val folded = scrolled && shown.size > 20
 
     CompositionLocalProvider(LocalNow provides now) {
-        BoxWithConstraints(modifier.fillMaxSize().background(c.bg).then(keys)) {
-            val wide = Jtv.isTv || maxWidth >= 840.dp
+        Box(modifier.fillMaxSize().background(c.bg).then(keys)) {
             if (wide) {
-                WideHome(
-                    categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
-                    onSelect = { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null,
-                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
-                    movingName = movingId?.let { id -> shown.firstOrNull { it.id == id }?.name },
-                    movingPos = movingId?.let { id -> shown.indexOfFirst { it.id == id } + 1 } ?: 0, total = shown.size,
-                    grid = grid, onViewSelect = onViewSelect,
-                    list = { listContent(if (Jtv.isTv) TvRow else TouchRow.copy(height = 64.dp), false) },
-                    info = {
-                        focusedChannel?.let { ch ->
-                            LaunchedEffect(ch.id) { delay(250); viewModel.fetchNativeEpgIfMissing(ch.id) }
-                            GridInfoBar(ch, epgData[ch.id], now, if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.shownNo)
-                        }
+                val movingIndex = movingId?.let { id -> shown.indexOfFirst { it.id == id } } ?: -1
+                StageHome(
+                    featured = featured,
+                    expanded = screen.screenHeightDp >= 480 && movingId == null && !(if (Jtv.isTv) inGrid else folded),
+                    animate = !lowRam,
+                    tabs = tabRow,
+                    moving = if (movingIndex >= 0) stringResource(R.string.home_moving, shown[movingIndex].name, movingIndex + 1, shown.size) else null,
+                    hints = if (movingId != null) listOf(
+                        stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_save),
+                        stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_cancel),
+                    ) else listOf(stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options)),
+                    onTab = { t ->
+                        when (t) { PhoneTab.Guide -> onGuideClick(); PhoneTab.Search -> onSearchClick(); PhoneTab.Settings -> onSettingsClick(); else -> {} }
                     },
-                    preview = {
-                        focusedChannel?.let { ch ->
-                            // The channel you rest on (after 0.25 s, so fast scrolling fetches nothing) and its
-                            // neighbours: one small guide request each, even with the guide setting off, and the
-                            // neighbours' pictures go into the image cache so the next row shows at once.
-                            val ctx = androidx.compose.ui.platform.LocalContext.current
-                            val near = remember(ch.id, shown) {
-                                val i = shown.indexOfFirst { it.id == ch.id }
-                                listOfNotNull(shown.getOrNull(i - 1), shown.getOrNull(i + 1))
-                            }
-                            LaunchedEffect(ch.id) {
-                                delay(250)
-                                viewModel.fetchNativeEpgIfMissing(ch.id)
-                                near.forEach { viewModel.fetchNativeEpgIfMissing(it.id) }
-                            }
-                            val nearPosters = near.mapNotNull { n -> epgData[n.id]?.let { nowNext(it, now) }?.now?.posterUrl }
-                            LaunchedEffect(nearPosters) {
-                                delay(250)
-                                nearPosters.forEach { coil.Coil.imageLoader(ctx).enqueue(posterRequest(ctx, it)) }
-                            }
-                            PreviewPane(
-                                ch, epgData[ch.id].orEmpty(), now,
-                                number = if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.shownNo,
-                                isFavorite = favoriteChannels.contains(ch.id),
-                                onWatch = { play(ch) },
-                                onFavorite = { if (favoriteChannels.contains(ch.id)) confirmUnfav = ch else viewModel.toggleFavorite(ch.id) },
-                                onOptions = { menuChannel = ch },
-                            )
-                        }
-                    },
+                    grid = { m -> Box(m) { NoFocusScroll { listContent() } } },
                 )
             } else {
-                PhoneHome(
-                    categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
-                    onSelect = { viewModel.setSelectedGroup(it) },
-                    onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
-                    grid = grid, onViewSelect = onViewSelect,
-                    list = { listContent(TouchRow, true) },
+                StagePhone(
+                    featured = featured, folded = folded || movingId != null, tabs = tabRow,
+                    onWatch = { featuredChannel?.let(::play) },
+                    list = { m -> Box(m) { listContent() } },
                 )
             }
             if (digits.isNotEmpty()) {
@@ -590,300 +656,4 @@ private fun CenterMessage(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
-}
-
-@Composable
-private fun WideHome(
-    categories: List<Category>,
-    selected: String,
-    count: Int,
-    simple: Boolean,
-    sources: List<Pair<String, String>>,
-    source: String,
-    sourceCounts: Map<String, Int>,
-    onSource: (String) -> Unit,
-    onSelect: (String) -> Unit,
-    selectOnFocus: Boolean,
-    onSearch: () -> Unit,
-    onGuide: () -> Unit,
-    onSettings: () -> Unit,
-    movingName: String?,
-    movingPos: Int,
-    total: Int,
-    grid: Boolean,
-    onViewSelect: (Boolean) -> Unit,
-    list: @Composable () -> Unit,
-    info: @Composable () -> Unit,
-    preview: @Composable () -> Unit,
-) {
-    val c = Jtv.colors
-    val tv = Jtv.isTv
-    val now = LocalNow.current
-    Column(Modifier.fillMaxSize().padding(horizontal = if (tv) 48.dp else 32.dp, vertical = if (tv) 27.dp else 24.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.home_title), style = textStyle(26.sp, FontWeight.Bold), color = c.tx)
-                Text(
-                    if (movingName != null) stringResource(R.string.home_moving, movingName, movingPos, total)
-                    else stringResource(
-                        R.string.home_header_line,
-                        categories.firstOrNull { it.key == selected }?.label ?: stringResource(R.string.home_cat_all_channels),
-                        pluralStringResource(R.plurals.common_channel_count, total, total),
-                    ),
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = textStyle(14.sp, if (movingName != null) FontWeight.SemiBold else FontWeight.Normal),
-                    color = if (movingName != null) c.acc else c.t3,
-                )
-            }
-            // Up from the channels reaches this (and the tabs next to it).
-            if (!simple) ViewToggle(grid, onViewSelect, Modifier.padding(end = 20.dp, top = 2.dp))
-            else SimpleToggle(categories, selected, onSelect, Modifier.padding(end = 20.dp, top = 2.dp))
-            // TV: section tabs (Up from the list). Tablet: the left navigation rail does this job.
-            if (tv) TvTabs(PhoneTab.Live, { t ->
-                when (t) { PhoneTab.Guide -> onGuide(); PhoneTab.Search -> onSearch(); PhoneTab.Settings -> onSettings(); else -> {} }
-            }, Modifier.padding(end = 20.dp, top = 2.dp))
-            JtvClock(now)
-        }
-        Spacer(Modifier.height(14.dp))
-        // Favourites arrive after the channel list; without this the column keeps "All" pinned at the
-        // top (key-based scroll anchoring) and the selected category can sit hidden above the fold.
-        val catState = rememberLazyListState()
-        val selIndex = categories.indexOfFirst { it.key == selected }
-        LaunchedEffect(categories.size, selIndex) {
-            val vis = catState.layoutInfo.visibleItemsInfo
-            if (selIndex >= 0 && (vis.isEmpty() || selIndex <= vis.first().index || selIndex >= vis.last().index)) {
-                catState.scrollToItem((selIndex - 2).coerceAtLeast(0))
-            }
-        }
-        Row(Modifier.weight(1f)) {
-          if (!simple) {
-            LazyColumn(
-                state = catState,
-                modifier = Modifier.width(if (tv) 190.dp else 210.dp).fillMaxHeight().focusRestorer().focusGroup(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                // Sources first (only when there is more than one), then the chosen source's categories.
-                if (sources.size > 1) {
-                    items(sources, key = { "src:" + it.first }) { (id, label) ->
-                        // OK picks a source (not focus, unlike categories): Down must be able to pass the
-                        // other sources to reach this source's categories.
-                        CategoryRow(
-                            label, sourceCounts[id] ?: 0, id == source, onClick = { onSource(id) },
-                            height = if (tv) 36.dp else 48.dp, fontSize = if (tv) 15.sp else 16.sp,
-                        )
-                    }
-                    item(key = "src:divider") {
-                        Box(Modifier.padding(vertical = 6.dp, horizontal = 8.dp).fillMaxWidth().height(1.dp).background(c.line))
-                    }
-                }
-                items(categories, key = { it.key }) { cat ->
-                    CategoryRow(
-                        cat.label, cat.count, cat.key == selected, onClick = { onSelect(cat.key) },
-                        modifier = if (selectOnFocus) Modifier.onFocusChanged { if (it.isFocused && cat.key != selected) onSelect(cat.key) } else Modifier,
-                        height = if (tv) 36.dp else 48.dp, fontSize = if (tv) 15.sp else 16.sp,
-                    )
-                }
-            }
-            Spacer(Modifier.width(20.dp))
-          }
-            if (grid) {
-                // Grid: the whole width for cards, the focused channel's details on a strip underneath.
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) { list() }
-                    Spacer(Modifier.height(8.dp))
-                    info()
-                }
-            } else {
-                Box(Modifier.weight(1f).fillMaxHeight()) { list() }
-                Spacer(Modifier.width(24.dp))
-                Box(Modifier.width(if (tv) 270.dp else 340.dp).fillMaxHeight()) { preview() }
-            }
-        }
-        if (tv) {
-            Spacer(Modifier.height(8.dp))
-            KeyHint(
-                if (movingName != null) listOf(
-                    (if (grid) stringResource(R.string.nav_key_arrows) else stringResource(R.string.nav_key_up_down)) to stringResource(R.string.nav_hint_move),
-                    stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_save),
-                    stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_cancel),
-                )
-                else listOf(
-                    stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_watch),
-                    stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options),
-                ).let { if (simple) it else it + listOf(
-                    stringResource(R.string.nav_key_left) to stringResource(R.string.nav_hint_categories),
-                ) } + listOf(
-                    stringResource(R.string.nav_key_digits) to stringResource(R.string.nav_hint_channel_number),
-                )
-            )
-        }
-    }
-}
-
-@Composable
-private fun PhoneHome(
-    categories: List<Category>,
-    selected: String,
-    count: Int,
-    simple: Boolean,
-    sources: List<Pair<String, String>>,
-    source: String,
-    sourceCounts: Map<String, Int>,
-    onSource: (String) -> Unit,
-    onSelect: (String) -> Unit,
-    onSearch: () -> Unit,
-    onGuide: () -> Unit,
-    onSettings: () -> Unit,
-    grid: Boolean,
-    onViewSelect: (Boolean) -> Unit,
-    list: @Composable () -> Unit,
-) {
-    val c = Jtv.colors
-    val now = LocalNow.current
-    val chipState = rememberLazyListState()
-    // Chips that appear later (Favourites, Recent) must not leave the row scrolled mid-chip.
-    val selChip = categories.indexOfFirst { it.key == selected }
-    LaunchedEffect(categories.size, selChip) { if (selChip >= 0) chipState.scrollToItem(if (selChip <= 3) 0 else selChip - 1) }
-    Column(Modifier.fillMaxSize()) {
-        // Compact header: the status bar already shows the time on phones.
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.home_title), style = textStyle(24.sp, FontWeight.Bold), color = c.tx)
-            Spacer(Modifier.width(10.dp))
-            Text(pluralStringResource(R.plurals.common_channel_count, count, count), style = textStyle(14.sp), color = c.t3, maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (!simple) ViewToggle(grid, onViewSelect) else SimpleToggle(categories, selected, onSelect)
-        }
-        if (!simple && sources.size > 1) LazyRow(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(sources, key = { "src:" + it.first }) { (id, label) ->
-                CategoryChip(label, sourceCounts[id] ?: 0, id == source) { onSource(id) }
-            }
-        }
-        if (!simple) LazyRow(
-            state = chipState,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(categories, key = { it.key }) { cat ->
-                CategoryChip(if (cat.key == MainViewModel.GROUP_ALL) stringResource(R.string.home_cat_all) else cat.label, cat.count, cat.key == selected) { onSelect(cat.key) }
-            }
-        }
-        Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { list() }
-    }
-}
-
-/**
- * Jio serves show pictures only at 1920×1080 (~175 KB): decode them at 480×270 in RGB_565 so each costs
- * ~250 KB of memory and decodes fast on cheap TV boxes. One builder, so prefetch and display share the
- * same cache keys.
- */
-private fun posterRequest(ctx: android.content.Context, url: String) =
-    coil.request.ImageRequest.Builder(ctx).data(url).size(480, 270).allowRgb565(true).crossfade(120).build()
-
-/**
- * The running show's picture over the logo plate (its url only exists once the focused channel's guide
- * has loaded, which is already debounced). Missing/failed: the logo plate stays.
- */
-@Composable
-private fun ShowPicture(url: String?, modifier: Modifier) {
-    if (url == null) return
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val request = remember(url) { posterRequest(ctx, url) }
-    coil.compose.AsyncImage(
-        model = request, contentDescription = null,
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = modifier,
-    )
-}
-
-/**
- * Right-hand pane for the focused channel: logo picture with the amber number strap, what's on now
- * (when the guide is on), what's next, and labelled buttons (no hidden-only actions for older users).
- */
-@Composable
-private fun PreviewPane(
-    ch: Channel,
-    programs: List<EpgProgram>?,
-    now: Long,
-    number: Int,
-    isFavorite: Boolean,
-    onWatch: () -> Unit,
-    onFavorite: () -> Unit,
-    onOptions: () -> Unit,
-) {
-    val c = Jtv.colors
-    val tv = Jtv.isTv
-    val nn = programs?.let { nowNext(it, now) }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(c.plate)) {
-            ChannelPlate(ch.logoUrl, 132.dp, 74.dp, Modifier.align(Alignment.Center).padding(bottom = 20.dp))
-            ShowPicture(nn?.now?.posterUrl, Modifier.matchParentSize())
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(if (tv) 42.dp else 48.dp).background(androidx.compose.ui.graphics.Color(0xFF141416))) {
-                NumberBlock(number, Modifier.fillMaxHeight().width(if (tv) 84.dp else 96.dp), fontSize = if (tv) 26.sp else 30.sp)
-                Text(
-                    ch.name, style = textStyle(if (tv) 16.sp else 17.sp, FontWeight.SemiBold), color = androidx.compose.ui.graphics.Color(0xFFECECEE),
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 12.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        val p = nn?.now
-        if (p != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.clip(RoundedCornerShape(4.dp)).background(c.s2).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                    Text(stringResource(R.string.home_now), style = textStyle(13.sp, FontWeight.SemiBold), color = c.tx, maxLines = 1)
-                }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    stringResource(R.string.home_time_range_left, formatTime(p.startMs), formatTime(p.stopMs),
-                        pluralStringResource(R.plurals.home_min_left, p.minutesLeft(now), p.minutesLeft(now))),
-                    style = textStyle(14.sp), color = c.t2, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(p.title, style = textStyle(if (tv) 20.sp else 22.sp, FontWeight.Bold), color = c.tx, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (p.description.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(p.description, style = textStyle(14.sp), color = c.t2, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.height(10.dp))
-            JtvProgress(p.progress(now))
-            Spacer(Modifier.height(8.dp))
-            nn.later.take(if (tv) 4 else 3).forEach { n ->
-                Row(Modifier.padding(vertical = 4.dp)) {
-                    Text(formatTime(n.startMs), style = numberStyle(15.sp).copy(fontWeight = FontWeight.Bold), color = c.t2, modifier = Modifier.width(88.dp))
-                    Text(n.title, style = textStyle(15.sp), color = c.tx, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
-        } else {
-            Text(groupLabel(ch.group), style = textStyle(16.sp, FontWeight.SemiBold), color = c.tx)
-            Text(languageLabel(ch.language), style = textStyle(15.sp), color = c.t2)
-        }
-        Spacer(Modifier.weight(1f))
-        // TV: OK on the row already plays and hold-OK opens options (shown in the key hint), so no
-        // duplicate buttons. Touch: one compact row — Watch + a favourite toggle, lifted above the
-        // tablet's floating mini player while it's showing (card ≈ 16:9 video + 66dp row + margin).
-        if (!tv) {
-            val miniShowing = com.fenyx.jtv.LocalMiniBarInset.current.value > 0.dp
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                JtvButton(stringResource(R.string.home_watch), onWatch, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, primary = true, fontSize = 15.sp, minHeight = 44.dp)
-                JtvButton(
-                    if (isFavorite) stringResource(R.string.home_saved) else stringResource(R.string.home_favourite), onFavorite, Modifier.weight(1f),
-                    icon = if (isFavorite) Icons.Filled.Star else Icons.Outlined.Star, fontSize = 15.sp, minHeight = 44.dp,
-                )
-            }
-            if (miniShowing) Spacer(Modifier.height(com.fenyx.jtv.ui.player.MiniCardWidth * 9f / 16f + com.fenyx.jtv.ui.player.MiniBarHeight + 16.dp))
-        }
-    }
-}
-
-/** Simple mode's only switch: Favourites | All channels (nothing until there are favourites). */
-@Composable
-private fun SimpleToggle(categories: List<Category>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    val opts = categories.filter { it.key == MainViewModel.GROUP_FAVORITES || it.key == MainViewModel.GROUP_ALL }
-    if (opts.size < 2) return
-    SegmentToggle(opts.map { it.key to it.label }, selected, onSelect, modifier)
 }

@@ -1,5 +1,10 @@
 package com.fenyx.jtv.ui.main
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusDirection
 import com.fenyx.jtv.data.shownNo
 import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
@@ -253,40 +259,24 @@ fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
     }
 }
 
-/**
- * TV: the four sections as a tab row in every top-level screen's header (Up from the content reaches
- * it). The current one has an s2 fill + amber underline; focus is the usual inverted fill.
- */
+/** TV: the four sections as plain words, top left on every top-level screen (Up from the content reaches them). */
 @Composable
 fun TvTabs(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
-    val c = Jtv.colors
-    Row(modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Shifted left by a tab's own padding, so the first word lines up with the page margin.
+    // Coming up from the content lands on the current section, not the nearest word.
+    val current = remember { FocusRequester() }
+    Row(
+        modifier.offset(x = -com.fenyx.jtv.ui.stage.TabInset)
+            .focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Up) runCatching { current.requestFocus() } } }
+            .focusGroup(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf(
-            Triple(PhoneTab.Live, stringResource(R.string.nav_live_tv), Icons.Filled.Home),
-            Triple(PhoneTab.Guide, stringResource(R.string.nav_guide), Icons.Filled.DateRange),
-            Triple(PhoneTab.Search, stringResource(R.string.nav_search), Icons.Filled.Search),
-            Triple(PhoneTab.Settings, stringResource(R.string.nav_settings), Icons.Filled.Settings),
-        ).filter { !LocalSimpleMode.current || it.first != PhoneTab.Guide }.forEach { (tab, label, icon) ->
-            val sel = tab == selected
-            JtvClickable(
-                onClick = { if (!sel) onSelect(tab) },
-                // Underline drawn behind (a fillMaxWidth child would stretch the tab across the header).
-                modifier = Modifier.height(40.dp).then(
-                    if (sel) Modifier.drawBehind {
-                        val w = size.width * 0.7f
-                        drawRect(c.acc, topLeft = androidx.compose.ui.geometry.Offset((size.width - w) / 2, size.height - 2.dp.toPx()),
-                            size = androidx.compose.ui.geometry.Size(w, 2.dp.toPx()))
-                    } else Modifier
-                ),
-                container = if (sel) c.s2 else Color.Transparent,
-            ) { focused ->
-                Row(Modifier.align(Alignment.Center).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, contentDescription = null, tint = if (focused) c.invTx else if (sel) c.acc else c.t2, modifier = Modifier.size(20.dp))
-                    Box(Modifier.width(8.dp))
-                    Text(label, style = textStyle(16.sp, FontWeight.SemiBold), color = if (focused) c.invTx else c.tx, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
-            }
+            PhoneTab.Live to stringResource(R.string.nav_live_tv),
+            PhoneTab.Guide to stringResource(R.string.nav_guide),
+            PhoneTab.Search to stringResource(R.string.nav_search),
+            PhoneTab.Settings to stringResource(R.string.nav_settings),
+        ).filter { !LocalSimpleMode.current || it.first != PhoneTab.Guide }.forEach { (tab, label) ->
+            com.fenyx.jtv.ui.stage.WordTab(label, tab == selected, { if (tab != selected) onSelect(tab) },
+                if (tab == selected) Modifier.focusRequester(current) else Modifier, size = 17.sp)
         }
     }
 }

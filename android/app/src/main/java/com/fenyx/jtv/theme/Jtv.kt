@@ -35,7 +35,7 @@ val JtvDark = JtvColors(
     bg = Color(0xFF111113), s1 = Color(0xFF19191C), s2 = Color(0xFF222226), line = Color(0xFF2C2C31),
     tx = Color(0xFFECECEE), t2 = Color(0xFFA8A8B0), t3 = Color(0xFF8E8E97),
     inv = Color(0xFFECECEE), invTx = Color(0xFF111113),
-    acc = Color(0xFFF0A12E), accTx = Color(0xFF141414), plate = Color(0xFF202024), error = Color(0xFFF2726B),
+    acc = Color(0xFFF5F5F7), accTx = Color(0xFF141414), plate = Color(0xFF202024), error = Color(0xFFF2726B),
 )
 
 val JtvLight = JtvColors(
@@ -43,11 +43,13 @@ val JtvLight = JtvColors(
     bg = Color(0xFFF2F2F4), s1 = Color(0xFFFFFFFF), s2 = Color(0xFFE7E7EA), line = Color(0xFFDCDCE0),
     tx = Color(0xFF141416), t2 = Color(0xFF50505A), t3 = Color(0xFF686872),
     inv = Color(0xFF141416), invTx = Color(0xFFFFFFFF),
-    acc = Color(0xFFE28E0B), accTx = Color(0xFF141414), plate = Color(0xFF1B1B1F), error = Color(0xFFC4332B),
+    acc = Color(0xFF141416), accTx = Color(0xFFFFFFFF), plate = Color(0xFF1B1B1F), error = Color(0xFFC4332B),
 )
 
 /** Accent choices: (key, label string resource, dark-theme colour, light-theme colour). Light values are deeper for contrast. */
 val ACCENTS = listOf(
+    // Stage's own look: colour comes from the show, so the default accent is neutral.
+    Triple("white", R.string.accent_white, Color(0xFFF5F5F7) to Color(0xFF141416)),
     Triple("amber", R.string.accent_amber, Color(0xFFF0A12E) to Color(0xFFE28E0B)),
     Triple("purple", R.string.accent_purple, Color(0xFFB48CFF) to Color(0xFF7C3AED)),
     Triple("blue", R.string.accent_blue, Color(0xFF6CA8FF) to Color(0xFF2563EB)),
@@ -65,18 +67,18 @@ fun JtvColors.withAccent(key: String?): JtvColors {
 }
 
 /**
- * Anek: each text weight is one file holding Anek Latin (Latin + punctuation) and Anek Devanagari (Hindi letters),
- * merged (third_party/fonts/build_devanagari.py). Compose picks a font per weight, not per character, so the two
- * scripts must share a file for Hindi to use Anek too; any other script falls back to the system font.
- * `wide` is the extended Latin cut for numbers.
+ * Google Sans (OFL), one static file per weight, subset to Latin + punctuation + Hindi letters
+ * (third_party/fonts/build_google_sans.py). Any other script falls back to the system font.
  */
 object JtvFonts {
     val text = FontFamily(
-        Font(R.font.jtv_anek_regular, FontWeight.Normal),
-        Font(R.font.jtv_anek_semibold, FontWeight.SemiBold),
-        Font(R.font.jtv_anek_bold, FontWeight.Bold),
+        Font(R.font.jtv_sans_regular, FontWeight.Normal),
+        Font(R.font.jtv_sans_medium, FontWeight.Medium),
+        Font(R.font.jtv_sans_semibold, FontWeight.SemiBold),
+        Font(R.font.jtv_sans_bold, FontWeight.Bold),
     )
-    val wide = FontFamily(Font(R.font.jtv_anek_wide_bold, FontWeight.Bold))
+    /** Numbers and the clock (always used with tabular figures). */
+    val wide = FontFamily(Font(R.font.jtv_sans_bold, FontWeight.Bold))
 }
 
 enum class FormFactor { Tv, Phone, Tablet }

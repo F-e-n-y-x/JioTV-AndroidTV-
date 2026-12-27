@@ -73,6 +73,7 @@ object AppUpdateManager {
     }
 
     suspend fun checkForUpdate(context: Context): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+        if (context.packageName.endsWith(".stage")) return@withContext Result.success(null) // side-by-side test build
         var connection: HttpURLConnection? = null
         try {
             // Stable installs only ever see /releases/latest (GitHub excludes pre-releases there), so

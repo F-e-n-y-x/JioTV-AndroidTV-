@@ -335,7 +335,7 @@ Built with reference to, and inspiration from:
 - [rathee-ashish/zee-playlist](https://github.com/rathee-ashish/zee-playlist) — channel playlists and stream metadata for Zee and sports feeds
 - Upstream live stream feeds and community playlist contributors
 
-The UI font is [Anek Latin](https://github.com/EkType/Anek) (SIL Open Font License).
+The UI font is [Google Sans](https://github.com/googlefonts/googlesans) (SIL Open Font License).
 
 ## ⚖️ Disclaimer
 
