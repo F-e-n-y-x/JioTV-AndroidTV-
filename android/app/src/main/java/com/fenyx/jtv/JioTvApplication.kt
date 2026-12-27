@@ -21,6 +21,8 @@ class JioTvApplication : Application(), ImageLoaderFactory {
         com.fenyx.jtv.data.TokenRefreshScheduler.schedule(this)
         // Device-to-device sync over the home Wi-Fi; runs only while the app is in the foreground.
         com.fenyx.jtv.sync.LanSync.init(this)
+        // Automatic updates (#80): installs a downloaded update when the app goes to the background.
+        com.fenyx.jtv.data.AutoUpdater.init(this)
         // Pre-open connections to Jio's video servers so the first channel starts sooner.
         com.fenyx.jtv.data.Net.warmUp()
     }

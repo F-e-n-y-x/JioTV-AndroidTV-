@@ -605,6 +605,12 @@ class SettingsManager(private val context: Context) {
     // ── Remote buttons (INTERACTION.md §6) and picture-in-picture ──
     private val remoteKeysKey = stringPreferencesKey("remote_keys")
     private val pipKey = booleanPreferencesKey("pip_on_leave")
+    /** Settings → Automatic updates (#80). Off by default; not in backups (it suits a device). */
+    private val autoUpdateKey = booleanPreferencesKey("auto_update")
+    val autoUpdateFlow: Flow<Boolean> = context.dataStore.data.map { it[autoUpdateKey] ?: false }.distinctUntilChanged()
+    suspend fun setAutoUpdate(enabled: Boolean) {
+        context.dataStore.edit { it[autoUpdateKey] = enabled }
+    }
 
     /** The custom remote-button map; absent (or unreadable) = the Standard profile = today's keys. */
     val remoteKeyMapFlow: Flow<RemoteKeyMap> = context.dataStore.data.map { p ->

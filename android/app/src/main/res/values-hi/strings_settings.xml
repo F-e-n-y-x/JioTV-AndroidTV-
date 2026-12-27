@@ -404,6 +404,8 @@
     <string name="playlist_add_desc">M3U लिंक या Xtream लॉगिन, अपने अलग सेक्शन में</string>
     <string name="playlist_web">फ़ोन या PC से जोड़ें</string>
     <string name="playlist_web_desc">रिमोट की जगह फ़ोन या कंप्यूटर पर लिंक लिखें</string>
+    <string name="settings_auto_update">अपने आप अपडेट</string>
+    <string name="settings_auto_update_desc">JTV से बाहर जाने पर नया वर्ज़न अपने आप इंस्टॉल हो, ताकि कोई शो बीच में न कटे। पहली बार एक बार पूछा जाएगा।</string>
     <string name="playlist_reload">प्लेलिस्ट फिर से लोड करें</string>
     <string name="playlist_reload_desc">आपकी प्लेलिस्ट कितनी बार फिर से डाउनलोड हो, JTV खुला रहने पर भी। जो चैनल चलना बंद करे, उसकी प्लेलिस्ट तुरंत फिर से लोड होती है।</string>
     <string name="playlist_reload_12h">हर 12 घंटे</string>

@@ -8,6 +8,8 @@
     <!-- LAN sync: NSD discovery of other JTV devices needs multicast on Wi-Fi. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Automatic updates (#80): lets JTV update itself without asking (Android 12+, when it installed the current version). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- "Open when the TV starts": boot broadcast, and Android 10+ needs "Display over other apps" to open from it. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -54,6 +56,10 @@
         android:theme="@style/Theme.JioTVGoTV">
         <receiver
             android:name=".data.TokenRefreshReceiver"
+            android:exported="false" />
+        <!-- Automatic updates (#80): PackageInstaller session results. -->
+        <receiver
+            android:name=".data.AutoUpdater$UpdateStatusReceiver"
             android:exported="false" />
         <receiver
             android:name=".BootReceiver"

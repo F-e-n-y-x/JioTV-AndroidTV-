@@ -36,8 +36,12 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -243,10 +247,13 @@ internal fun ChannelRail(
     modifier: Modifier = Modifier,
     /** Favourites: tiles show their position (1, 2, 3…) instead of the Jio number (#7). */
     positional: Boolean = false,
+    /** Left on the first tile goes to the last, Right on the last to the first (#82). */
+    wrap: Boolean = false,
 ) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (focusIndex - 2).coerceAtLeast(0))
     val target = remember { FocusRequester() }
-    LaunchedEffect(focusToken, channels) {
+    var wrapToken by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(focusToken, channels, wrapToken) {
         if (channels.isEmpty()) return@LaunchedEffect
         state.scrollToItem((focusIndex - 2).coerceAtLeast(0))
         if (takeFocus) {
@@ -256,7 +263,18 @@ internal fun ChannelRail(
     }
     LazyRow(
         state = state,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+            if (!wrap || channels.size < 2 || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val last = channels.size - 1
+            val to = when {
+                e.key == androidx.compose.ui.input.key.Key.DirectionLeft && focusIndex == 0 -> last
+                e.key == androidx.compose.ui.input.key.Key.DirectionRight && focusIndex == last -> 0
+                else -> return@onPreviewKeyEvent false
+            }
+            onFocused(to)
+            wrapToken++
+            true
+        },
         horizontalArrangement = Arrangement.spacedBy(sizes.gap),
         // Room for the focused tile's scale so it isn't clipped.
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),

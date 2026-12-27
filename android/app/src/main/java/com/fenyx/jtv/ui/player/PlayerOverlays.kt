@@ -219,6 +219,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                             onFocused = onRailFocus,
                             onClick = onRailClick,
                             positional = ui.browseGroup == MainViewModel.GROUP_FAVORITES,
+                            wrap = true,
                         )
                         Spacer(Modifier.height(10.dp))
                     }

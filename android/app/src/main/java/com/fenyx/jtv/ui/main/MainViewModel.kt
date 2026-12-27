@@ -612,6 +612,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val app = getApplication<Application>()
             val result = com.fenyx.jtv.data.AppUpdateManager.checkForUpdate(app)
             result.onSuccess { info ->
+                // Automatic updates (#80): the background check downloads and installs it quietly
+                // instead of showing the pop-up; the manual check still shows it.
+                if (!manual && info != null && info.isUpdateAvailable && autoUpdateQuietly(info)) {
+                    _isCheckingUpdate.value = false
+                    return@launch
+                }
                 _updateInfo.value = info
                 if (info != null && info.isUpdateAvailable) {
                     _updateStatusMessage.value = str(R.string.home_update_available, info.versionName)
@@ -626,6 +632,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _isCheckingUpdate.value = false
         }
+    }
+
+    /** True when Automatic updates took [info] over (downloading it in the background). */
+    private suspend fun autoUpdateQuietly(info: com.fenyx.jtv.data.AppUpdateManager.UpdateInfo): Boolean {
+        if (!com.fenyx.jtv.data.AutoUpdater.supported || !settingsManager.autoUpdateFlow.first()) return false
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            _isDownloadingUpdate.value = true
+            com.fenyx.jtv.data.AppUpdateManager.downloadApk(app, info.downloadUrl) { _, _, _ -> }
+                .onSuccess { com.fenyx.jtv.data.AutoUpdater.install(app, it) }
+                .onFailure { _updateInfo.value = info } // fall back to the usual pop-up
+            _isDownloadingUpdate.value = false
+        }
+        return true
     }
 
     fun downloadAndInstallUpdate(context: android.content.Context) {
