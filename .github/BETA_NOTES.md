@@ -1,17 +1,21 @@
-# JTV 2.0 beta 40
+# JTV 2.0 beta 41
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.40.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.41.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 40
+## New in beta 41
+- **Automatic updates (#80).** Settings → About → **Automatic updates** (Android 12 and newer, off by default). JTV downloads new versions by itself and installs them when you leave the app, so a show is never cut off. Handy on a parent's TV. The first update asks once; after that, updates are silent.
+- **The Strip channel browser wraps around (#82).** Left on the first channel goes to the last, and Right on the last goes back to the first.
+
+---
+
+## Earlier betas
+
+### Beta 40
 - **Playlist channels keep playing (#71).** Many playlists put a code in each link that stops working after a few hours, so their channels stopped until you restarted the app. Now, when a playlist channel stops, JTV downloads that playlist again and plays on.
 - **Reload playlists (new).** Settings → Playlists → **Reload playlists** sets how often your playlists download again: every 12 hours (default), 6, 3, 1 hour or 30 minutes. It works while JTV stays open too.
 - **Star Sports Khel says its source is down (#65).** Jio's own stream for it shows a different channel (Aakash Aath). When the outside source is down, JTV now says so and offers **Next channel**, instead of playing the wrong channel.
 - **Search shows full numbers.** Four-digit channel numbers are no longer cut off, and playlist channels show their own number.
 - **Fixes:** Settings says "1 channel" instead of "1 channels".
-
----
-
-## Earlier betas
 
 ### Beta 39
 - **Voice search with the Jio remote works (#34).** On Jio set-top boxes the remote's mic goes through MicBridge. While a channel played, its search reached JTV and then vanished with no results. Now JTV opens Search with your words and the matching channels.
