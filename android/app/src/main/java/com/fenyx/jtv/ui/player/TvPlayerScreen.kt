@@ -671,7 +671,9 @@ fun TvPlayerScreen(
                 zap.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
-                tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
+                // A playlist channel with its own cookie keeps it whole (the token holder would replace it).
+                val ownCookie = com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber) && "Cookie" in streamData.headers
+                tokenHolder.set(if (ownCookie) "" else com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
                 streamBase.set(finalUrl.substringBefore('?'))
                 vodItem = cu == null && isScheduleFileUrl(finalUrl)
                 replayEnded = false

@@ -422,6 +422,7 @@
     <string name="playlist_server">सर्वर (जैसे http://server.example:8080)</string>
     <string name="playlist_user">यूज़रनेम</string>
     <string name="playlist_pass">पासवर्ड</string>
+    <string name="playlist_user_agent">User-Agent (ज़रूरी नहीं)</string>
     <string name="playlist_format_ts">MPEG-TS</string>
     <string name="playlist_format_hls">HLS (m3u8)</string>
     <string name="playlist_turn_off">बंद करें</string>
