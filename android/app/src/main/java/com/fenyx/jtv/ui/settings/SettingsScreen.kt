@@ -142,6 +142,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val listState = rememberLazyListState()
     val showPip = !isTv && com.fenyx.jtv.ui.player.Pip.supported(context)
     val pipOnLeave by settingsManager.pipOnLeaveFlow.collectAsState(initial = true)
+    val autoUpdate by settingsManager.autoUpdateFlow.collectAsState(initial = false)
 
     // LAN sync ("Devices")
     val syncDevices by com.fenyx.jtv.sync.LanSync.devices.collectAsState()
@@ -418,6 +419,14 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             else -> null
         }) {
             if (updateAvailable) sheet = Sheet.Update else mainViewModel.checkForUpdates(manual = true)
+        })
+        if (com.fenyx.jtv.data.AutoUpdater.supported) add(SRow.Item("autoUpdate", stringResource(R.string.settings_auto_update), value = onOff(autoUpdate),
+            description = stringResource(R.string.settings_auto_update_desc)) {
+            val turnOn = !autoUpdate // read before saving: the state flips once it is saved
+            scope.launch {
+                settingsManager.setAutoUpdate(turnOn)
+                if (turnOn) mainViewModel.checkForUpdates(manual = false)
+            }
         })
         add(SRow.Item("report", reportLabel, value = if (latestReport != null) reportShare else reportNone,
             description = reportMsg ?: if (latestReport != null) reportDesc else null) {
@@ -700,7 +709,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
-    "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update",
+    "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "autoUpdate",
     "jiotv", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
