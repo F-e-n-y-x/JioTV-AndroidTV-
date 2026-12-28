@@ -644,6 +644,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun autoUpdateQuietly(info: com.fenyx.jtv.data.AppUpdateManager.UpdateInfo): Boolean {
         if (!com.fenyx.jtv.data.AutoUpdater.supported || !settingsManager.autoUpdateFlow.first()) return false
         val app = getApplication<Application>()
+        // Android still has to ask once on this device: the usual pop-up comes first (it can be skipped), and
+        // its Update button makes later updates silent.
+        if (!com.fenyx.jtv.data.AutoUpdater.installerOfRecord(app)) return false
         viewModelScope.launch {
             _isDownloadingUpdate.value = true
             com.fenyx.jtv.data.AppUpdateManager.downloadApk(app, info.downloadUrl) { _, _, _ -> }
@@ -654,6 +657,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    /** The Update button. With Automatic updates on, JTV installs it itself, so the next ones need no question. */
+    private fun installUpdate(context: android.content.Context, apk: java.io.File) {
+        viewModelScope.launch {
+            val own = com.fenyx.jtv.data.AutoUpdater.supported && settingsManager.autoUpdateFlow.first()
+            if (!own || !com.fenyx.jtv.data.AutoUpdater.installNow(context, apk)) com.fenyx.jtv.data.AppUpdateManager.installApk(context, apk)
+        }
+    }
+
     fun downloadAndInstallUpdate(context: android.content.Context) {
         val info = _updateInfo.value ?: return
         if (_isDownloadingUpdate.value) return
@@ -661,7 +672,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // If already downloaded and exists, trigger install directly
         val existingFile = _downloadedApkFile.value
         if (existingFile != null && existingFile.exists()) {
-            com.fenyx.jtv.data.AppUpdateManager.installApk(context, existingFile)
+            installUpdate(context, existingFile)
             return
         }
 
@@ -687,7 +698,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _downloadedApkFile.value = file
                 _isDownloadingUpdate.value = false
                 _updateStatusMessage.value = str(R.string.home_update_downloaded)
-                com.fenyx.jtv.data.AppUpdateManager.installApk(context, file)
+                installUpdate(context, file)
             }.onFailure { err ->
                 _isDownloadingUpdate.value = false
                 _updateError.value = str(R.string.home_update_download_failed)
