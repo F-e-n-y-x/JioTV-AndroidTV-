@@ -1269,7 +1269,9 @@ fun TvPlayerScreen(
             if (isBuffering && playbackError == null && !userPaused && !zap.gaveUp) {
                 when {
                     !started && retryCount.intValue >= 1 -> {} // left to the zap deadline
-                    started && kickCount.intValue < 3 -> {
+                    started && kickCount.intValue < 3 && !stallNeedsReload(
+                        com.fenyx.jtv.data.CustomPlaylist.isCustom(playingChannel?.channelNumber ?: 0), exoPlayer.totalBufferedDuration,
+                    ) -> {
                         kickCount.intValue++
                         android.util.Log.d("TvPlayer", "Buffering watchdog: audio kick ${kickCount.intValue}")
                         audioKick++
@@ -1675,12 +1677,7 @@ fun TvPlayerScreen(
     }
 
     val browseGroups = remember(groups, currentGroup) {
-        buildList {
-            if (MainViewModel.GROUP_FAVORITES in groups) add(MainViewModel.GROUP_FAVORITES)
-            add(MainViewModel.GROUP_ALL)
-            groups.forEach { if (it != MainViewModel.GROUP_FAVORITES && it != MainViewModel.GROUP_ALL) add(it) }
-            currentGroup?.let { if (it !in this) add(0, it) }
-        }
+        playerGroups(groups, currentGroup)
     }
 
     // Banner on every tune.

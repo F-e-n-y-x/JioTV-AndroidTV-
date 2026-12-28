@@ -241,7 +241,8 @@ Something else? [Open an issue](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/is
 
 ## 🤝 Contributing
 
-- **Bugs and ideas:** [open an issue](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/issues). Include your device and the JTV version (**Settings → App version**).
+- **Questions and ideas:** use [Discussions](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/discussions). Tell us [what JTV v3 should look like](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/discussions/99).
+- **Bugs:** [open an issue](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/issues). Include your device and the JTV version (**Settings → App version**).
 - **Code:** pull requests go to `main`. For anything big, open an issue first so we can agree on the shape; small, focused PRs are reviewed fastest. The app ships in English and Hindi, so new text goes in string resources for both.
 - **What changed:** [.github/BETA_NOTES.md](.github/BETA_NOTES.md) for each beta, [CHANGELOG.md](CHANGELOG.md) for the 1.x versions.
 
