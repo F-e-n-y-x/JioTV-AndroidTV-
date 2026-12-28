@@ -163,4 +163,11 @@ class OutsideLinksTest {
         assertEquals(LiveModeChoice(false, Remember.DISK), chooseLiveMode(null, Verdict.ALIVE))
         assertEquals(LiveModeChoice(false, Remember.SESSION), chooseLiveMode(null, Verdict.UNKNOWN))
     }
+
+    @Test fun zeeUsesDashOnlyWhenHlsIsDefinitelyDead() {
+        assertEquals(true, zeeUsesDash(hasDash = true, hls = Verdict.DEAD))
+        assertEquals(false, zeeUsesDash(hasDash = true, hls = Verdict.ALIVE))
+        assertEquals(false, zeeUsesDash(hasDash = true, hls = Verdict.UNKNOWN))
+        assertEquals(false, zeeUsesDash(hasDash = false, hls = Verdict.DEAD))
+    }
 }
