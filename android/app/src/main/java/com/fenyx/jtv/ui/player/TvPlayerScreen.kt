@@ -312,7 +312,9 @@ fun TvPlayerScreen(
         var via = ""
         /** The outside (third-party) link played nothing this zap: retries stay on Jio's own (#60). */
         var outsideFailed = false
-        fun reset() { ready = false; gaveUp = false; via = ""; outsideFailed = false }
+        /** Times Jio's server failed (5xx) to give this zap's playlist. */
+        var serverErrors = 0
+        fun reset() { ready = false; gaveUp = false; via = ""; outsideFailed = false; serverErrors = 0 }
     } }
     // Bumped by Retry and by the return from the background: each starts a fresh zap deadline.
     var loadAttempt by remember { mutableIntStateOf(0) }
@@ -359,24 +361,26 @@ fun TvPlayerScreen(
         Box(modifier.fillMaxSize().background(Color.Black))
         return
     }
-    val dialogueProcessor = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref, fastZapPref) {
-        com.fenyx.jtv.player.DialogueAudioProcessor()
-    }
-
     // ExoPlayer is built using our custom factory to ensure Android TV optimizations. Keyed on the
     // settings that can only be applied at construction so changing any of them rebuilds the player;
     // the DisposableEffect below releases the previous instance when that happens.
     val builtPlayer = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref, fastZapPref) {
-        com.fenyx.jtv.player.JioExoPlayerFactory.create(
-            context,
-            language,
-            tunneling = tunnelingOn,
-            hardwareOnly = hardwareOnly,
-            maxBufferSec = bufferSec,
-            dialogueProcessor = dialogueProcessor,
-            fastZap = ottItem == null && com.fenyx.jtv.player.ZapPreloader.deviceAllows(context, fastZapMode),
-        )
+        if (ottItem != null) {
+            com.fenyx.jtv.player.JioExoPlayerFactory.create(
+                context,
+                language,
+                tunneling = tunnelingOn,
+                hardwareOnly = hardwareOnly,
+                maxBufferSec = bufferSec,
+                fastZap = false,
+            )
+        } else {
+            // The one Home already built (with the channel the user rested on preloaded), else a new one.
+            com.fenyx.jtv.player.WarmPlayer.open(
+                context, com.fenyx.jtv.player.WarmPlayer.Config(tunnelingOn, hardwareOnly, bufferSec, fastZapMode), language)
+        }
     }
+    val dialogueProcessor = builtPlayer.dialogue
     val exoPlayer = builtPlayer.player
     // Fast channel switching: preloads the zap neighbours (null when off or the device can't afford it).
     val zapPreloader = builtPlayer.preloader
@@ -446,11 +450,11 @@ fun TvPlayerScreen(
 
     // Holds the freshest Akamai `__hdnea__` token. Read on the player's loader threads, written by the
     // refresh loop below, so it's an AtomicReference.
-    val tokenHolder = remember { java.util.concurrent.atomic.AtomicReference("") }
+    val tokenHolder = builtPlayer.token
     // Headers for the AES-128 key of the non-DRM HLS. The key lives on tv.media.jio.com and
     // authenticates like the Widevine license server (ssoToken/Accesstoken/crmid…), NOT like the CDN,
     // so sending the CDN stream headers there gets a 403 and the stream never decrypts.
-    val keyHeadersHolder = remember { java.util.concurrent.atomic.AtomicReference<Map<String, String>>(emptyMap()) }
+    val keyHeadersHolder = builtPlayer.keyHeaders
 
     // Reuse data source factories to avoid GC pressure on every channel switch. Manifests, segments
     // and AES keys go over the app's ONE OkHttp client (data/Net.kt): HTTP/2 to the CDN, pooled
@@ -463,7 +467,7 @@ fun TvPlayerScreen(
         )
     }
     // The playing stream's freshest token on every request (see jioTokenDataSourceFactory).
-    val resolvingDataSourceFactory = remember(httpDataSourceFactory) {
+    val resolvingDataSourceFactory = remember(builtPlayer, httpDataSourceFactory) {
         jioTokenDataSourceFactory(
             httpDataSourceFactory,
             { tokenHolder.get() },
@@ -472,7 +476,7 @@ fun TvPlayerScreen(
             { com.fenyx.jtv.data.OttRepository.extractHost(streamBase.get()) },
         )
     }
-    val mediaSourceFactory = remember(resolvingDataSourceFactory) {
+    val mediaSourceFactory = remember(builtPlayer, resolvingDataSourceFactory) {
         DefaultMediaSourceFactory(context)
             .setDataSourceFactory(resolvingDataSourceFactory)
             // Retry transient/expiry errors (incl. 403/404 from an expired token) instead of failing
@@ -491,29 +495,7 @@ fun TvPlayerScreen(
         // JioExoPlayerFactory — it lives on DefaultTrackSelector.Parameters.Builder, not on the base
         // TrackSelectionParameters.Builder that buildUpon() returns here. It persists across these
         // updates because buildUpon() carries the existing parameters forward.
-        val builder = exoPlayer.trackSelectionParameters.buildUpon()
-            .setPreferredAudioLanguage(language)
-        // Tunneling is applied at construction (see remember key above), not here, because the base
-        // TrackSelectionParameters.Builder doesn't expose setTunnelingEnabled in Media3 1.4.
-
-        // An explicit quality choice is a FLOOR as well as a ceiling. Previously these were max-only
-        // caps, so ABR was free to sit on Jio's ~80 kbps / 480p rendition even when the user had asked
-        // for 1080p — the "doesn't follow my quality setting, starts blurry and creeps up" complaint.
-        // Pinning min == max keeps the chosen tier locked. This can't black-screen: DefaultTrackSelector
-        // has exceedVideoConstraintsIfNecessary=true by default, so a channel whose top rendition is
-        // below the floor still falls back to its best available.
-        when (quality) {
-            // "low" is a deliberate data-saver / weak-link choice, so keep it a ceiling only and let
-            // ABR drop further if the network genuinely can't hold 480p.
-            "low" -> builder.setMaxVideoSize(854, 480)
-            "medium" -> builder.setMinVideoSize(1280, 720).setMaxVideoSize(1280, 720)
-            "high" -> builder.setMinVideoSize(1920, 1080).setMaxVideoSize(1920, 1080)
-            // "auto": no floor — ABR adapts freely, but it now *starts* high because the bandwidth
-            // meter is seeded optimistically in JioExoPlayerFactory instead of ramping from the floor.
-            else -> builder.setMaxVideoSize(1920, 1080)
-        }
-
-        exoPlayer.trackSelectionParameters = builder.build()
+        exoPlayer.applyTrackPrefs(quality, language)
     }
 
     // Listen for errors (keyed on exoPlayer so a rebuilt player gets its own listener)
@@ -705,6 +687,25 @@ fun TvPlayerScreen(
                 mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
             ) {
                 if (mediaLoadData.dataType == C.DATA_TYPE_MANIFEST) ottSession.manifestLoaded = true
+            }
+            // Jio's server is down for this channel (502 on its playlist): say so instead of ~25 s of spinner.
+            override fun onLoadError(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                val code = (error as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: return
+                val manifest = mediaLoadData.dataType == C.DATA_TYPE_MANIFEST
+                if (ottItem != null || wasCanceled || zap.ready || zap.gaveUp || replayRef.value != null || !manifest ||
+                    !com.fenyx.jtv.player.JioLoadErrorHandlingPolicy.isJioHost(loadEventInfo.uri.host)) return
+                if (!downAtJio(code, ++zap.serverErrors)) return
+                android.util.Log.w("TvPlayer", "Jio's server answers $code for this channel, giving up")
+                zap.gaveUp = true
+                exoPlayer.stop()
+                isBuffering = false
+                playbackError = PlayerError(R.string.player_err_offline, ErrorAction.Retry, ErrorAction.NextChannel)
             }
         }
         exoPlayer.addAnalyticsListener(drmTiming)
@@ -1053,7 +1054,9 @@ fun TvPlayerScreen(
                 zap.via = streamData.via
 
                 // Seed the token holder so the ResolvingDataSource and refresh loop have the current token.
-                tokenHolder.set(com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
+                // A playlist channel with its own cookie keeps it whole (the token holder would replace it).
+                val ownCookie = com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber) && "Cookie" in streamData.headers
+                tokenHolder.set(if (ownCookie) "" else com.fenyx.jtv.data.JioApiClient.extractHdneaToken(finalUrl))
                 streamBase.set(finalUrl.substringBefore('?'))
                 vodItem = cu == null && isScheduleFileUrl(finalUrl)
                 replayEnded = false
@@ -1381,22 +1384,7 @@ fun TvPlayerScreen(
                 val sd = com.fenyx.jtv.data.JioApiClient.peekPrefetched(id, auth) ?: continue
                 if (!com.fenyx.jtv.data.FastZap.canPreload(sd)) continue
                 pre.preload(id, sd.streamUrl, index, currentIndex, exoPlayer) { handedOver ->
-                    // Its own token and AES-key headers until a zap plays it, then the live holders
-                    // (which the zap has just filled with this same stream's values).
-                    val ownToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(sd.streamUrl)
-                    val ownKeyHeaders: Map<String, String> = if (sd.isMpd) emptyMap() else sd.licenseHeaders
-                    val dataSource = jioTokenDataSourceFactory(
-                        OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.client).setDefaultRequestProperties(sd.headers),
-                        { if (handedOver.get()) tokenHolder.get() else ownToken },
-                        { if (handedOver.get()) keyHeadersHolder.get() else ownKeyHeaders },
-                    )
-                    DefaultMediaSourceFactory(context)
-                        .setDataSourceFactory(dataSource)
-                        .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
-                        .createMediaSource(
-                            jioMediaItemBuilder(sd, androidx.media3.common.MediaMetadata.Builder().setTitle(name).build())
-                                .setMediaId(id).build()
-                        )
+                    preloadSource(context, id, name, sd, handedOver, tokenHolder, keyHeadersHolder)
                 }
             }
             pre?.prune(if (preloadNow) targets.map { it.second }.toSet() else emptySet(), exoPlayer.currentMediaItem)
@@ -1409,6 +1397,8 @@ fun TvPlayerScreen(
     // Keyed on each load (streamRefreshTrigger) so every new file gets its own start seek + end timer.
     LaunchedEffect(vodItem, playingChannel, streamRefreshTrigger) {
         if (!vodItem) return@LaunchedEffect
+        // Only Jio's: a file in an own playlist isn't cut to that playlist's guide.
+        if (playingChannel?.let { com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) } == true) return@LaunchedEffect
         val ids = listOfNotNull(playingChannel?.id, currentChannel?.id).distinct()
         if (ids.isEmpty() || vm == null) return@LaunchedEffect
         ids.forEach { vm.fetchNativeEpgIfMissing(it) }
@@ -1464,6 +1454,7 @@ fun TvPlayerScreen(
             exoPlayer.clearMediaItems()
             exoPlayer.release()
             builtPlayer.preloader?.release()
+            com.fenyx.jtv.player.WarmPlayer.closed(builtPlayer)
         }
     }
 
@@ -1785,7 +1776,7 @@ fun TvPlayerScreen(
         playbackError = null
         retryCount.intValue = 0
         kickCount.intValue = 0
-        zap.gaveUp = false
+        zap.gaveUp = false; zap.serverErrors = 0
         if (ottItem == null) loadAttempt++ // a fresh zap deadline
         isBuffering = true
         ottAttemptToken++
@@ -2883,6 +2874,63 @@ private fun android.content.Context.findActivity(): ComponentActivity? {
         c = c.baseContext
     }
     return null
+}
+
+/** Saved quality and audio language as track-selection bounds; also used by [com.fenyx.jtv.player.WarmPlayer]. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun Player.applyTrackPrefs(quality: String, language: String) {
+    val builder = trackSelectionParameters.buildUpon()
+        .setPreferredAudioLanguage(language)
+    // Tunneling is applied at construction (see remember key above), not here, because the base
+    // TrackSelectionParameters.Builder doesn't expose setTunnelingEnabled in Media3 1.4.
+
+    // An explicit quality choice is a FLOOR as well as a ceiling. Previously these were max-only
+    // caps, so ABR was free to sit on Jio's ~80 kbps / 480p rendition even when the user had asked
+    // for 1080p — the "doesn't follow my quality setting, starts blurry and creeps up" complaint.
+    // Pinning min == max keeps the chosen tier locked. This can't black-screen: DefaultTrackSelector
+    // has exceedVideoConstraintsIfNecessary=true by default, so a channel whose top rendition is
+    // below the floor still falls back to its best available.
+    when (quality) {
+        // "low" is a deliberate data-saver / weak-link choice, so keep it a ceiling only and let
+        // ABR drop further if the network genuinely can't hold 480p.
+        "low" -> builder.setMaxVideoSize(854, 480)
+        "medium" -> builder.setMinVideoSize(1280, 720).setMaxVideoSize(1280, 720)
+        "high" -> builder.setMinVideoSize(1920, 1080).setMaxVideoSize(1920, 1080)
+        // "auto": no floor — ABR adapts freely, but it now *starts* high because the bandwidth
+        // meter is seeded optimistically in JioExoPlayerFactory instead of ramping from the floor.
+        else -> builder.setMaxVideoSize(1920, 1080)
+    }
+
+    trackSelectionParameters = builder.build()
+}
+
+/**
+ * The source to preload [id] from [sd]: its own token and AES-key headers until it is played
+ * ([handedOver]), then the live holders (just filled with this same stream's values).
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun preloadSource(
+    context: android.content.Context,
+    id: String,
+    name: String,
+    sd: com.fenyx.jtv.data.JioApiClient.StreamData,
+    handedOver: java.util.concurrent.atomic.AtomicBoolean,
+    token: java.util.concurrent.atomic.AtomicReference<String>,
+    keyHeaders: java.util.concurrent.atomic.AtomicReference<Map<String, String>>,
+): androidx.media3.exoplayer.source.MediaSource {
+    val ownToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(sd.streamUrl)
+    val ownKeyHeaders: Map<String, String> = if (sd.isMpd) emptyMap() else sd.licenseHeaders
+    val dataSource = jioTokenDataSourceFactory(
+        OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.client).setDefaultRequestProperties(sd.headers),
+        { if (handedOver.get()) token.get() else ownToken },
+        { if (handedOver.get()) keyHeaders.get() else ownKeyHeaders },
+    )
+    return DefaultMediaSourceFactory(context)
+        .setDataSourceFactory(dataSource)
+        .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
+        .createMediaSource(
+            jioMediaItemBuilder(sd, androidx.media3.common.MediaMetadata.Builder().setTitle(name).build()).setMediaId(id).build()
+        )
 }
 
 /**

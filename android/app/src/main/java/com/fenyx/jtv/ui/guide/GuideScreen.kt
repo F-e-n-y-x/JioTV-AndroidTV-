@@ -157,20 +157,21 @@ fun GuideScreen(
     // ── Categories ──
     var category by rememberSaveable { mutableStateOf(MainViewModel.GROUP_ALL) }
     val catPrefs by viewModel.categoryPrefs.collectAsState()
-    val categories = remember(groups, favoriteOrder.isEmpty(), catPrefs) {
+    val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
+    val categories = remember(groups, favoriteOrder.isEmpty(), catPrefs, playlistGuides.keys) {
         buildList {
             add(MainViewModel.GROUP_ALL)
             // Only the channels Jio lets you replay (about 6 in 10), so they're easy to find.
-            add(GROUP_REPLAY)
+            if (groups.any { !com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) }) add(GROUP_REPLAY)
             if (favoriteOrder.isNotEmpty()) add(MainViewModel.GROUP_FAVORITES)
-            // The guide is Jio's: own-playlist categories have nothing to show here.
-            addAll(groups.filterNot { com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) })
+            // An own playlist's categories only when it has a guide of its own (#82).
+            addAll(groups.filter { g -> com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(g)?.let { it in playlistGuides } ?: true })
         }.let { catPrefs.arrange(it, MainViewModel.GROUP_ALL) }
     }
     LaunchedEffect(categories) { if (category !in categories) category = MainViewModel.GROUP_ALL }
-    val channels = remember(category, allChannels, favoriteOrder) {
+    val channels = remember(category, allChannels, favoriteOrder, playlistGuides.keys) {
         if (category == GROUP_REPLAY) viewModel.getChannelsByGroup(MainViewModel.GROUP_ALL).filter { it.isCatchup }.distinctBy { it.id }
-        else viewModel.getChannelsByGroup(category).filter { it.source.isEmpty() }.distinctBy { it.id }
+        else viewModel.getChannelsByGroup(category).filter { it.source.isEmpty() || it.source in playlistGuides }.distinctBy { it.id }
     }
     val playGroup = category.takeIf { it != MainViewModel.GROUP_ALL && it != GROUP_REPLAY }
     val indexOf = { id: String -> com.fenyx.jtv.ui.main.playIndex(id, playGroup, channels, allChannels) }

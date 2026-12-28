@@ -211,7 +211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     before = now
                     if (prev == null) return@collect
                     // New or re-pointed playlists download now; the rest use their saved copy.
-                    val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() } }.mapTo(HashSet()) { it.id }
+                    val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() && it.userAgent == p.userAgent } }.mapTo(HashSet()) { it.id }
                     reloadSources(force)
                 }
         }
@@ -550,6 +550,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fetchingEpgChannels.add(channelId)
             viewModelScope.launch {
                 try {
+                    // Own playlists: their guide file, off the permits (its first download can take a minute).
+                    if (com.fenyx.jtv.data.CustomPlaylist.isCustom(channelId)) {
+                        val programs = com.fenyx.jtv.data.PlaylistGuide.programs(getApplication(), channelId)
+                        if (programs.isNotEmpty()) queueEpg(channelId, programs)
+                        return@launch
+                    }
                     epgFetchSemaphore.withPermit {
                         var programs = epgRepository.getNativeEpgForChannel(channelId)
                         // Jio's "today" (offset 0) lags for hours after midnight and ends before now;
@@ -695,17 +701,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // (TV focus, after a short pause) and, at launch, the last-watched channel + first favourites.
     // Network only (no player); uses the same short-lived cache the zap prefetch uses.
     private var focusPrefetchJob: kotlinx.coroutines.Job? = null
-    fun prefetchSoon(channelId: String, delayMs: Long = 500) {
+    fun prefetchSoon(channelId: String, delayMs: Long = 300) {
         focusPrefetchJob?.cancel()
         focusPrefetchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             kotlinx.coroutines.delay(delayMs)
             prefetchNow(channelId)
+            preloadRested(channelId)
+        }
+    }
+
+    /** Beyond the link: the manifest, DRM keys and first seconds, into the player that will show it. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private suspend fun preloadRested(channelId: String) {
+        val app = getApplication<android.app.Application>()
+        val auth = settingsManager.authDataFlow.first() ?: return
+        val mode = settingsManager.fastZapModeFlow.first()
+        if (!com.fenyx.jtv.data.FastZap.mayPreloadNow(mode, com.fenyx.jtv.player.ZapPreloader.meteredNow(app))) return
+        val config = com.fenyx.jtv.player.WarmPlayer.Config(settingsManager.tunnelingFlow.first(),
+            settingsManager.hardwareDecoderFlow.first(), settingsManager.playbackBufferSecFlow.first(), mode)
+        val quality = settingsManager.defaultQualityFlow.first()
+        val language = settingsManager.defaultLanguageFlow.first()
+        val feed = feedToPlay(channelId)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            if (!com.fenyx.jtv.player.WarmPlayer.prepare(app, config, quality, language)) return@withContext
+            val sd = JioApiClient.peekPrefetched(feed, auth) ?: return@withContext com.fenyx.jtv.player.WarmPlayer.dropPreload()
+            com.fenyx.jtv.player.WarmPlayer.preload(app, feed, displayChannels.value.firstOrNull { it.id == channelId }?.name.orEmpty(), sd)
+            kotlinx.coroutines.delay(com.fenyx.jtv.player.WarmPlayer.KEEP_MS)
+            com.fenyx.jtv.player.WarmPlayer.dropPreload()
         }
     }
     private suspend fun prefetchNow(channelId: String) {
         val auth = settingsManager.authDataFlow.first() ?: return
-        val id = variantsFor(channelId).firstOrNull { it.channel.id == channelId }?.channel?.id ?: channelId
-        runCatching { JioApiClient.prefetchStreamUrl(getApplication(), id, auth) }
+        runCatching { JioApiClient.prefetchStreamUrl(getApplication(), feedToPlay(channelId), auth) }
+    }
+
+    /** The feed the player will open for [channelId]: the user's audio language of a multi-language channel. */
+    private suspend fun feedToPlay(channelId: String): String {
+        val language = settingsManager.defaultLanguageFlow.first()
+        return variantsFor(channelId).firstOrNull { it.langCode == language }?.channel?.id ?: channelId
     }
     private var launchWarmDone = false
     fun warmLikelyChannels() {

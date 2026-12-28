@@ -97,4 +97,16 @@ class ZapRecoveryTest {
         assertEquals(1, forgot)
         assertFalse(retryOutsideLink(thirdPartyChannel = true, outsideFailed = false, ownOnly = false, forgetOwnMemory = { false }))
     }
+
+    // ── Jio's server down for a channel (#92) ──
+
+    @Test
+    fun jioDownIsCalledAfterRepeatedServerErrorsOnly() {
+        assertFalse(downAtJio(502, 1))
+        assertFalse(downAtJio(502, JioDownTries - 1))
+        assertTrue(downAtJio(502, JioDownTries))
+        // An expired token (403) or a missing file (404) has its own recovery.
+        assertFalse(downAtJio(403, 9))
+        assertFalse(downAtJio(404, 9))
+    }
 }

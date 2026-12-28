@@ -214,6 +214,7 @@ fun MainNavigation() {
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = null)
     val ottEnabled by settingsManager.ottEnabledFlow.collectAsState(initial = null)
     val ottVisible = isOttVisible(jioEnabled, ottEnabled)
+    val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
 
     val backStack = rememberNavBackStack(Main)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -479,7 +480,10 @@ fun MainNavigation() {
     } else Box(Modifier.fillMaxSize()) {
       androidx.compose.runtime.CompositionLocalProvider(
           LocalMiniBarInset provides miniBarInset,
-          com.fenyx.jtv.ui.main.LocalSimpleMode provides (uiMode == SettingsManager.UI_SIMPLE || jioEnabled == false),
+          com.fenyx.jtv.ui.main.LocalSimpleMode provides (
+              uiMode == SettingsManager.UI_SIMPLE ||
+              (jioEnabled == false && playlistGuides.isEmpty())
+          ),
           com.fenyx.jtv.ui.main.LocalOttVisible provides ottVisible,
       ) {
         NavDisplay(

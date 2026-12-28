@@ -425,6 +425,7 @@
     <string name="playlist_server">Server (like http://server.example:8080)</string>
     <string name="playlist_user">Username</string>
     <string name="playlist_pass">Password</string>
+    <string name="playlist_user_agent">User-Agent (optional)</string>
     <string name="playlist_format_ts">MPEG-TS</string>
     <string name="playlist_format_hls">HLS (m3u8)</string>
     <string name="playlist_turn_off">Turn off</string>

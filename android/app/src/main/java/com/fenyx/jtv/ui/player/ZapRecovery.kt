@@ -58,3 +58,9 @@ internal fun retryOutsideLink(
     ownOnly: Boolean,
     forgetOwnMemory: () -> Boolean,
 ): Boolean = thirdPartyChannel && !outsideFailed && (ownOnly || forgetOwnMemory())
+
+/** Failed (5xx) tries for a channel's playlist before it is called offline: about 4 s with the player's backoff. */
+internal const val JioDownTries = 4
+
+/** Whether [code], seen [failures] times for a channel that hasn't started, means Jio's server is down for it. */
+internal fun downAtJio(code: Int, failures: Int): Boolean = code in 500..599 && failures >= JioDownTries

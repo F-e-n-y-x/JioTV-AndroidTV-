@@ -23,6 +23,11 @@ data class Playlist(
     val block: Int = 0,
     /** How its channel ids are numbered: 1 = the old 50000-99999 blocks (saved ids not moved yet), [IDS_CURRENT] = now. */
     val ids: Int = IDS_CURRENT,
+    /**
+     * Sent when the playlist is downloaded, and with its channels that don't name their own (#87);
+     * "" = JTV's usual ones. Some providers answer only certain players.
+     */
+    val userAgent: String = "",
 ) {
     val isXtream get() = kind == XTREAM
 
@@ -31,6 +36,10 @@ data class Playlist(
         if (server.isBlank() || user.isBlank() || pass.isBlank()) ""
         else "${normalizeServer(server)}/get.php?username=${enc(user)}&password=${enc(pass)}&type=m3u_plus&output=${if (format == "m3u8") "m3u8" else "ts"}"
     } else url.trim()
+
+    /** An Xtream login's own guide (XMLTV), or "" for an M3U link (its first line names one). */
+    fun xtreamGuideUrl(): String = if (!isXtream || sourceUrl().isEmpty()) ""
+        else "${normalizeServer(server)}/xmltv.php?username=${enc(user)}&password=${enc(pass)}"
 
     /** First channel number of this playlist's block (see [CustomPlaylist]). */
     val firstNumber get() = CustomPlaylist.FIRST + block * CustomPlaylist.BLOCK
@@ -70,6 +79,7 @@ data class Playlist(
         .put("id", id).put("name", name).put("kind", kind).put("url", url)
         .put("server", server).put("user", user).put("pass", if (withPassword) pass else "")
         .put("format", format).put("enabled", enabled).put("block", block).put("ids", ids)
+        .apply { if (userAgent.isNotEmpty()) put("ua", userAgent) }
 
     companion object {
         const val M3U = "m3u"
@@ -94,6 +104,7 @@ data class Playlist(
                 enabled = o.optBoolean("enabled", true),
                 block = o.optInt("block", 0).coerceIn(0, MAX - 1),
                 ids = o.optInt("ids", 1),
+                userAgent = cleanHeader(o.optString("ua")),
             )
         }
 
@@ -107,6 +118,9 @@ data class Playlist(
 
         /** The lowest number block no playlist in [list] uses, or null when all [MAX] are taken. */
         fun freeBlock(list: List<Playlist>): Int? = (0 until MAX).firstOrNull { b -> list.none { it.block == b } }
+
+        /** [s] as an HTTP header value: one line of printable ASCII (OkHttp refuses anything else, #87). */
+        fun cleanHeader(s: String): String = s.filter { it in ' '..'~' }.trim().take(300)
 
         fun newId(): String = java.util.UUID.randomUUID().toString().take(8)
 
