@@ -1334,10 +1334,14 @@ object JioApiClient {
                     useMpd = !hlsAlive && mpdUrl.isNotEmpty()
                 }
                 // Jio swaps YRF Music into Zee channels' DASH (same bytes as YRF's own stream) while their
-                // HLS still carries the channel (#30, #35, #36): live Zee channels use HLS.
-                if (catchup == null && hlsUsable && channelId in ZEE_NETWORK_IDS) useMpd = false
+                // HLS still carries the channel (#30, #35, #36): live Zee channels use HLS while it answers.
+                // Since late December 2026 most of those HLS streams answer 502 and the DASH shows the right
+                // channel (#92). Asked on every zap, never remembered, so HLS is back as soon as Jio's is.
+                val zee = catchup == null && hlsUsable && channelId in ZEE_NETWORK_IDS
+                val zeeDash = zee && zeeUsesDash(mpdUrl.isNotEmpty(), probeJio(hlsUrl, probeHeaders(hlsUrl)))
+                if (zee) useMpd = zeeDash
                 var probed = false
-                if (catchup == null && useMpd) {
+                if (catchup == null && useMpd && !zeeDash) {
                     val mode = learnedMode(channelId)
                     if (mode == "hls" && hlsUsable) {
                         useMpd = false
@@ -1371,7 +1375,7 @@ object JioApiClient {
                         useMpd = choice.useMpd
                         rememberMode(context, channelId, if (useMpd) "mpd" else "hls", choice.remember)
                     }
-                } else if (catchup == null && hlsUsable && learnedMode(channelId) == null) {
+                } else if (catchup == null && !zeeDash && hlsUsable && learnedMode(channelId) == null) {
                     probed = true
                     val choice = chooseLiveMode(null, probeJio(hlsUrl, probeHeaders(hlsUrl)))
                     if (choice == null) {
