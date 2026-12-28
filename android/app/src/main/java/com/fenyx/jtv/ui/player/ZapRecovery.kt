@@ -82,3 +82,12 @@ internal fun playerGroups(groups: List<String>, current: String?): List<String> 
     groups.forEach { if (it != MainViewModel.GROUP_FAVORITES && it != MainViewModel.GROUP_ALL) add(it) }
     current?.let { if (it !in this && it != MainViewModel.GROUP_ALL) add(0, it) }
 }
+
+/** #97: open an ended playlist stream again? Not after five tries without steady playback in between. */
+internal fun reopenEnded(tries: Int): Boolean = tries < 5
+
+/**
+ * Playback this long counts as recovered, so the next drop gets all its tries again. Short for playlist
+ * channels: some sources drop every minute (#97), and each of those drops can be recovered.
+ */
+internal fun steadyMs(playlistChannel: Boolean): Long = if (playlistChannel) 15_000 else 60_000
