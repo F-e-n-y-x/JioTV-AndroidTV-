@@ -263,8 +263,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 settingsManager.setJioEnabled(!jioEnabled)
             }
         })
-        add(SRow.Item("cncverse", "JiotvPlus(CNCVerse)", on = cncVerseEnabled,
-            description = stringResource(R.string.playlist_kind_m3u) + ", sxcce.dpdns.org") {
+        add(SRow.Item("cncverse", "JiotvPlus(CNCVerse)", value = onOff(cncVerseEnabled),
+            description = stringResource(R.string.playlist_kind_m3u) + " · sxcce.dpdns.org") {
             scope.launch {
                 settingsManager.setCncVerseEnabled(!cncVerseEnabled)
                 mainViewModel.fetchChannels()
