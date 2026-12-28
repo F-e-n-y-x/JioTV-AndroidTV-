@@ -50,6 +50,19 @@ class CatchupRequestTest {
     }
 
     @Test
+    fun replayOnALanguageCopy_usesThatCopysIds() {
+        val req = Catchup.request(ch, prog, now = stop + 60_000)!!.copy(untilMs = 5)
+        val hindi = ch.copy(id = "816", channelNumber = 816)
+        val twin = prog.copy(srno = "816001", showId = "H1", title = "MORNING NEWS", startMs = start + 30_000)
+        val later = prog.copy(srno = "816002", startMs = stop, stopMs = stop + 60_000)
+        val got = Catchup.onSibling(req, hindi, listOf(later, twin), now = stop + 120_000)!!
+        assertEquals(listOf<Any>("143", 816, "816001", "H1", start + 30_000, 5L), listOf(got.channelId, got.channelNumber, got.srno, got.showId, got.startMs, got.untilMs))
+        // Another show at that time, or a copy without replays: no match.
+        assertNull(Catchup.onSibling(req, hindi, listOf(twin.copy(title = "Film")), now = stop + 120_000))
+        assertNull(Catchup.onSibling(req, hindi.copy(isCatchup = false), listOf(twin), now = stop + 120_000))
+    }
+
+    @Test
     fun catchupBody_matchesTheServer() {
         val req = Catchup.request(ch, prog, now = stop + 60_000)
         assertNotNull(req)
