@@ -20,7 +20,7 @@ import com.fenyx.jtv.ui.main.MainViewModel
 enum class PlayerOverlay { None, Banner, Browse, Options, Controls }
 
 /** Pages of the right-side options panel. Sub pages are inline lists, never a separate dialog window. */
-enum class OptionsPage { Main, Language, Quality, Aspect, Voice, Sleep }
+enum class OptionsPage { Main, Language, Quality, Aspect, Voice, Sleep, Server }
 
 /** The ways a failed channel is explained. Each maps to one sentence and one or two buttons. */
 enum class ErrorAction { Retry, NextChannel, Settings, GoLive, Back }

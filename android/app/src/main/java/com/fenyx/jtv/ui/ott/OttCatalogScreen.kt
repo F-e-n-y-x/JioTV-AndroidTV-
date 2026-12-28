@@ -1,22 +1,18 @@
 package com.fenyx.jtv.ui.ott
 
-import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.displayCutoutPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,17 +31,16 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,67 +48,90 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.launch
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.fenyx.jtv.R
 import com.fenyx.jtv.data.OttCatalogItem
 import com.fenyx.jtv.data.OttEntitlementStatus
-import com.fenyx.jtv.data.OttError
 import com.fenyx.jtv.data.OttFilterGroup
 import com.fenyx.jtv.data.OttProvider
 import com.fenyx.jtv.data.OttRepository
 import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.components.JtvClickable
+import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
+import com.fenyx.jtv.ui.main.PhoneTab
+import com.fenyx.jtv.ui.main.TvTabs
+import com.fenyx.jtv.ui.stage.NoFocusScroll
+import com.fenyx.jtv.ui.stage.PlateColor
+import com.fenyx.jtv.ui.stage.RingRoom
 import com.fenyx.jtv.ui.stage.StageArt
 import com.fenyx.jtv.ui.stage.StageClock
+import com.fenyx.jtv.ui.stage.StageLine
+import com.fenyx.jtv.ui.stage.StagePanel
+import com.fenyx.jtv.ui.stage.StagePhoneFrame
 import com.fenyx.jtv.ui.stage.StageShape
 import com.fenyx.jtv.ui.stage.StageTitle
 import com.fenyx.jtv.ui.stage.TabInset
 import com.fenyx.jtv.ui.stage.WordTab
+import com.fenyx.jtv.ui.stage.cardRequest
+import com.fenyx.jtv.ui.stage.fadeLastWord
 import com.fenyx.jtv.ui.stage.isWideForm
 import com.fenyx.jtv.ui.stage.pageGutter
 import com.fenyx.jtv.ui.stage.stageGround
-import com.fenyx.jtv.ui.components.rememberMinuteClock
-import com.fenyx.jtv.ui.main.PhoneTab
-import com.fenyx.jtv.ui.main.TvTabs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
-private enum class OttFocusSection { TABS, PROVIDER, CATEGORY, FILTERS, CONTENT }
+// OTT, built like Live TV: one video's picture on top (TV: the one under focus), a line of words (services,
+// categories, filters), then rows of 16:9 pictures.
+
+private enum class OttZone { Tabs, Words, Content }
+
+/** The picture to show: the wide one. Some services' tall pictures are only the wide one padded with blur. */
+private val OttCatalogItem.art: String? get() = landscapeImageUrl?.takeIf { it.isNotBlank() } ?: imageUrl?.takeIf { it.isNotBlank() }
+
+/** "2026, U/A 13+, 12 min": only what is known. */
+private val OttCatalogItem.facts: String
+    get() = listOfNotNull(releaseYear, contentRating, durationText).filter { it.isNotBlank() }.joinToString(", ")
 
 @Composable
 fun OttCatalogScreen(
@@ -125,986 +143,532 @@ fun OttCatalogScreen(
 ) {
     val state by ottViewModel.state.collectAsState()
     val isAvailable by ottViewModel.isAvailable.collectAsState()
-    val c = Jtv.colors
     val tv = Jtv.isTv
-    var activeFilterDialog by remember { mutableStateOf<OttFilterGroup?>(null) }
-    var focusedSection by remember { mutableStateOf(OttFocusSection.TABS) }
-    val ottTabRequester = remember { FocusRequester() }
-    val selectedProviderRequester = remember { FocusRequester() }
-    val selectedCategoryRequester = remember { FocusRequester() }
-    val contentFocusRequester = remember { FocusRequester() }
-    val restoreItemRequester = remember { FocusRequester() }
+    val wide = isWideForm
+    val scope = rememberCoroutineScope()
+
+    var filterPanel by remember { mutableStateOf<OttFilterGroup?>(null) }
+    var zone by remember { mutableStateOf(OttZone.Tabs) }
+    val tabFocus = remember { FocusRequester() }
+    val wordFocus = remember { FocusRequester() }
+    val firstFocus = remember { FocusRequester() }
+    val restoreFocus = remember { FocusRequester() }
+    // The same video can stand in two rows: Back returns to the row it was opened from.
+    var focusedSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusedItem by remember { mutableStateOf<OttCatalogItem?>(null) }
+
+    val viewAll = state.viewAllSection
+    // A row with nothing in it is left out.
+    val sections = remember(state.sections) { state.sections.filter { it.status != OttSectionStatus.EMPTY } }
     val contextKey = Pair(state.selectedProvider?.contentProviderId, state.selectedCategory?.key)
-    val sectionsListState = remember(contextKey) {
-        LazyListState(state.scrollIndex, state.scrollOffset)
+    val listState = remember(contextKey) { LazyListState(state.scrollIndex, state.scrollOffset) }
+    val gridState = remember(contextKey, viewAll?.id) {
+        LazyGridState(if (viewAll != null) 0 else state.scrollIndex, if (viewAll != null) 0 else state.scrollOffset)
     }
-    val gridState = remember(contextKey, state.viewAllSection?.id) {
-        LazyGridState(
-            if (state.viewAllSection != null) 0 else state.scrollIndex,
-            if (state.viewAllSection != null) 0 else state.scrollOffset,
-        )
-    }
+    val loading = (state.isLoadingProviders && state.providers.isEmpty()) || state.isLoadingCatalog
+    val showGrid = viewAll != null || state.sections.isEmpty()
 
-    LaunchedEffect(sectionsListState, state.sections.isNotEmpty(), state.viewAllSection) {
-        if (state.sections.isNotEmpty() && state.viewAllSection == null) {
-            snapshotFlow { sectionsListState.firstVisibleItemIndex to sectionsListState.firstVisibleItemScrollOffset }
-                .distinctUntilChanged()
-                .collect { (idx, off) -> ottViewModel.updateScrollPosition(idx, off) }
+    // Where the page stood, for coming back from the player. Kept when a scroll ends, not on every frame of it.
+    LaunchedEffect(listState, gridState, showGrid, viewAll) {
+        if (viewAll != null) return@LaunchedEffect
+        snapshotFlow { if (showGrid) gridState.isScrollInProgress else listState.isScrollInProgress }.distinctUntilChanged().collect { moving ->
+            if (moving) return@collect
+            if (showGrid) { if (state.items.isNotEmpty()) ottViewModel.updateScrollPosition(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) }
+            else if (sections.isNotEmpty()) ottViewModel.updateScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         }
     }
-
-    LaunchedEffect(gridState, state.sections.isEmpty(), state.viewAllSection) {
-        if (state.sections.isEmpty() && state.viewAllSection == null) {
-            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
-                .distinctUntilChanged()
-                .collect { (idx, off) -> ottViewModel.updateScrollPosition(idx, off) }
-        }
-    }
-
     DisposableEffect(Unit) {
         OttRepository.logUiEvent("stage=ott_screen_enter")
         onDispose { OttRepository.logUiEvent("stage=ott_screen_exit") }
     }
+    LaunchedEffect(isAvailable) { if (isAvailable) ottViewModel.loadProvidersIfNeeded() }
 
-    LaunchedEffect(isAvailable) {
-        if (isAvailable) {
-            ottViewModel.loadProvidersIfNeeded()
+    // Rows load as they come near: up to the one after the last on screen.
+    LaunchedEffect(listState, state.sections) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.distinctUntilChanged().collect { last ->
+            val at = state.sections.indexOfFirst { it.id == last }
+            if (at < 0) return@collect
+            state.sections.take(at + 2).firstOrNull { it.status == OttSectionStatus.NOT_LOADED }?.let { ottViewModel.ensureSectionLoaded(it.id) }
         }
     }
-
-    // Restore focus to the last selected item ONLY when returning from Details or View All.
-    var wasDetailsOrViewAllOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(state.selectedItem, state.viewAllSection) {
-        val overlayOpen = state.selectedItem != null || state.viewAllSection != null
-        if (wasDetailsOrViewAllOpen && !overlayOpen && state.lastFocusedItemKey != null) {
-            runCatching { restoreItemRequester.requestFocus() }
-        }
-        wasDetailsOrViewAllOpen = overlayOpen
-    }
-
-    // Strict viewport-driven lazy loading: load the next NOT_LOADED section only when scrolling near it.
-    LaunchedEffect(sectionsListState, state.sections) {
-        snapshotFlow {
-            val layout = sectionsListState.layoutInfo
-            layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-        }
-            .distinctUntilChanged()
-            .collect { lastVisible ->
-                if (lastVisible < 0) return@collect
-                val nextIndex = (lastVisible + 1).coerceAtMost(state.sections.lastIndex)
-                for (i in 0..nextIndex) {
-                    val sec = state.sections.getOrNull(i) ?: continue
-                    if (sec.status == OttSectionStatus.NOT_LOADED) {
-                        ottViewModel.ensureSectionLoaded(sec.id)
-                        break
-                    }
-                }
-            }
-    }
-
-    // Paginate grid when in View All or fallback grid mode.
-    LaunchedEffect(gridState, state.items.size, state.hasMore, state.isLoadingMore, state.viewAllSection) {
+    LaunchedEffect(gridState, state.items.size, state.hasMore, state.isLoadingMore, viewAll) {
         snapshotFlow {
             val layout = gridState.layoutInfo
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-            lastVisible to layout.totalItemsCount
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            layout.totalItemsCount > 0 && last >= layout.totalItemsCount - 6
+        }.distinctUntilChanged().collect { nearEnd ->
+            if (nearEnd && state.hasMore && !state.isLoadingMore && !state.isLoadingCatalog) ottViewModel.loadNextPage()
         }
-            .map { (last, total) -> total > 0 && last >= total - 6 }
-            .distinctUntilChanged()
-            .collect { nearEnd ->
-                if (nearEnd && state.hasMore && !state.isLoadingMore && !state.isLoadingCatalog) {
-                    ottViewModel.loadNextPage()
-                }
-            }
+    }
+
+    // TV: the section's word first, then the videos as soon as they are there, unless a key was pressed meanwhile.
+    var touched by remember { mutableStateOf(false) }
+    val hasCards = if (showGrid) state.items.isNotEmpty() else sections.firstOrNull()?.items?.isNotEmpty() == true
+    suspend fun focusContent() {
+        withFrameNanos { }
+        if (runCatching { restoreFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return
+        runCatching { firstFocus.requestFocus() }
+    }
+    if (tv) {
+        LaunchedEffect(Unit) { if (state.selectedItem == null && !hasCards) { withFrameNanos { }; runCatching { tabFocus.requestFocus() } } }
+        LaunchedEffect(hasCards) { if (hasCards && !touched && state.selectedItem == null) focusContent() }
+    }
+    // Back from the details or from "View all": to the video it was left on.
+    var wasAway by remember { mutableStateOf(false) }
+    LaunchedEffect(state.selectedItem, viewAll) {
+        val away = state.selectedItem != null
+        if (tv && (wasAway || viewAll != null) && !away) focusContent()
+        wasAway = away || viewAll != null
     }
 
     BackHandler {
         when {
-            activeFilterDialog != null -> activeFilterDialog = null
-            state.selectedItem != null -> {
-                ottViewModel.closeDetails()
-                runCatching { restoreItemRequester.requestFocus() }
-            }
-            state.viewAllSection != null -> {
-                ottViewModel.closeViewAll()
-                runCatching { restoreItemRequester.requestFocus() }
-            }
-            tv && focusedSection == OttFocusSection.CONTENT -> {
-                val moved = if (state.categoryTabs.isNotEmpty()) {
-                    runCatching { selectedCategoryRequester.requestFocus() }.isSuccess
-                } else false
-                if (!moved && state.providers.isNotEmpty()) {
-                    if (runCatching { selectedProviderRequester.requestFocus() }.isFailure) {
-                        runCatching { ottTabRequester.requestFocus() }
-                    }
-                } else if (!moved) {
-                    runCatching { ottTabRequester.requestFocus() }
-                }
-            }
-            tv && (focusedSection == OttFocusSection.CATEGORY || focusedSection == OttFocusSection.FILTERS) -> {
-                val moved = if (state.providers.isNotEmpty()) {
-                    runCatching { selectedProviderRequester.requestFocus() }.isSuccess
-                } else false
-                if (!moved) runCatching { ottTabRequester.requestFocus() }
-            }
-            tv && focusedSection == OttFocusSection.PROVIDER -> {
-                if (runCatching { ottTabRequester.requestFocus() }.isFailure) onBack()
-            }
+            filterPanel != null -> filterPanel = null
+            state.selectedItem != null -> ottViewModel.closeDetails()
+            viewAll != null -> ottViewModel.closeViewAll()
+            tv && zone == OttZone.Content && runCatching { wordFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false) -> {}
+            tv && zone != OttZone.Tabs && runCatching { tabFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false) -> {}
             else -> onBack()
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .stageGround()
-            .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 0) {
-                    OttRepository.logUiEvent("stage=ott_key key=${ev.key} details=${state.selectedItem != null} viewAll=${state.viewAllSection != null}")
-                }
-                false
-            },
-    ) {
-        if (state.selectedItem == null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = pageGutter).padding(top = if (tv) 27.dp else 8.dp),
-            ) {
-                if (tv) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TvTabs(
-                        null,
-                        onTab,
-                        Modifier.onFocusChanged {
-                            if (it.hasFocus) {
-                                focusedSection = OttFocusSection.TABS
-                                OttRepository.logUiEvent("stage=focus_section section=tabs")
-                            }
-                        },
-                        selectedFocusRequester = ottTabRequester,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    StageClock(rememberMinuteClock(), onArt = false)
-                } else StageTitle(stringResource(R.string.nav_ott), onBack)
+    val open: (OttCatalogItem) -> Unit = { ottViewModel.openDetails(it) }
+    // What the big picture is about: the focused video on a TV, else the first one of the page.
+    val shownItem = if (viewAll != null || loading) null
+        else focusedItem?.takeIf { f -> tv && (sections.any { s -> f in s.items } || (showGrid && f in state.items)) }
+            ?: if (showGrid) state.items.firstOrNull() else sections.firstOrNull { it.items.isNotEmpty() }?.items?.first()
+    // Running along a row must not load every picture on the way.
+    var featured by remember { mutableStateOf(shownItem) }
+    LaunchedEffect(shownItem) { if (featured != null && shownItem != null) delay(120); featured = shownItem }
 
-                Spacer(Modifier.height(10.dp))
-
-                if (state.isLoadingProviders && state.providers.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(modifier = Modifier.size(32.dp), color = c.acc, strokeWidth = 2.5.dp)
-                            Spacer(Modifier.height(10.dp))
-                            Text(stringResource(R.string.ott_loading_providers), style = textStyle(14.sp), color = c.t2)
-                        }
-                    }
-                    return@Column
-                }
-
-                if (state.providers.isNotEmpty() && state.viewAllSection == null) {
-                    ProviderRow(
-                        providers = state.providers,
-                        selected = state.selectedProvider,
-                        selectedRequester = selectedProviderRequester,
-                        onSectionFocused = { focusedSection = OttFocusSection.PROVIDER },
-                        onSelect = { ottViewModel.selectProvider(it) },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                if (state.viewAllSection != null) {
-                    Row(
-                        Modifier.fillMaxWidth().focusGroup(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        JtvClickable(
-                            onClick = { ottViewModel.closeViewAll() },
-                            container = c.s1,
-                            focusedContainer = c.inv,
-                            modifier = Modifier.height(36.dp),
-                        ) { focused ->
-                            Row(
-                                Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.common_back),
-                                    tint = if (focused) c.invTx else c.tx,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    stringResource(R.string.common_back),
-                                    style = textStyle(14.sp, FontWeight.SemiBold),
-                                    color = if (focused) c.invTx else c.tx,
-                                )
-                            }
-                        }
-                        Text(
-                            "${state.selectedProvider?.name ?: ""} · ${state.viewAllSection!!.title}".trim(' ', '·'),
-                            style = textStyle(17.sp, FontWeight.Bold),
-                            color = c.tx,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                } else if (state.categoryTabs.isNotEmpty() || state.filters.isNotEmpty()) {
-                    if (state.categoryTabs.isNotEmpty()) {
-                        CategoryTabRow(
-                            tabs = state.categoryTabs,
-                            selected = state.selectedCategory,
-                            selectedRequester = selectedCategoryRequester,
-                            onSectionFocused = { focusedSection = OttFocusSection.CATEGORY },
-                            onSelect = { ottViewModel.selectCategory(it) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (state.filters.isNotEmpty()) {
-                        if (state.categoryTabs.isNotEmpty()) Spacer(Modifier.height(6.dp))
-                        FilterRow(
-                            filters = state.filters,
-                            selected = state.selectedFilters,
-                            onSectionFocused = { focusedSection = OttFocusSection.FILTERS },
-                            onClickFilter = { activeFilterDialog = it },
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                if (state.usedFallbackFilter) {
-                    Text(
-                        stringResource(R.string.ott_fallback_filter_notice),
-                        style = textStyle(14.sp),
-                        color = c.t2,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                }
-
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val showGrid = state.viewAllSection != null || state.sections.isEmpty()
-                    when {
-                        state.isLoadingCatalog -> {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    CircularProgressIndicator(modifier = Modifier.size(32.dp), color = c.acc, strokeWidth = 2.5.dp)
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(stringResource(R.string.ott_loading_catalogue), style = textStyle(14.sp), color = c.t2)
-                                }
-                            }
-                        }
-                        state.error != null && state.sections.isEmpty() && state.items.isEmpty() -> {
-                            OttErrorState(
-                                error = state.error!!,
-                                onRetry = { ottViewModel.retry() },
-                            )
-                        }
-                        state.providers.isEmpty() -> {
-                            OttEmptyState(
-                                title = stringResource(R.string.ott_no_providers_title),
-                                subtitle = stringResource(R.string.ott_no_providers_subtitle),
-                                onRetry = { ottViewModel.retry() },
-                            )
-                        }
-                        state.sections.isEmpty() && state.items.isEmpty() -> {
-                            val msg = if (state.unsupportedCount > 0) {
-                                pluralStringResource(R.plurals.ott_no_supported_items, state.unsupportedCount, state.unsupportedCount)
-                            } else {
-                                stringResource(R.string.ott_no_items_title)
-                            }
-                            OttEmptyState(
-                                title = msg,
-                                subtitle = stringResource(R.string.ott_no_items_subtitle),
-                                onRetry = { ottViewModel.retry() },
-                            )
-                        }
-                        !showGrid -> {
-                            LazyColumn(
-                                state = sectionsListState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .focusRequester(contentFocusRequester)
-                                    .onFocusChanged {
-                                        if (it.hasFocus) {
-                                            focusedSection = OttFocusSection.CONTENT
-                                            OttRepository.logUiEvent("stage=focus_section section=sections")
-                                        }
-                                    },
-                                contentPadding = PaddingValues(bottom = 16.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                items(state.sections, key = { it.id }) { section ->
-                                    OttSectionRow(
-                                        section = section,
-                                        cardWidth = if (tv) 128.dp else 116.dp,
-                                        lastFocusedKey = state.lastFocusedItemKey,
-                                        restoreRequester = restoreItemRequester,
-                                        onEnsureLoaded = { ottViewModel.ensureSectionLoaded(section.id) },
-                                        onRetrySection = { ottViewModel.retrySection(section.id) },
-                                        onItemClick = { ottViewModel.openDetails(it) },
-                                        onItemFocused = { ottViewModel.markFocusedItem(it) },
-                                        onViewAll = { ottViewModel.openViewAll(section) },
-                                    )
-                                }
-                                if (state.isLoadingMoreSections) {
-                                    item {
-                                        Box(
-                                            Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = c.acc, strokeWidth = 2.dp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        else -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(if (tv) 108.dp else 98.dp),
-                                state = gridState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .focusRequester(contentFocusRequester)
-                                    .onFocusChanged {
-                                        if (it.hasFocus) {
-                                            focusedSection = OttFocusSection.CONTENT
-                                            OttRepository.logUiEvent("stage=focus_section section=grid")
-                                        }
-                                    },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(
-                                    items = state.items,
-                                    key = { OttController.itemKey(it) },
-                                ) { item ->
-                                    val isRestoreTarget = OttController.itemKey(item) == state.lastFocusedItemKey
-                                    CatalogArtworkCard(
-                                        item = item,
-                                        modifier = if (isRestoreTarget) Modifier.fillMaxWidth().focusRequester(restoreItemRequester)
-                                        else Modifier.fillMaxWidth(),
-                                        onFocused = { ottViewModel.markFocusedItem(item) },
-                                        onClick = { ottViewModel.openDetails(item) },
-                                    )
-                                }
-
-                                if (state.isLoadingMore) {
-                                    item(span = { GridItemSpan(maxLineSpan) }) {
-                                        Box(
-                                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            CircularProgressIndicator(modifier = Modifier.size(26.dp), color = c.acc, strokeWidth = 2.dp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+    val words: @Composable (Modifier, PaddingValues) -> Unit = { m, pad ->
+        OttWords(state, wordFocus, m.onFocusChanged { if (it.hasFocus) zone = OttZone.Words }, pad,
+            onProvider = { ottViewModel.selectProvider(it) }, onCategory = { ottViewModel.selectCategory(it) }, onFilter = { filterPanel = it })
+    }
+    val content: @Composable (Modifier) -> Unit = { m ->
+        Box(m.onFocusChanged { if (it.hasFocus) zone = OttZone.Content }) {
+            val err = state.error
+            when {
+                loading -> LoadingRows(stringResource(if (state.providers.isEmpty()) R.string.ott_loading_providers else R.string.ott_loading_catalogue))
+                err != null && state.sections.isEmpty() && state.items.isEmpty() -> formatOttError(err).let { (t, s) -> OttMessage(t, s, firstFocus) { ottViewModel.retry() } }
+                state.providers.isEmpty() -> OttMessage(stringResource(R.string.ott_no_providers_title), stringResource(R.string.ott_no_providers_subtitle), firstFocus) { ottViewModel.retry() }
+                sections.isEmpty() && state.items.isEmpty() -> OttMessage(
+                    if (state.unsupportedCount > 0) pluralStringResource(R.plurals.ott_no_supported_items, state.unsupportedCount, state.unsupportedCount) else stringResource(R.string.ott_no_items_title),
+                    stringResource(R.string.ott_no_items_subtitle), firstFocus,
+                ) { ottViewModel.retry() }
+                showGrid -> OttGrid(state, gridState, firstFocus, restoreFocus, onFocused = { focusedItem = it; ottViewModel.markFocusedItem(it) }, onOpen = open)
+                else -> OttRows(
+                    sections, listState, state.lastFocusedItemKey, focusedSection, firstFocus, restoreFocus,
+                    onFocused = { i, s, item ->
+                        focusedItem = item; focusedSection = s.id
+                        ottViewModel.markFocusedItem(item)
+                        // The row under focus stands right below the words, its title included.
+                        if (tv && listState.firstVisibleItemIndex != i) scope.launch { listState.animateScrollToItem(i) }
+                    },
+                    onOpen = { s, item -> focusedSection = s.id; open(item) },
+                    onAll = { ottViewModel.openViewAll(it) },
+                    onRetry = { ottViewModel.retrySection(it.id) },
+                )
             }
         }
-
-        // Functional content details overlay (Core)
-        state.selectedItem?.let { item ->
-            OttDetailsOverlay(
-                item = item,
-                provider = state.selectedProvider,
-                onWatchNow = { onPlayItem(item) },
-                onBack = {
-                    ottViewModel.closeDetails()
-                    runCatching { restoreItemRequester.requestFocus() }
-                },
-            )
-        }
     }
 
-    activeFilterDialog?.let { group ->
-        FilterSelectionDialog(
-            group = group,
-            selectedKey = state.selectedFilters[group.filterName],
-            onSelect = { key ->
-                ottViewModel.selectFilter(group.filterName, key)
-                activeFilterDialog = null
-            },
-            onDismiss = { activeFilterDialog = null },
-        )
-    }
-}
-
-@Composable
-private fun ProviderRow(
-    providers: List<OttProvider>,
-    selected: OttProvider?,
-    selectedRequester: FocusRequester,
-    onSectionFocused: () -> Unit,
-    onSelect: (OttProvider) -> Unit,
-) {
-    val confirmed = remember(providers) {
-        providers.filter {
-            it.entitlementStatus == OttEntitlementStatus.CONFIRMED_ACTIVE ||
-                it.entitlementStatus == OttEntitlementStatus.ACCOUNT_PLAN_DETECTED
-        }
-    }
-    val unconfirmed = remember(providers) {
-        providers.filter {
-            it.entitlementStatus != OttEntitlementStatus.CONFIRMED_ACTIVE &&
-                it.entitlementStatus != OttEntitlementStatus.ACCOUNT_PLAN_DETECTED
-        }
-    }
-    val ordered = remember(confirmed, unconfirmed) { confirmed + unconfirmed }
-
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged {
-                if (it.hasFocus) {
-                    onSectionFocused()
-                    OttRepository.logUiEvent("stage=focus_section section=providers")
-                }
-            },
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        items(ordered, key = { "${it.entitlementId}:${it.contentProviderId ?: "u"}" }) { provider ->
-            val isSelected = selected?.let { sel ->
-                val selCid = sel.contentProviderId?.takeIf { it.isNotBlank() }
-                val provCid = provider.contentProviderId?.takeIf { it.isNotBlank() }
-                if (selCid != null && provCid != null) selCid == provCid else sel.entitlementId == provider.entitlementId
-            } ?: false
-            // Only what doesn't simply work gets a note.
-            val note = if (provider.isResolved) null
-                else stringResource(if (provider.isBrowsable) R.string.ott_provider_multiple else R.string.ott_provider_unavailable)
-            WordTab(
-                if (note == null) provider.name else "${provider.name} · $note", isSelected, { onSelect(provider) },
-                if (isSelected) Modifier.focusRequester(selectedRequester) else Modifier, outlined = true,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CategoryTabRow(
-    tabs: List<OttCategoryTab>,
-    selected: OttCategoryTab?,
-    selectedRequester: FocusRequester,
-    onSectionFocused: () -> Unit,
-    onSelect: (OttCategoryTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyRow(
-        modifier = modifier.offset(x = -TabInset).onFocusChanged {
-            if (it.hasFocus) {
-                onSectionFocused()
-                OttRepository.logUiEvent("stage=focus_section section=categories")
+    Box(modifier.fillMaxSize().stageGround().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
+        val item = state.selectedItem
+        when {
+            item != null -> OttDetails(item, state.selectedProvider, onWatch = { onPlayItem(item) }, onBack = { ottViewModel.closeDetails() })
+            viewAll != null && !tv -> Column(Modifier.fillMaxSize().then(if (wide) Modifier else Modifier.statusBarsPadding())) {
+                Box(Modifier.padding(horizontal = pageGutter)) { StageTitle(viewAll.title) { ottViewModel.closeViewAll() } }
+                content(Modifier.weight(1f).fillMaxWidth())
             }
-        },
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        items(tabs, key = { "${it.filterName ?: ""}:${it.key ?: "all"}" }) { tab ->
-            val isSelected = selected?.key == tab.key
-            WordTab(
-                if (tab.key == null) stringResource(R.string.ott_all_content) else tab.label, isSelected, { onSelect(tab) },
-                if (isSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+            wide -> OttWide(
+                featured, state.selectedProvider?.name, title = viewAll?.title,
+                tabs = { if (tv) TvTabs(PhoneTab.Ott, onTab, Modifier.onFocusChanged { if (it.hasFocus) zone = OttZone.Tabs }, selectedFocusRequester = tabFocus) },
+                words = words, content = content,
             )
+            else -> StagePhoneFrame(
+                hasFeatured = featured != null, textHeight = 92.dp, canFold = sections.size > 2 || state.items.size > 8, forceFold = false, tabs = words,
+                onPicture = { featured?.let(open) },
+                picture = { h -> featured?.let { PhoneFeatured(it, state.selectedProvider?.name, h) { onPlayItem(it) } } },
+                list = content,
+            )
+        }
+    }
+
+    filterPanel?.let { group ->
+        FilterPanel(group, state.selectedFilters[group.filterName], onDismiss = { filterPanel = null }) { key ->
+            filterPanel = null
+            ottViewModel.selectFilter(group.filterName, key)
         }
     }
 }
 
-@Composable
-private fun FilterRow(
-    filters: List<OttFilterGroup>,
-    selected: Map<String, String>,
-    onSectionFocused: () -> Unit,
-    onClickFilter: (OttFilterGroup) -> Unit,
-) {
-    val allLabel = stringResource(R.string.ott_filter_all)
-    LazyRow(
-        modifier = Modifier.offset(x = -TabInset).onFocusChanged {
-            if (it.hasFocus) {
-                onSectionFocused()
-                OttRepository.logUiEvent("stage=focus_section section=filters")
-            }
-        },
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        items(filters, key = { it.filterName }) { group ->
-            val selKey = selected[group.filterName]
-            val selLabel = group.values.firstOrNull { it.key == selKey }?.label ?: allLabel
-            val active = selKey != null
-            WordTab(
-                stringResource(R.string.ott_filter_chip, group.filterName.replaceFirstChar { it.uppercase() }, selLabel),
-                active, { onClickFilter(group) }, size = 14.sp,
-            )
-        }
-    }
-}
+// ───────────────────────── Page ─────────────────────────
 
+/** TV, tablet and a phone held sideways (too low for the big picture: words and rows only). */
 @Composable
-private fun OttSectionRow(
-    section: OttSection,
-    cardWidth: Dp,
-    lastFocusedKey: String?,
-    restoreRequester: FocusRequester,
-    onEnsureLoaded: () -> Unit,
-    onRetrySection: () -> Unit,
-    onItemClick: (OttCatalogItem) -> Unit,
-    onItemFocused: (OttCatalogItem) -> Unit,
-    onViewAll: () -> Unit,
+private fun OttWide(
+    featured: OttCatalogItem?, provider: String?, title: String?,
+    tabs: @Composable () -> Unit,
+    words: @Composable (Modifier, PaddingValues) -> Unit,
+    content: @Composable (Modifier) -> Unit,
 ) {
     val c = Jtv.colors
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                section.title,
-                style = textStyle(17.sp, FontWeight.Bold),
-                color = c.tx,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (section.status == OttSectionStatus.LOADED && section.items.isNotEmpty()) {
-                WordTab(stringResource(R.string.ott_view_all), false, onViewAll, size = 14.sp)
+    val tv = Jtv.isTv
+    val side = pageGutter
+    val big = LocalConfiguration.current.screenHeightDp >= 480
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (big && featured != null) {
+            val w = min(maxWidth * 0.634f, 760.dp)
+            StageArt(featured.art, null, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
+        }
+        Column(Modifier.fillMaxSize().padding(top = if (tv) 27.dp else if (big) 16.dp else 8.dp)) {
+            if (big) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
+                    tabs()
+                    Spacer(Modifier.weight(1f))
+                    StageClock(rememberMinuteClock(), onArt = featured?.art != null)
+                }
+                Spacer(Modifier.height(12.dp))
+                if (title == null) Box(Modifier.fillMaxWidth().height(if (tv) 206.dp else 250.dp).padding(horizontal = side)) {
+                    if (featured != null) OttInfo(featured, provider, Modifier.width(if (tv) 290.dp else 300.dp))
+                }
             }
+            if (title != null) Text(title, style = textStyle(24.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = side, vertical = 6.dp))
+            else words(Modifier.fillMaxWidth(), PaddingValues(start = side - TabInset, end = side))
+            Spacer(Modifier.height(4.dp))
+            content(Modifier.weight(1f).fillMaxWidth())
+        }
+    }
+}
+
+/** Service, title, facts and what it is about, beside the picture. */
+@Composable
+private fun OttInfo(item: OttCatalogItem, provider: String?, modifier: Modifier) {
+    val c = Jtv.colors
+    Column(modifier) {
+        if (!provider.isNullOrBlank()) {
+            Text(provider, style = textStyle(15.sp, FontWeight.SemiBold), color = c.tx.copy(alpha = 0.76f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+        }
+        Text(item.title, style = textStyle(26.sp, FontWeight.Bold).copy(lineHeight = 30.sp, letterSpacing = (-0.4).sp), color = c.tx, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (item.facts.isNotEmpty()) Text(item.facts, style = textStyle(14.sp, FontWeight.Medium), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp))
+        val about = item.description?.takeIf { it.isNotBlank() && it != item.title } ?: item.subtitle?.takeIf { it.isNotBlank() && it != item.title }
+        if (about != null) Text(about, style = textStyle(14.sp), color = c.tx.copy(alpha = 0.76f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp).weight(1f, fill = false))
+    }
+}
+
+@Composable
+private fun PhoneFeatured(item: OttCatalogItem, provider: String?, artHeight: Dp, onWatch: () -> Unit) {
+    val c = Jtv.colors
+    StageArt(item.art, null, Modifier.fillMaxWidth().height(artHeight), fullWidth = true)
+    Row(Modifier.offset(y = artHeight + 2.dp).fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(item.title, style = textStyle(20.sp, FontWeight.Bold).copy(lineHeight = 24.sp), color = c.tx, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOf(provider.orEmpty(), item.facts).filter { it.isNotBlank() }.joinToString(", "), style = textStyle(15.sp), color = c.tx.copy(alpha = 0.8f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+        }
+        if (item.isDirectlyPlayable) RoundButton(stringResource(R.string.ott_watch_now), onWatch, icon = Icons.Default.PlayArrow, main = true)
+    }
+}
+
+/** Services (outlined, when there is a choice), categories, then filters: one line, like Live TV's. */
+@Composable
+private fun OttWords(
+    state: OttUiState, selectedFocus: FocusRequester, modifier: Modifier, contentPadding: PaddingValues,
+    onProvider: (OttProvider) -> Unit, onCategory: (OttCategoryTab) -> Unit, onFilter: (OttFilterGroup) -> Unit,
+) {
+    val providers = remember(state.providers) {
+        state.providers.sortedByDescending { it.entitlementStatus == OttEntitlementStatus.CONFIRMED_ACTIVE || it.entitlementStatus == OttEntitlementStatus.ACCOUNT_PLAN_DETECTED }
+    }
+    val showProviders = providers.size > 1
+    if (!showProviders && state.categoryTabs.isEmpty() && state.filters.isEmpty()) return
+    val all = stringResource(R.string.ott_filter_all)
+    val row = rememberLazyListState()
+    val current = when {
+        state.categoryTabs.isNotEmpty() -> (if (showProviders) providers.size else 0) + state.categoryTabs.indexOfFirst { it.key == state.selectedCategory?.key }.coerceAtLeast(0)
+        showProviders -> providers.indexOfFirst { it.isSame(state.selectedProvider) }.coerceAtLeast(0)
+        else -> 0
+    }
+    LazyRow(
+        modifier.fadeLastWord()
+            .focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) runCatching { selectedFocus.requestFocus() } } }
+            .focusGroup(),
+        state = row, contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showProviders) itemsIndexed(providers, key = { _, p -> "p:${p.entitlementId}:${p.contentProviderId}" }) { i, p ->
+            // Only what doesn't simply work gets a note.
+            val note = if (p.isResolved) null else stringResource(if (p.isBrowsable) R.string.ott_provider_multiple else R.string.ott_provider_unavailable)
+            WordTab(if (note == null) p.name else "${p.name}, $note", p.isSame(state.selectedProvider), { onProvider(p) },
+                Modifier.padding(end = 4.dp).then(if (i == current) Modifier.focusRequester(selectedFocus) else Modifier), outlined = true)
+        }
+        val before = if (showProviders) providers.size else 0
+        itemsIndexed(state.categoryTabs, key = { _, t -> "c:${t.filterName}:${t.key}" }) { i, t ->
+            WordTab(if (t.key == null) stringResource(R.string.ott_all_content) else t.label, t.key == state.selectedCategory?.key, { onCategory(t) },
+                if (before + i == current) Modifier.focusRequester(selectedFocus) else Modifier)
+        }
+        itemsIndexed(state.filters, key = { _, f -> "f:${f.filterName}" }) { i, f ->
+            val picked = f.values.firstOrNull { it.key == state.selectedFilters[f.filterName] }?.label
+            WordTab(stringResource(R.string.ott_filter_chip, f.label, picked ?: all), picked != null, { onFilter(f) },
+                Modifier.padding(start = 4.dp).then(if (before + state.categoryTabs.size + i == current) Modifier.focusRequester(selectedFocus) else Modifier), outlined = true)
+        }
+    }
+}
+
+private val OttFilterGroup.label get() = filterName.replaceFirstChar { it.uppercase() }
+
+private fun OttProvider.isSame(other: OttProvider?): Boolean {
+    if (other == null) return false
+    val a = contentProviderId?.takeIf { it.isNotBlank() }
+    val b = other.contentProviderId?.takeIf { it.isNotBlank() }
+    return if (a != null && b != null) a == b else entitlementId == other.entitlementId
+}
+
+// ───────────────────────── Rows and grid ─────────────────────────
+
+private val cardWidth: Dp @Composable get() = if (Jtv.isTv) 180.dp else if (isWideForm) 212.dp else 224.dp
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OttRows(
+    sections: List<OttSection>, listState: LazyListState, lastKey: String?, lastSection: String?,
+    firstFocus: FocusRequester, restoreFocus: FocusRequester,
+    onFocused: (Int, OttSection, OttCatalogItem) -> Unit, onOpen: (OttSection, OttCatalogItem) -> Unit,
+    onAll: (OttSection) -> Unit, onRetry: (OttSection) -> Unit,
+) {
+    // Up and down are scrolled by the page (a whole row at a time); along a row the usual way.
+    val along = LocalBringIntoViewSpec.current
+    val list: @Composable () -> Unit = {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (Jtv.isTv) 27.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (Jtv.isTv) 4.dp else 10.dp)) {
+            itemsIndexed(sections, key = { _, s -> s.id }, contentType = { _, _ -> "row" }) { i, s ->
+                CompositionLocalProvider(LocalBringIntoViewSpec provides along) {
+                    OttRow(
+                        s, lastKey.takeIf { s.id == lastSection }, if (i == 0) firstFocus else null, restoreFocus,
+                        onFocused = { onFocused(i, s, it) }, onOpen = { onOpen(s, it) }, onAll = { onAll(s) }, onRetry = { onRetry(s) },
+                    )
+                }
+            }
+        }
+    }
+    if (Jtv.isTv) NoFocusScroll(list) else list()
+}
+
+@Composable
+private fun OttRow(
+    section: OttSection, lastKey: String?, firstFocus: FocusRequester?, restoreFocus: FocusRequester,
+    onFocused: (OttCatalogItem) -> Unit, onOpen: (OttCatalogItem) -> Unit, onAll: () -> Unit, onRetry: () -> Unit,
+) {
+    val c = Jtv.colors
+    val side = pageGutter
+    val tv = Jtv.isTv
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 28.dp else 44.dp).padding(start = side, end = side - TabInset), verticalAlignment = Alignment.CenterVertically) {
+            Text(section.title, style = textStyle(17.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            // On a TV this stands at the end of the row, where the remote gets to it.
+            if (!tv && section.hasMore) WordTab(stringResource(R.string.ott_view_all), false, onAll, size = 15.sp)
         }
         when (section.status) {
-            OttSectionStatus.NOT_LOADED, OttSectionStatus.LOADING -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    repeat(5) {
-                        Box(
-                            Modifier
-                                .width(cardWidth)
-                                .aspectRatio(2f / 3f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(c.s1),
-                        )
-                    }
-                }
-            }
-            OttSectionStatus.EMPTY -> {
-                Text(
-                    stringResource(R.string.ott_section_empty),
-                    style = textStyle(14.sp),
-                    color = c.t2,
-                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
-                )
-            }
-            OttSectionStatus.ERROR -> {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        stringResource(R.string.ott_section_error, section.title),
-                        style = textStyle(14.sp),
-                        color = c.t2,
-                    )
-                    JtvClickable(
-                        onClick = onRetrySection,
-                        container = c.s2,
-                        focusedContainer = c.inv,
-                        modifier = Modifier.height(30.dp),
-                    ) { focused ->
-                        Text(
-                            stringResource(R.string.ott_retry),
-                            style = textStyle(14.sp, FontWeight.SemiBold),
-                            color = if (focused) c.invTx else c.tx,
-                            modifier = Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
-                        )
-                    }
-                }
+            OttSectionStatus.ERROR -> Row(Modifier.padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.ott_section_error, section.title), style = textStyle(15.sp), color = c.t2)
+                Spacer(Modifier.width(8.dp))
+                WordTab(stringResource(R.string.ott_retry), false, onRetry, outlined = true)
             }
             OttSectionStatus.LOADED -> {
-                // A card keeps 6 dp round its picture for the focus ring: shifted so the pictures meet the margin.
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().offset(x = (-6).dp),
-                    contentPadding = PaddingValues(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(section.items, key = { OttController.itemKey(it) }) { item ->
-                        val isRestoreTarget = OttController.itemKey(item) == lastFocusedKey
-                        CatalogArtworkCard(
-                            item = item,
-                            modifier = Modifier
-                                .width(cardWidth)
-                                .then(if (isRestoreTarget) Modifier.focusRequester(restoreRequester) else Modifier),
-                            onFocused = { onItemFocused(item) },
-                            onClick = { onItemClick(item) },
+                // Returning to a video far along the row: it has to be on screen before it can take the focus.
+                val at = section.items.indexOfFirst { OttController.itemKey(it) == lastKey }
+                LazyRow(state = rememberLazyListState((at - 1).coerceAtLeast(0)), contentPadding = PaddingValues(horizontal = side - RingRoom)) {
+                    itemsIndexed(section.items, key = { _, it -> OttController.itemKey(it) }, contentType = { _, _ -> "card" }) { i, item ->
+                        OttCard(
+                            item,
+                            Modifier.width(cardWidth)
+                                .then(if (i == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+                                .then(if (i == at) Modifier.focusRequester(restoreFocus) else Modifier),
+                            { onFocused(item) }, { onOpen(item) },
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun CatalogArtworkCard(
-    item: OttCatalogItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    onFocused: () -> Unit = {},
-) {
-    val c = Jtv.colors
-    val ctx = LocalContext.current
-    val cardPx = with(LocalDensity.current) { 128.dp.roundToPx() to 192.dp.roundToPx() }
-    val displayImage = item.imageUrl ?: item.landscapeImageUrl
-    val imageRequest = remember(displayImage, cardPx) {
-        displayImage?.let {
-            ImageRequest.Builder(ctx).data(it).size(cardPx.first, cardPx.second).crossfade(false).build()
-        }
-    }
-    JtvClickable(
-        onClick = onClick,
-        focusedContainer = Color.Transparent,
-        shape = StageShape.Row,
-        modifier = modifier.onFocusChanged { if (it.isFocused) onFocused() },
-    ) { focused ->
-        val fg = if (focused) c.tx else c.tx.copy(alpha = 0.72f)
-        val fg2 = c.t2
-        Column(Modifier.fillMaxWidth().padding(6.dp)) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(2f / 3f)
-                    .then(if (focused) Modifier.border(2.5.dp, c.tx, RoundedCornerShape(8.dp)).padding(4.dp) else Modifier)
-                    .clip(StageShape.Picture)
-                    .background(c.s2),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (imageRequest != null) {
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = item.title,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Text(
-                        item.title.take(2).uppercase(),
-                        style = textStyle(16.sp, FontWeight.Bold),
-                        color = fg2,
-                    )
-                }
-            }
-            Spacer(Modifier.height(5.dp))
-            Text(
-                item.title,
-                style = textStyle(14.sp, if (focused) FontWeight.SemiBold else FontWeight.Normal),
-                color = fg,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val meta = item.releaseYear ?: item.subtitle?.takeIf { it.isNotBlank() }
-            if (!meta.isNullOrBlank()) {
-                Text(
-                    meta,
-                    style = textStyle(14.sp),
-                    color = fg2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OttDetailsOverlay(
-    item: OttCatalogItem,
-    provider: OttProvider?,
-    onWatchNow: () -> Unit,
-    onBack: () -> Unit,
-) {
-    val c = Jtv.colors
-    val context = LocalContext.current
-    val watchRequester = remember { FocusRequester() }
-    var launchingPlayback by remember(item.id) { mutableStateOf(false) }
-
-    BackHandler(onBack = onBack)
-    LaunchedEffect(item.id) {
-        launchingPlayback = false
-        runCatching { watchRequester.requestFocus() }
-    }
-
-    val heroArtwork = item.imageUrl?.takeIf { it.isNotBlank() }
-    val metaParts = buildList {
-        item.releaseYear?.takeIf { it.isNotBlank() }?.let(::add)
-        item.contentRating?.takeIf { it.isNotBlank() }?.let(::add)
-        item.durationText?.takeIf { it.isNotBlank() }?.let(::add)
-        provider?.name?.takeIf { it.isNotBlank() }?.let(::add)
-    }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .statusBarsPadding()
-            .displayCutoutPadding(),
-    ) {
-        val art = item.landscapeImageUrl?.takeIf { it.isNotBlank() } ?: heroArtwork
-        val wide = isWideForm
-        StageArt(art, "", if (wide) Modifier.align(Alignment.TopEnd).fillMaxWidth(0.634f).aspectRatio(16f / 9f)
-            else Modifier.align(Alignment.TopStart).fillMaxWidth().aspectRatio(16f / 9f), fullWidth = !wide)
-        Column(
-            Modifier
-                .align(if (wide) Alignment.CenterStart else Alignment.BottomStart)
-                .fillMaxWidth(if (wide) 0.46f else 1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = pageGutter, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                item.title,
-                style = textStyle(26.sp, FontWeight.Bold),
-                color = c.tx,
-            )
-            if (metaParts.isNotEmpty()) {
-                Text(
-                    metaParts.joinToString(" · "),
-                    style = textStyle(15.sp, FontWeight.Medium),
-                    color = c.tx.copy(alpha = 0.8f),
-                )
-            }
-            item.description?.takeIf { it.isNotBlank() }?.let { desc ->
-                Text(
-                    desc,
-                    style = textStyle(14.sp),
-                    color = c.t2,
-                )
-            }
-            if (item.genres.isNotEmpty()) {
-                Text(
-                    item.genres.joinToString(" · "),
-                    style = textStyle(14.sp),
-                    color = c.t3,
-                )
-            }
-            if (!item.isDirectlyPlayable) {
-                Text(
-                    stringResource(R.string.ott_not_directly_playable),
-                    style = textStyle(14.sp),
-                    color = c.t3,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (item.isDirectlyPlayable) {
-                    JtvClickable(
-                        onClick = {
-                            if (!launchingPlayback) {
-                                launchingPlayback = true
-                                onWatchNow()
-                            }
-                        },
-                        container = c.s2,
-                        focusedContainer = c.inv,
-                        shape = StageShape.Round,
-                        modifier = Modifier.focusRequester(watchRequester).heightIn(min = 48.dp),
-                    ) { focused ->
-                        val fg = if (focused) c.invTx else c.tx
-                        Row(
-                            Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-                            Text(
-                                stringResource(if (launchingPlayback) R.string.ott_starting else R.string.ott_watch_now),
-                                style = textStyle(14.sp, FontWeight.SemiBold),
-                                color = fg,
-                            )
+                    if (tv && section.hasMore) item(key = "all") {
+                        Box(Modifier.padding(RingRoom).height((cardWidth - RingRoom * 2) * 9f / 16f), contentAlignment = Alignment.Center) {
+                            WordTab(stringResource(R.string.ott_view_all), false, onAll, outlined = true)
                         }
                     }
                 }
-                JtvClickable(
-                    onClick = onBack,
-                    container = c.s2,
-                    focusedContainer = c.inv,
-                    shape = StageShape.Round,
-                    modifier = (if (!item.isDirectlyPlayable) Modifier.focusRequester(watchRequester) else Modifier).heightIn(min = 48.dp),
-                ) { focused ->
-                    val fg = if (focused) c.invTx else c.tx
-                    Text(
-                        stringResource(R.string.common_back),
-                        style = textStyle(14.sp, FontWeight.Medium),
-                        color = fg,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            }
+            else -> SkeletonRow()
+        }
+    }
+}
+
+@Composable
+private fun OttGrid(
+    state: OttUiState, gridState: LazyGridState, firstFocus: FocusRequester, restoreFocus: FocusRequester,
+    onFocused: (OttCatalogItem) -> Unit, onOpen: (OttCatalogItem) -> Unit,
+) {
+    LazyVerticalGrid(
+        GridCells.Adaptive(if (isWideForm) 180.dp else 160.dp), Modifier.fillMaxSize(), gridState,
+        contentPadding = PaddingValues(start = pageGutter - RingRoom, end = pageGutter - RingRoom, bottom = 27.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val firstKey = state.items.firstOrNull()?.let { OttController.itemKey(it) }
+        items(state.items, key = { OttController.itemKey(it) }, contentType = { "card" }) { item ->
+            val key = OttController.itemKey(item)
+            OttCard(
+                item,
+                Modifier.fillMaxWidth()
+                    .then(if (key == firstKey) Modifier.focusRequester(firstFocus) else Modifier)
+                    .then(if (key == state.lastFocusedItemKey) Modifier.focusRequester(restoreFocus) else Modifier),
+                { onFocused(item) }, { onOpen(item) },
+            )
+        }
+        if (state.isLoadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(Modifier.size(26.dp), color = Jtv.colors.tx, strokeWidth = 2.dp)
+            }
+        }
+    }
+}
+
+/** A video: its picture, title and length. Focus = a white ring, as on channels. */
+@Composable
+private fun OttCard(item: OttCatalogItem, modifier: Modifier, onFocused: () -> Unit, onClick: () -> Unit) {
+    val c = Jtv.colors
+    val ctx = LocalContext.current
+    JtvClickable(onClick, modifier.onFocusChanged { if (it.isFocused) onFocused() }, shape = StageShape.Row, focusedContainer = Color.Transparent) { focused ->
+        Column(Modifier.padding(RingRoom)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).drawBehind {
+                if (focused) {
+                    val o = 4.dp.toPx()
+                    drawRoundRect(c.tx, Offset(-o, -o), Size(size.width + o * 2, size.height + o * 2), CornerRadius(8.dp.toPx() + o), Stroke(2.5.dp.toPx()))
+                }
+            }) {
+                Box(Modifier.fillMaxSize().clip(StageShape.Picture).background(PlateColor), contentAlignment = Alignment.Center) {
+                    val url = item.art
+                    var loaded by remember(url) { mutableStateOf(false) }
+                    if (!loaded) Text(item.title, style = textStyle(14.sp, FontWeight.SemiBold), color = Color.White.copy(alpha = 0.72f), maxLines = 3,
+                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))
+                    if (url != null) AsyncImage(
+                        model = remember(url) { cardRequest(ctx, url) }, contentDescription = null, modifier = Modifier.matchParentSize(),
+                        // A service with tall posters only: the whole poster, not a strip of it.
+                        contentScale = if (item.landscapeImageUrl.isNullOrBlank()) ContentScale.Fit else ContentScale.Crop, onSuccess = { loaded = true },
                     )
                 }
             }
+            Text(item.title, style = textStyle(if (Jtv.isTv) 14.sp else 15.sp, if (focused) FontWeight.SemiBold else FontWeight.Normal), color = if (focused) c.tx else c.tx.copy(alpha = 0.8f),
+                maxLines = if (Jtv.isTv) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
+            val note = item.durationText?.takeIf { it.isNotBlank() } ?: item.releaseYear?.takeIf { it.isNotBlank() }
+            if (note != null) Text(note, style = textStyle(14.sp), color = c.t2, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-internal data class OttErrorText(
-    @StringRes val titleRes: Int,
-    val titleArgs: List<Any> = emptyList(),
-    @StringRes val subtitleRes: Int,
-    val subtitleArgs: List<Any> = emptyList(),
-)
-
-internal fun ottErrorText(error: OttError): OttErrorText = when (error) {
-    is OttError.AuthExpired -> OttErrorText(
-        titleRes = R.string.ott_err_auth_expired,
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
-    is OttError.SubscriptionDenied -> OttErrorText(
-        titleRes = R.string.ott_err_subscription_denied,
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
-    is OttError.UnresolvedProvider -> if (error.isAmbiguous) {
-        OttErrorText(
-            titleRes = R.string.ott_err_provider_ambiguous_title,
-            titleArgs = listOf(error.providerIdentifier),
-            subtitleRes = R.string.ott_err_provider_ambiguous_subtitle,
-        )
-    } else {
-        OttErrorText(
-            titleRes = R.string.ott_err_provider_unavailable_title,
-            titleArgs = listOf(error.providerIdentifier),
-            subtitleRes = R.string.ott_err_provider_unavailable_subtitle,
-        )
+@Composable
+private fun SkeletonRow() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = pageGutter - RingRoom)) {
+        repeat(if (isWideForm) 4 else 1) {
+            Box(Modifier.width(cardWidth).padding(RingRoom).aspectRatio(16f / 9f).background(Jtv.colors.s1, StageShape.Picture))
+        }
+        Box(Modifier.weight(1f).padding(RingRoom).height((cardWidth - RingRoom * 2) * 9f / 16f).background(Jtv.colors.s1, StageShape.Picture))
     }
-    is OttError.UnsupportedContent -> OttErrorText(
-        titleRes = R.string.ott_err_unsupported_content,
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
-    is OttError.PartnerAppRequired -> OttErrorText(
-        titleRes = R.string.ott_err_partner_app_title,
-        subtitleRes = R.string.ott_err_partner_app_subtitle,
-    )
-    is OttError.ContentUnavailable -> OttErrorText(
-        titleRes = R.string.ott_err_content_unavailable_title,
-        subtitleRes = R.string.ott_err_content_unavailable_subtitle,
-    )
-    is OttError.RateLimited -> OttErrorText(
-        titleRes = R.string.ott_err_rate_limited,
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
-    is OttError.UpstreamUnavailable -> OttErrorText(
-        titleRes = R.string.ott_err_upstream_unavailable,
-        titleArgs = listOf(error.httpCode),
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
-    is OttError.NetworkFailure -> OttErrorText(
-        titleRes = R.string.ott_err_network,
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
-    is OttError.InvalidResponse -> OttErrorText(
-        titleRes = R.string.ott_err_invalid_response,
-        subtitleRes = R.string.ott_err_check_connection_retry,
-    )
 }
 
+/** The page's shape while it loads. */
 @Composable
-internal fun formatOttError(error: OttError): Pair<String, String> {
-    val spec = ottErrorText(error)
-    return stringResource(spec.titleRes, *spec.titleArgs.toTypedArray()) to
-        stringResource(spec.subtitleRes, *spec.subtitleArgs.toTypedArray())
+private fun LoadingRows(label: String) {
+    Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
+        Text(label, style = textStyle(15.sp), color = Jtv.colors.t2, modifier = Modifier.padding(horizontal = pageGutter, vertical = 8.dp))
+        SkeletonRow()
+        Spacer(Modifier.height(34.dp))
+        SkeletonRow()
+    }
 }
 
-internal fun formatOttError(context: Context, error: OttError): Pair<String, String> {
-    val spec = ottErrorText(error)
-    return context.getString(spec.titleRes, *spec.titleArgs.toTypedArray()) to
-        context.getString(spec.subtitleRes, *spec.subtitleArgs.toTypedArray())
-}
-
+/** Nothing to show: why, and the way on. */
 @Composable
-private fun OttErrorState(error: OttError, onRetry: () -> Unit) {
-    val (message, subtitle) = formatOttError(error)
-    OttEmptyState(title = message, subtitle = subtitle, onRetry = onRetry)
-}
-
-@Composable
-private fun OttEmptyState(title: String, subtitle: String, onRetry: () -> Unit) {
+private fun OttMessage(title: String, text: String, focus: FocusRequester, onRetry: () -> Unit) {
     val c = Jtv.colors
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-            Text(title, style = textStyle(16.sp, FontWeight.SemiBold), color = c.tx)
-            Spacer(Modifier.height(6.dp))
-            Text(subtitle, style = textStyle(14.sp), color = c.t2)
-            Spacer(Modifier.height(14.dp))
-            JtvClickable(
-                onClick = onRetry,
-                container = c.s2,
-                focusedContainer = c.inv,
-                modifier = Modifier.height(40.dp),
-            ) { focused ->
-                Text(
-                    stringResource(R.string.ott_retry),
-                    style = textStyle(14.sp, FontWeight.SemiBold),
-                    color = if (focused) c.invTx else c.tx,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 20.dp),
+    if (Jtv.isTv) LaunchedEffect(title) { withFrameNanos { }; runCatching { focus.requestFocus() } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = pageGutter, vertical = 16.dp)) {
+        Text(title, style = textStyle(22.sp, FontWeight.Bold), color = c.tx)
+        Text(text, style = textStyle(16.sp), color = c.t2, modifier = Modifier.padding(top = 6.dp, bottom = 18.dp))
+        RoundButton(stringResource(R.string.ott_retry), onRetry, Modifier.focusRequester(focus))
+    }
+}
+
+// ───────────────────────── One video ─────────────────────────
+
+/** [main]: the page's one action, white also without focus on touch screens (a TV shows white for focus only). */
+@Composable
+private fun RoundButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, main: Boolean = false) {
+    val c = Jtv.colors
+    val white = main && !Jtv.isTv
+    JtvClickable(onClick, modifier.heightIn(min = 48.dp), shape = StageShape.Round, container = if (white) c.inv else c.s2, focusedContainer = c.inv) { focused ->
+        val fg = if (focused || white) c.invTx else c.tx
+        Row(Modifier.align(Alignment.Center).padding(start = if (icon != null) 16.dp else 22.dp, end = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(label, style = textStyle(16.sp, FontWeight.SemiBold), color = fg, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun OttDetails(item: OttCatalogItem, provider: OttProvider?, onWatch: () -> Unit, onBack: () -> Unit) {
+    val c = Jtv.colors
+    val wide = isWideForm
+    val first = remember { FocusRequester() }
+    var starting by remember(item.id) { mutableStateOf(false) }
+    if (Jtv.isTv) LaunchedEffect(item.id) { withFrameNanos { }; runCatching { first.requestFocus() } }
+
+    val text: @Composable () -> Unit = {
+        val facts = listOf(provider?.name.orEmpty(), item.facts).filter { it.isNotBlank() }.joinToString(", ")
+        Text(item.title, style = textStyle(if (wide) 30.sp else 26.sp, FontWeight.Bold).copy(lineHeight = if (wide) 34.sp else 30.sp), color = c.tx)
+        if (facts.isNotEmpty()) Text(facts, style = textStyle(16.sp, FontWeight.Medium), color = c.tx.copy(alpha = 0.8f))
+        val watch: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (item.isDirectlyPlayable) RoundButton(
+                    stringResource(if (starting) R.string.ott_starting else R.string.ott_watch_now), { if (!starting) { starting = true; onWatch() } },
+                    Modifier.focusRequester(first).then(if (wide) Modifier else Modifier.weight(1f)), Icons.Default.PlayArrow, main = true,
                 )
+                if (wide) RoundButton(stringResource(R.string.common_back), onBack, if (item.isDirectlyPlayable) Modifier else Modifier.focusRequester(first))
             }
+        }
+        if (!wide) watch()
+        item.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = textStyle(if (Jtv.isTv) 15.sp else 16.sp).copy(lineHeight = 23.sp), color = c.tx.copy(alpha = 0.76f), maxLines = if (wide) 7 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis) }
+        if (item.genres.isNotEmpty()) Text(item.genres.joinToString(", "), style = textStyle(15.sp), color = c.t2)
+        if (!item.isDirectlyPlayable) Text(stringResource(R.string.ott_not_directly_playable), style = textStyle(15.sp), color = c.t2)
+        if (wide) watch()
+    }
+    if (wide) BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = min(maxWidth * 0.634f, maxHeight * 16f / 9f)
+        StageArt(item.art, null, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
+        Column(
+            Modifier.align(Alignment.CenterStart).fillMaxWidth(0.42f).verticalScroll(rememberScrollState()).padding(start = pageGutter, top = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { text() }
+    } else Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            StageArt(item.art, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), fullWidth = true)
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { text() }
+        }
+        val back = stringResource(R.string.common_back)
+        JtvClickable(onBack, Modifier.statusBarsPadding().padding(8.dp).size(48.dp).semantics { contentDescription = back }, shape = StageShape.Round, container = Color.Black.copy(alpha = 0.55f)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(24.dp))
         }
     }
 }
 
 @Composable
-private fun FilterSelectionDialog(
-    group: OttFilterGroup,
-    selectedKey: String?,
-    onSelect: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val c = Jtv.colors
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.s1)
-                .padding(16.dp),
-        ) {
-            Text(group.filterName, style = textStyle(17.sp, FontWeight.Bold), color = c.tx)
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(
-                modifier = Modifier.heightIn(max = 320.dp).focusGroup().focusRestorer(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                item {
-                    val sel = selectedKey == null
-                    JtvClickable(
-                        onClick = { onSelect(null) },
-                        container = if (sel) c.s2 else Color.Transparent,
-                        focusedContainer = c.inv,
-                        modifier = Modifier.fillMaxWidth().height(40.dp),
-                    ) { focused ->
-                        Text(
-                            stringResource(R.string.ott_filter_all),
-                            style = textStyle(14.sp, if (sel) FontWeight.Bold else FontWeight.Normal),
-                            color = if (focused) c.invTx else if (sel) c.acc else c.tx,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp),
-                        )
-                    }
-                }
-                items(group.values, key = { it.key }) { opt ->
-                    val sel = selectedKey == opt.key
-                    JtvClickable(
-                        onClick = { onSelect(opt.key) },
-                        container = if (sel) c.s2 else Color.Transparent,
-                        focusedContainer = c.inv,
-                        modifier = Modifier.fillMaxWidth().height(40.dp),
-                    ) { focused ->
-                        Text(
-                            opt.label,
-                            style = textStyle(14.sp, if (sel) FontWeight.Bold else FontWeight.Normal),
-                            color = if (focused) c.invTx else if (sel) c.acc else c.tx,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp),
-                        )
-                    }
-                }
-            }
+private fun FilterPanel(group: OttFilterGroup, selected: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+    val current = remember { FocusRequester() }
+    if (Jtv.isTv) LaunchedEffect(Unit) { withFrameNanos { }; runCatching { current.requestFocus() } }
+    StagePanel(onDismiss, group.label) {
+        StageLine(stringResource(R.string.ott_filter_all), { onPick(null) }, if (selected == null) Modifier.focusRequester(current) else Modifier, current = selected == null)
+        group.values.forEach { v ->
+            StageLine(v.label, { onPick(v.key) }, if (selected == v.key) Modifier.focusRequester(current) else Modifier, current = selected == v.key)
         }
     }
 }

@@ -29,6 +29,7 @@
     <!-- Player options: page titles and rows -->
     <string name="player_options">Options</string>
     <string name="player_language">Language</string>
+    <string name="player_server">Server</string>
     <string name="player_quality">Picture quality</string>
     <string name="player_quality_short">Quality</string>
     <string name="player_aspect">Aspect</string>

@@ -31,10 +31,11 @@ interface ChannelMeta {
 
 const ZEE_M3U_URL = "https://raw.githubusercontent.com/rathee-ashish/zee-playlist/main/zee.m3u";
 const SONY_M3U_URL = "https://vk-playlist.pages.dev/sony.m3u";
+const JIOTV_PLUS_M3U_URL = "https://sxcce.dpdns.org/jtv.m3u";
 const LIVE_COOKIE_URL = "https://allinonereborn2.online/jtv-fetch/jstarcookie/cookie.json";
 
-// v2: v1 copies could hold channels the token feed moved onto another stream (see tokenFits).
-const CACHE_FILE_NAME = "extra_channels_cache_v2.json";
+// v3: includes JIOTV_PLUS_M3U_URL with #EXTHTTP cookie + ClearKey JWK normalization.
+const CACHE_FILE_NAME = "extra_channels_cache_v3.json";
 const COOKIE_CACHE_FILE_NAME = "extra_cookies_cache.json";
 
 const CHANNEL_METADATA: Record<string, ChannelMeta> = {
@@ -444,7 +445,36 @@ function parseM3uTag(line: string, tag: string): string {
   return end !== -1 ? line.substring(i + p.length, end) : "";
 }
 
-function parseM3u(content: string): ExtraChannel[] {
+function base64UrlToHex(b64: string): string {
+  const normalized = b64.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
+  return Buffer.from(normalized + pad, "base64").toString("hex");
+}
+
+/**
+ * Normalizes a KODIPROP `license_key` value to comma-separated `kidHex:kHex` pairs.
+ * Supports both plain `hex:hex,...` strings and ClearKey JWK JSON (`{"keys":[{"kid":"...","k":"..."}]}`).
+ */
+export function normalizeClearKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (!trimmed.startsWith("{")) return trimmed;
+  try {
+    const parsed = JSON.parse(trimmed) as { keys?: Array<{ kid?: string; k?: string }> };
+    if (!Array.isArray(parsed.keys)) return "";
+    const pairs: string[] = [];
+    for (const entry of parsed.keys) {
+      if (typeof entry.kid === "string" && typeof entry.k === "string" && entry.kid && entry.k) {
+        pairs.push(`${base64UrlToHex(entry.kid)}:${base64UrlToHex(entry.k)}`);
+      }
+    }
+    return pairs.join(",");
+  } catch {
+    return "";
+  }
+}
+
+export function parseM3u(content: string, opts: { knownOnly?: boolean } = {}): ExtraChannel[] {
   const lines = content.split(/\r?\n/);
   const out: ExtraChannel[] = [];
   let name = "";
@@ -475,7 +505,7 @@ function parseM3u(content: string): ExtraChannel[] {
       const type = rawLine.substring(rawLine.indexOf("=") + 1).trim();
       isMpd = type.toLowerCase() === "mpd";
     } else if (rawLine.startsWith("#KODIPROP:inputstream.adaptive.license_key=")) {
-      licenseKey = rawLine.substring(rawLine.indexOf("=") + 1).trim();
+      licenseKey = normalizeClearKey(rawLine.substring(rawLine.indexOf("=") + 1));
     } else if (rawLine.startsWith("#EXTVLCOPT:http-user-agent=")) {
       userAgent = rawLine.substring(rawLine.indexOf("=") + 1).trim();
     } else if (rawLine.startsWith("#EXTVLCOPT:http-referrer=")) {
@@ -487,6 +517,20 @@ function parseM3u(content: string): ExtraChannel[] {
       }
     } else if (rawLine.startsWith("#EXTVLCOPT:http-cookie=")) {
       cookie = rawLine.substring(rawLine.indexOf("=") + 1).trim();
+    } else if (rawLine.startsWith("#EXTHTTP:")) {
+      try {
+        const parsed = JSON.parse(rawLine.substring("#EXTHTTP:".length).trim()) as Record<string, unknown>;
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v !== "string" || !v.trim()) continue;
+          const lk = k.toLowerCase();
+          if (lk === "cookie") cookie = v.trim();
+          else if (lk === "user-agent") userAgent = v.trim();
+          else if (lk === "referer" || lk === "referrer") referer = v.trim();
+          else if (lk === "origin") origin = v.trim();
+        }
+      } catch {
+        // ignore malformed EXTHTTP JSON
+      }
     } else if (!rawLine.startsWith("#") && (rawLine.startsWith("http://") || rawLine.startsWith("https://"))) {
       let streamUrl = rawLine;
       if (streamUrl.includes("?|")) {
@@ -499,29 +543,31 @@ function parseM3u(content: string): ExtraChannel[] {
 
       const norm = normalizeNameKey(name);
       const meta = CHANNEL_METADATA[norm];
-      const channelNumber = meta?.channelId ?? (out.length + 9000);
-      const finalName = meta?.cleanName ?? name;
-      const finalGroup = meta?.group ?? (group || "Other");
-      const finalLanguage = meta?.language ?? (language || "Hindi");
-      const finalLogo = meta?.logoUrl ?? logoUrl;
-      const finalStb = meta?.stbNumber;
+      if (!opts.knownOnly || meta) {
+        const channelNumber = meta?.channelId ?? (out.length + 9000);
+        const finalName = meta?.cleanName ?? name;
+        const finalGroup = meta?.group ?? (group || "Other");
+        const finalLanguage = meta?.language ?? (language || "Hindi");
+        const finalLogo = meta?.logoUrl ?? logoUrl;
+        const finalStb = meta?.stbNumber;
 
-      out.push({
-        id: String(channelNumber),
-        name: finalName,
-        logoUrl: finalLogo,
-        group: finalGroup,
-        channelNumber,
-        streamUrl,
-        cookie,
-        userAgent,
-        referer,
-        origin,
-        licenseKey,
-        isMpd,
-        language: finalLanguage,
-        stbNumber: finalStb,
-      });
+        out.push({
+          id: String(channelNumber),
+          name: finalName,
+          logoUrl: finalLogo,
+          group: finalGroup,
+          channelNumber,
+          streamUrl,
+          cookie,
+          userAgent,
+          referer,
+          origin,
+          licenseKey,
+          isMpd,
+          language: finalLanguage,
+          stbNumber: finalStb,
+        });
+      }
 
       // reset
       name = "";
@@ -628,37 +674,52 @@ export async function loadExtraChannels(force = false): Promise<void> {
   inflightUpdate = (async () => {
     let zeeM3uText = "";
     let sonyM3uText = "";
+    let jtvPlusM3uText = "";
 
-    // 1. Fetch remote playlists with fallback
-    try {
-      const res = await fetch(ZEE_M3U_URL, { signal: AbortSignal.timeout(12_000) });
-      if (res.ok) zeeM3uText = await res.text();
-    } catch {
-      // fallback
+    // 1. Fetch remote playlists in parallel with fallback
+    await Promise.all([
+      fetch(ZEE_M3U_URL, { signal: AbortSignal.timeout(12_000) })
+        .then(async (res) => { if (res.ok) zeeM3uText = await res.text(); })
+        .catch(() => {}),
+      fetch(SONY_M3U_URL, { signal: AbortSignal.timeout(12_000) })
+        .then(async (res) => { if (res.ok) sonyM3uText = await res.text(); })
+        .catch(() => {}),
+      fetch(JIOTV_PLUS_M3U_URL, { signal: AbortSignal.timeout(15_000) })
+        .then(async (res) => { if (res.ok) jtvPlusM3uText = await res.text(); })
+        .catch(() => {}),
+    ]);
+
+    const primaryRemote: ExtraChannel[] = [];
+    if (zeeM3uText) primaryRemote.push(...parseM3u(zeeM3uText));
+    if (sonyM3uText) primaryRemote.push(...parseM3u(sonyM3uText));
+
+    // Only known channels from JioTVPlus (avoids 1,000+ duplicate/unmapped Jio channels on 9000+ ids).
+    const jtvPlusChannels = jtvPlusM3uText ? parseM3u(jtvPlusM3uText, { knownOnly: true }) : [];
+
+    // Embedded fallbacks (used only when no remote source provides the channel).
+    const fallbacks = [
+      ...parseM3u(EMBEDDED_ZEE_M3U),
+      ...parseM3u(EMBEDDED_SPORTS_M3U),
+      ...parseM3u(EMBEDDED_SONY_M3U),
+    ];
+
+    // Deduplicate by channelNumber; let fresh JioTVPlus entries fill gaps or replace expired primary tokens.
+    const byNumber = new Map<number, ExtraChannel>();
+    for (const ch of primaryRemote) {
+      if (!byNumber.has(ch.channelNumber)) byNumber.set(ch.channelNumber, ch);
+    }
+    for (const ch of jtvPlusChannels) {
+      const existing = byNumber.get(ch.channelNumber);
+      if (!existing || (isTokenExpired(existing.streamUrl, existing.cookie) && !isTokenExpired(ch.streamUrl, ch.cookie))) {
+        byNumber.set(ch.channelNumber, ch);
+      }
+    }
+    for (const ch of fallbacks) {
+      if (!byNumber.has(ch.channelNumber)) byNumber.set(ch.channelNumber, ch);
     }
 
-    try {
-      const res = await fetch(SONY_M3U_URL, { signal: AbortSignal.timeout(12_000) });
-      if (res.ok) sonyM3uText = await res.text();
-    } catch {
-      // fallback
-    }
-
-    const channels: ExtraChannel[] = [];
-    if (zeeM3uText) channels.push(...parseM3u(zeeM3uText));
-    if (sonyM3uText) channels.push(...parseM3u(sonyM3uText));
-
-    // Fallbacks
-    channels.push(...parseM3u(EMBEDDED_ZEE_M3U));
-    channels.push(...parseM3u(EMBEDDED_SPORTS_M3U));
-    channels.push(...parseM3u(EMBEDDED_SONY_M3U));
-
-    // Deduplicate by channelNumber
     const map = new Map<string, ExtraChannel>();
-    const seenNumbers = new Set<number>();
-    for (const ch of channels) {
-      if (seenNumbers.has(ch.channelNumber)) continue;
-      seenNumbers.add(ch.channelNumber);
+    for (const ch of byNumber.values()) {
       map.set(String(ch.channelNumber), ch);
       map.set(`zee_${ch.channelNumber}`, ch);
     }
@@ -771,6 +832,9 @@ export async function getExtraChannel(channelId: string): Promise<ExtraChannel |
     if (live && tokenFits(ch, live.streamUrl)) {
       ch.streamUrl = live.streamUrl;
       ch.cookie = live.cookie;
+    } else if (Date.now() - lastLoadedAt > 5 * 60 * 1000) {
+      await loadExtraChannels(true);
+      ch = extraChannelsMap.get(channelId) || extraChannelsMap.get(cleanId) || ch;
     }
   }
 

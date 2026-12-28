@@ -174,12 +174,25 @@ internal fun StagePhone(
     onWatch: () -> Unit,
     list: @Composable (Modifier) -> Unit,
 ) {
+    val hasFeatured by remember(featured) { derivedStateOf { featured.value != null } }
+    StagePhoneFrame(hasFeatured, 74.dp, canFold, forceFold, tabs, onWatch, { PhoneFeatured(featured, it) }) { m -> list(m.padding(horizontal = 6.dp)) }
+}
+
+/** The moving picture of [StagePhone] ([textHeight] of text under it), the words and the list. Live TV and OTT. */
+@Composable
+internal fun StagePhoneFrame(
+    hasFeatured: Boolean, textHeight: Dp, canFold: Boolean, forceFold: Boolean,
+    tabs: @Composable (Modifier, PaddingValues) -> Unit,
+    onPicture: () -> Unit,
+    /** Draws the picture (of the given height) and the text under it. */
+    picture: @Composable (Dp) -> Unit,
+    list: @Composable (Modifier) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize().stageGround()) {
         val artHeight = min(maxWidth * 9f / 16f, maxHeight * 0.32f)
-        val hasFeatured by remember(featured) { derivedStateOf { featured.value != null } }
         val density = LocalDensity.current
         val bar = WindowInsets.statusBars.getTop(density)
-        val full = with(density) { (artHeight + 74.dp).roundToPx() }
+        val full = with(density) { (artHeight + textHeight).roundToPx() }
         val room = if (hasFeatured) (full - bar).coerceAtLeast(0) else 0
         // How far the picture has moved up, in pixels. Read while laying out and drawing only.
         val up = rememberSaveable { mutableFloatStateOf(0f) }
@@ -205,11 +218,11 @@ internal fun StagePhone(
                 val p = m.measure(k.copy(minHeight = full, maxHeight = full))
                 layout(p.width, h) { p.place(0, h - full) }
             }.graphicsLayer { alpha = if (room > 0) ((room - up.floatValue) / (room * 0.35f)).coerceIn(0f, 1f) else 0f }
-                .clickable(enabled = hasFeatured, onClick = onWatch)) { PhoneFeatured(featured, artHeight) }
+                .clickable(enabled = hasFeatured, onClick = onPicture)) { picture(artHeight) }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs(Modifier.weight(1f), PaddingValues(start = 16.dp - TabInset, end = 12.dp))
             }
-            list(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp))
+            list(Modifier.weight(1f).fillMaxWidth())
         }
     }
 }

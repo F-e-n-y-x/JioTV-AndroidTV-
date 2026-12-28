@@ -26,6 +26,7 @@
 
     <string name="player_options">विकल्प</string>
     <string name="player_language">भाषा</string>
+    <string name="player_server">सर्वर</string>
     <string name="player_quality">पिक्चर क्वालिटी</string>
     <string name="player_quality_short">क्वालिटी</string>
     <string name="player_aspect">पिक्चर साइज़</string>

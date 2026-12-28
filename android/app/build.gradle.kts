@@ -22,8 +22,8 @@ android {
         applicationId = "com.fenyx.jtv"
         minSdk = 24          // Android 7.0 — comfortably covers the user's Android 10 TV
         targetSdk = 36       // Android 16 (latest)
-        versionCode = 241   // v2 track (2.0-beta.x = 200..); stable 1.5.x stays below
-        versionName = "2.0-beta.41"
+        versionCode = 243   // v2 track (2.0-beta.x = 200..); stable 1.5.x stays below
+        versionName = "2.0-beta.43"
         manifestPlaceholders["appLabel"] = "@string/app_name"
         // Test build of a UI that isn't released yet: `-Pstage=<n>` gives it its own package and name, so it
         // installs next to the real app and leaves that app's sign-in and favourites alone.

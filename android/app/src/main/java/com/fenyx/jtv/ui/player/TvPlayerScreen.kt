@@ -332,6 +332,8 @@ fun TvPlayerScreen(
         }
     }
     var ottDeadlineExpired by remember { mutableStateOf(false) }
+    // Manual source override for the currently playing channel ("auto", "jio", "cncverse").
+    var serverChoice by remember { mutableStateOf("auto") }
     // Bumping this re-attaches the audio effect (see the buffering watchdog + AudioEnhancer) to kick a
     // stalled AudioTrack alive without touching the stream.
     var audioKick by remember { mutableIntStateOf(0) }
@@ -1049,13 +1051,23 @@ fun TvPlayerScreen(
                 if (outsideLinkFailed(retrying, zap.via, zap.ready)) zap.outsideFailed = true
                 ownStream.only = retrying || zap.outsideFailed
                 val own = fetchWithin(StreamFetchTimeoutMs) {
-                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, chNumber, authData, thirdParty = !ownStream.only, retrying = retrying)
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                        context, chNumber, authData,
+                        thirdParty = !ownStream.only,
+                        retrying = retrying,
+                        preferredSource = serverChoice.takeIf { it != "auto" },
+                    )
                 }
                 // Jio refuses it (not in the plan, e.g. Zee TV): back to the third-party stream, not an error.
                 // Also when the 15-minute memory sent it to Jio: forget it, so the fallback really asks the third party.
                 // Not when that outside link already failed this zap (Sony Aath, #60): Jio's answer ("not in
                 // your plan", "not provided") is then shown at once instead of cycling between the two.
-                if (own.isFailure && retryOutsideLink(com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber), zap.outsideFailed, ownStream.only) {
+                if (own.isFailure && retryOutsideLink(
+                        com.fenyx.jtv.data.ZeeRepository.isZeeChannel(chNumber) ||
+                            com.fenyx.jtv.data.ZeeRepository.hasCncVerseForChannel(chNumber),
+                        zap.outsideFailed,
+                        ownStream.only
+                    ) {
                         com.fenyx.jtv.data.JioApiClient.forgetOwnStream(chNumber)
                     }) {
                     ownStream.only = false
@@ -1993,6 +2005,14 @@ fun TvPlayerScreen(
             quality = value
             scope.launch { settingsManager.setDefaultQuality(value) }
         }
+        override fun pickServer(value: String) {
+            if (serverChoice == value) return
+            serverChoice = value
+            retryCount.intValue = 0
+            zap.reset()
+            playbackError = null
+            streamRefreshTrigger++
+        }
         override fun pickAspect(mode: Int) {
             resizeMode = mode
             scope.launch { settingsManager.setPlayerResizeMode(mode) }
@@ -2151,6 +2171,25 @@ fun TvPlayerScreen(
             nameOf = { code -> languageName(code, appLanguage) },
         )
     }
+    val serverChoices = remember(currentChannel?.id, currentChannel?.channelNumber, replay) {
+        val ch = currentChannel
+        if (ch == null || replay != null || com.fenyx.jtv.data.CustomPlaylist.isCustom(ch.channelNumber)) {
+            emptyList()
+        } else {
+            val idStr = ch.channelNumber.toString()
+            val hasOutside = com.fenyx.jtv.data.ZeeRepository.isZeeChannel(idStr) ||
+                com.fenyx.jtv.data.ZeeRepository.hasCncVerseForChannel(idStr)
+            val isCncOnly = com.fenyx.jtv.data.ZeeRepository.isCncVerseExtra(ch.channelNumber)
+            if (hasOutside && !isCncOnly) {
+                listOf(
+                    "auto" to "Auto (fastest)",
+                    "jio" to "JioTV",
+                    "cncverse" to "JiotvPlus(CNCVerse)",
+                )
+            } else emptyList()
+        }
+    }
+    LaunchedEffect(currentChannel?.id) { serverChoice = "auto" }
     val model = OptionsModel(
         favourite = currentChannel?.id?.let { it in favoriteChannels } ?: false,
         langChoices = langChoices.options,
@@ -2160,6 +2199,9 @@ fun TvPlayerScreen(
         aspect = resizeMode,
         voice = voiceBoost,
         autoVolume = audioNormalize,
+        serverChoices = serverChoices,
+        serverCurrent = serverChoice,
+        serverLabel = serverChoices.firstOrNull { it.first == serverChoice }?.second ?: "Auto (fastest)",
         sleep = sleepTimerMin,
         paused = userPaused,
         showRefresh = playerSetupMode == "server" || playerSetupMode == "jtv",

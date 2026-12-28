@@ -231,8 +231,17 @@ export function isJioUpstream(raw: string): boolean {
     h.endsWith(".pages.dev") ||
     h.endsWith(".cloudfront.net") ||
     h.endsWith(".allinonereborn2.online") ||
+    isPlusHost(raw) ||
     h === "githubusercontent.com" || h.endsWith(".githubusercontent.com")
   );
+}
+
+/** JiotvPlus' own host. HTTPS on the default port only: its DNS name pointed at a LAN address then fails the certificate check. */
+function isPlusHost(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" && u.port === "" && u.hostname.toLowerCase() === "sxcce.dpdns.org";
+  } catch { return false; }
 }
 
 /** A live channel id ("154") or a catch-up key ("cu.<base64url>"); anything else is rejected. */

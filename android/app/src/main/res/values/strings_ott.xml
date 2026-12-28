@@ -3,7 +3,6 @@
     <string name="ott_updating">Updating…</string>
     <string name="ott_loading_providers">Loading OTT providers…</string>
     <string name="ott_loading_catalogue">Loading catalogue…</string>
-    <string name="ott_fallback_filter_notice">Showing filtered subset (unfiltered catalogue returned empty).</string>
     <string name="ott_no_providers_title">No OTT providers found for this account.</string>
     <string name="ott_no_providers_subtitle">Active subscriptions and compatible providers will appear here.</string>
     <plurals name="ott_no_supported_items">
@@ -21,17 +20,16 @@
     <string name="ott_provider_multiple">Multiple</string>
     <string name="ott_provider_unavailable">Unavailable</string>
 
-    <string name="ott_all_content">All Content</string>
+    <string name="ott_all_content">All</string>
     <string name="ott_filter_all">All</string>
     <string name="ott_filter_chip">%1$s: %2$s</string>
-    <string name="ott_view_all">View All</string>
-    <string name="ott_section_empty">No items in this section.</string>
+    <string name="ott_view_all">View all</string>
     <string name="ott_section_error">Could not load %1$s.</string>
     <string name="ott_retry">Retry</string>
 
     <string name="ott_not_directly_playable">This item cannot be played directly because required playback identifiers are unavailable.</string>
     <string name="ott_starting">Starting…</string>
-    <string name="ott_watch_now">Watch Now</string>
+    <string name="ott_watch_now">Watch now</string>
 
     <string name="ott_err_check_connection_retry">Check your connection or retry.</string>
     <string name="ott_err_auth_expired">Session expired. Please refresh or sign in again.</string>

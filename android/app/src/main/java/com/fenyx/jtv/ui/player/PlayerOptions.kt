@@ -46,6 +46,10 @@ internal data class OptionsModel(
     val paused: Boolean,
     val showRefresh: Boolean,
     val refreshing: Boolean,
+    /** Available stream sources for this channel ("auto", "jio", "cncverse"). */
+    val serverChoices: List<Pair<String, String>> = emptyList(),
+    val serverCurrent: String = "auto",
+    val serverLabel: String = "Auto",
 )
 
 /** Player actions the overlays can trigger. */
@@ -54,6 +58,7 @@ internal interface PlayerActions {
     /** A value from [OptionsModel.langChoices]. */
     fun pickLanguage(value: String)
     fun pickQuality(value: String)
+    fun pickServer(value: String) {}
     fun pickAspect(mode: Int)
     fun pickVoice(level: Int)
     fun toggleAutoVolume()
@@ -133,6 +138,7 @@ internal fun OptionsPanel(
             OptionsPage.Aspect -> R.string.player_aspect
             OptionsPage.Voice -> R.string.player_voice_boost
             OptionsPage.Sleep -> R.string.player_sleep_timer
+            OptionsPage.Server -> R.string.player_server
         })
         val name = channel?.let { ch -> shownNumber(ch).let { if (it > 0) "$it  ${ch.name}" else ch.name } }
         PanelTitle(title, if (page == OptionsPage.Voice) stringResource(R.string.player_voice_boost_hint) else name)
@@ -148,6 +154,7 @@ internal fun OptionsPanel(
                 // One language only is no choice: no row.
                 if (model.langChoices.size > 1) OptionLine(R.string.player_language, StageIcons.Translate, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language)), more = true) { open(OptionsPage.Language) }
                 OptionLine(R.string.player_quality, StageIcons.HighQuality, qualityLabel(model.quality), (if (isOtt) Modifier.focusRequester(first) else Modifier).focusRequester(subFocus.getValue(OptionsPage.Quality)), more = true) { open(OptionsPage.Quality) }
+                if (!isOtt && model.serverChoices.size > 1) OptionLine(R.string.player_server, StageIcons.SwapHoriz, model.serverLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Server)), more = true) { open(OptionsPage.Server) }
                 OptionLine(R.string.player_aspect, StageIcons.AspectRatio, aspectLabel(model.aspect), Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect)), more = true) { open(OptionsPage.Aspect) }
                 OptionLine(R.string.player_voice_boost, StageIcons.RecordVoiceOver, voiceLabel(model.voice), Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice)), more = true) { open(OptionsPage.Voice) }
                 OptionLine(R.string.player_auto_volume, StageIcons.VolumeUp, on = model.autoVolume) { actions.toggleAutoVolume() }
@@ -167,6 +174,7 @@ internal fun OptionsPanel(
                     OptionsPage.Quality -> QUALITY_OPTIONS.map { it.first to stringResource(it.second) } to model.quality
                     OptionsPage.Aspect -> ASPECT_OPTIONS.map { it.first.toString() to stringResource(it.second) } to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
                     OptionsPage.Voice -> VOICE_OPTIONS.map { it.first.toString() to stringResource(it.second) } to model.voice.toString()
+                    OptionsPage.Server -> model.serverChoices to model.serverCurrent
                     else -> SLEEP_OPTIONS.map { it.toString() to sleepLabel(it) } to model.sleep.toString()
                 }
                 val curIndex = choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)
@@ -178,6 +186,7 @@ internal fun OptionsPanel(
                             OptionsPage.Aspect -> actions.pickAspect(value.toInt())
                             OptionsPage.Voice -> actions.pickVoice(value.toInt())
                             OptionsPage.Sleep -> actions.pickSleep(value.toInt())
+                            OptionsPage.Server -> actions.pickServer(value)
                             OptionsPage.Main -> {}
                         }
                         done()

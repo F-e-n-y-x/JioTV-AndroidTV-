@@ -139,7 +139,7 @@ internal fun ShowArt(url: String?, logoUrl: String, name: String, modifier: Modi
 }
 
 /** Logos are drawn for dark backgrounds, so this stays dark in the light theme. */
-private val PlateColor = Color(0xFF26262B)
+internal val PlateColor = Color(0xFF26262B)
 
 /** Behind the logo on a picture: dark enough for white lettering on any show. */
 private val BadgeColor = Color(0xE6141417)
@@ -291,18 +291,15 @@ internal fun StageTabs(
     tabs: List<StageTab>, selected: String, onSelect: (String) -> Unit, selectOnFocus: Boolean,
     modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp),
     sources: List<Pair<String, String>> = emptyList(), source: String = "", onSource: (String) -> Unit = {},
-    /** Opens the OTT page; null = no such word. */
-    ott: (() -> Unit)? = null,
 ) {
     val state = rememberLazyListState()
     val selectedFocus = remember { FocusRequester() }
     val srcCount = if (sources.size > 1) sources.size else 0
-    val shift = srcCount + if (ott != null) 1 else 0
     val sel = tabs.indexOfFirst { it.key == selected }
     // Tabs that arrive later (Favourites, Recent) must not leave the current one scrolled out of sight.
-    LaunchedEffect(tabs.size, sel, shift) {
+    LaunchedEffect(tabs.size, sel, srcCount) {
         val vis = state.layoutInfo.visibleItemsInfo
-        val at = sel + shift
+        val at = sel + srcCount
         if (sel >= 0 && (vis.isEmpty() || at <= vis.first().index || at >= vis.last().index || state.firstVisibleItemIndex >= at || vis.first().key == selected)) state.scrollToItem((at - 2).coerceAtLeast(0))
     }
     LazyRow(
@@ -320,7 +317,6 @@ internal fun StageTabs(
         if (srcCount > 0) items(sources, key = { "src:" + it.first }) { (id, label) ->
             WordTab(label, id == source, { onSource(id) }, outlined = true)
         }
-        if (ott != null) item(key = "src:ott") { WordTab(androidx.compose.ui.res.stringResource(com.fenyx.jtv.R.string.nav_ott), false, ott, outlined = true) }
         items(tabs, key = { it.key }) { t ->
             WordTab(t.label, t.key == selected, { onSelect(t.key) },
                 (if (t.key == selected) Modifier.focusRequester(selectedFocus) else Modifier).then(if (selectOnFocus) Modifier.onFocusChanged { if (it.isFocused && t.key != selected) onSelect(t.key) } else Modifier))

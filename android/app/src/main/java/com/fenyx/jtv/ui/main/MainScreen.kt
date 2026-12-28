@@ -585,7 +585,6 @@ fun MainScreen(
         StageTabs(
             tabs, group, { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null, m, pad,
             sources = if (simple) emptyList() else sources, source = source, onSource = ::selectSource,
-            ott = if (ottVisible && !simple) onOttClick else null,
         )
     }
     // Touch has no focus: the picture is about the channel watched last, if it is in this list.
@@ -609,7 +608,7 @@ fun MainScreen(
     CompositionLocalProvider(LocalNow provides now) {
         Box(modifier.fillMaxSize().background(c.bg).then(keys)) {
             val goTo: (PhoneTab) -> Unit = { t ->
-                when (t) { PhoneTab.Guide -> onGuideClick(); PhoneTab.Search -> onSearchClick(); PhoneTab.Settings -> onSettingsClick(); else -> {} }
+                when (t) { PhoneTab.Guide -> onGuideClick(); PhoneTab.Ott -> onOttClick(); PhoneTab.Search -> onSearchClick(); PhoneTab.Settings -> onSettingsClick(); else -> {} }
             }
             // JioTV off and no playlist channels: how to add one (or turn JioTV back on).
             if (gridPref != null && !jioOn && displayChannels.isEmpty() && !isLoading) NoSources(

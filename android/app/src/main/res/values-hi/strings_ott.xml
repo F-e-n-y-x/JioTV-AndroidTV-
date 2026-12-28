@@ -3,7 +3,6 @@
     <string name="ott_updating">अपडेट हो रहा है…</string>
     <string name="ott_loading_providers">OTT प्रोवाइडर लोड हो रहे हैं…</string>
     <string name="ott_loading_catalogue">कैटलॉग लोड हो रहा है…</string>
-    <string name="ott_fallback_filter_notice">फ़िल्टर किया गया भाग दिखाया जा रहा है (बिना फ़िल्टर कैटलॉग खाली मिला)।</string>
     <string name="ott_no_providers_title">इस अकाउंट के लिए कोई OTT प्रोवाइडर नहीं मिला।</string>
     <string name="ott_no_providers_subtitle">सक्रिय सब्सक्रिप्शन और उपलब्ध प्रोवाइडर यहाँ दिखेंगे।</string>
     <plurals name="ott_no_supported_items">
@@ -25,7 +24,6 @@
     <string name="ott_filter_all">सभी</string>
     <string name="ott_filter_chip">%1$s: %2$s</string>
     <string name="ott_view_all">सभी देखें</string>
-    <string name="ott_section_empty">इस सेक्शन में कोई सामग्री नहीं है।</string>
     <string name="ott_section_error">%1$s लोड नहीं हो सका।</string>
     <string name="ott_retry">फिर कोशिश करें</string>
 

@@ -753,7 +753,9 @@ object JioApiClient {
 
             // Third-party channels from the on-disk playlist/token copies only: startup never waits on
             // the network. [refreshThirdPartyChannels] updates them in the background afterwards.
-            mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = false) + CustomPlaylist.load(context, network = false)).ifEmpty { null }
+            mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = false) + CustomPlaylist.load(context, network = false))
+                .also { ZeeRepository.registerChannelNames(it, context) }
+                .ifEmpty { null }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to read channel cache", e)
             null
@@ -766,11 +768,22 @@ object JioApiClient {
      */
     private fun mergeThirdParty(channels: List<Channel>, thirdParty: List<Channel>): List<Channel> {
         val byNumber = thirdParty.associateBy { it.channelNumber }
-        // Own-playlist channels come only from [thirdParty]: one removed from the playlist goes away.
-        val merged = channels.filterNot { CustomPlaylist.isCustom(it.channelNumber) }
+        // Own-playlist and unmapped CNCVerse channels come only from [thirdParty]: ones removed go away.
+        val merged = channels.filterNot { CustomPlaylist.isCustom(it.channelNumber) || ZeeRepository.isCncVerseExtra(it.channelNumber) }
             .map { ch -> byNumber[ch.channelNumber]?.copy(isCatchup = ch.isCatchup) ?: ch }.toMutableList()
         val existing = merged.mapTo(HashSet()) { it.channelNumber }
-        thirdParty.filterTo(merged) { it.channelNumber !in existing }
+        val existingNames = merged.mapTo(HashSet()) { ZeeRepository.normalizeChannelName(it.name) }
+        for (ch in thirdParty) {
+            if (ch.channelNumber in existing) continue
+            // Unmapped CNCVerse channels only appear on Home if JioTV doesn't already carry the same name
+            // (matching names are already handled via latency-based primary/backup switching).
+            if (ZeeRepository.isCncVerseExtra(ch.channelNumber)) {
+                val nkey = ZeeRepository.normalizeChannelName(ch.name)
+                if (nkey.isNotEmpty() && !existingNames.add(nkey)) continue
+            }
+            merged.add(ch)
+            existing.add(ch.channelNumber)
+        }
         return merged.sortedBy { it.channelNumber }
     }
 
@@ -778,8 +791,11 @@ object JioApiClient {
      * Downloads the third-party playlists + live tokens (concurrently) and merges them into [channels].
      * Run in the background after a cached list is shown; the caller re-publishes when the result differs.
      */
-    suspend fun refreshThirdPartyChannels(context: android.content.Context, channels: List<Channel>): List<Channel> =
-        mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = true) + CustomPlaylist.load(context, network = true))
+    suspend fun refreshThirdPartyChannels(context: android.content.Context, channels: List<Channel>): List<Channel> {
+        val merged = mergeThirdParty(channels, ZeeRepository.loadZeeChannels(context, network = true) + CustomPlaylist.load(context, network = true))
+        ZeeRepository.registerChannelNames(merged, context)
+        return merged
+    }
 
     /** True if a cache exists and is younger than the TTL. */
     fun isChannelCacheFresh(context: android.content.Context): Boolean {
@@ -1074,7 +1090,9 @@ object JioApiClient {
         thirdParty: Boolean = true,
         // The player's retry after a failure: an own playlist downloads its list again first (#71).
         retrying: Boolean = false,
-    ): Result<StreamData> = resolveStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, useCache, thirdParty, retrying = retrying)
+        // Manual source override from player Options: "auto", "jio", or "cncverse".
+        preferredSource: String? = null,
+    ): Result<StreamData> = resolveStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, useCache, thirdParty, retrying = retrying, preferredSource = preferredSource)
 
     /** [getStreamUrl]; [prefetch] = a zap-neighbour prefetch, which never falls back to Jio for a dead outside link. */
     private suspend fun resolveStreamUrl(
@@ -1088,6 +1106,7 @@ object JioApiClient {
         prefetch: Boolean = false,
         /** The player is retrying after a failure (own playlists download their list again, #71). */
         retrying: Boolean = false,
+        preferredSource: String? = null,
     ): Result<StreamData> = withContext(Dispatchers.IO) {
         try {
             // Own playlist: its own stream, never Jio's geturl (no Jio token or header goes to its host).
@@ -1097,8 +1116,22 @@ object JioApiClient {
             }
             // Use the newest stored credentials (refreshed ahead of expiry if needed); the caller's copy
             // may be stale if a refresh happened since it read them.
+            // Manual server override from player Options ("jio" or "cncverse").
+            if (catchup == null && !prefetch && preferredSource == "cncverse") {
+                val forced = (if (ZeeRepository.isZeeChannel(channelId)) ZeeRepository.getStreamDataForChannel(context, channelId, forceRefresh = retrying) else null)
+                    ?: ZeeRepository.getCncVerseForChannel(context, channelId)
+                if (forced != null) {
+                    val host = LinkProbe.hostOf(forced.streamUrl)
+                    val probe = LinkProbe.probe(forced.streamUrl, forced.headers, OUTSIDE_PROBE_TIMEOUT_MS)
+                    if (probe.verdict != Verdict.DEAD) {
+                        if (host != null && probe.latencyMs >= 0L) SourceLatency.record(host, probe.latencyMs)
+                        return@withContext Result.success(forced.copy(via = "cncverse"))
+                    }
+                }
+            }
             val authData = if (allowRefreshRetry) (ensureFreshAccessToken(context) ?: authData) else authData
-            val ownOnly = (!thirdParty && ownStreamUsable(channelId, catchup != null)) ||
+            val ownOnly = (preferredSource == "jio") ||
+                (!thirdParty && ownStreamUsable(channelId, catchup != null)) ||
                 (ownStreamSince[channelId]?.let { System.currentTimeMillis() - it < OWN_STREAM_MEMORY_MS } == true)
             if (catchup == null && useCache && !ownOnly) {
                 streamUrlCache.take(channelId, authData.authToken)?.let {
@@ -1144,6 +1177,7 @@ object JioApiClient {
                         // player): a relay answering 500 used to cost ~15 s of player retries.
                         val outcome = LinkProbe.probe(streamData.streamUrl, streamData.headers, OUTSIDE_PROBE_TIMEOUT_MS)
                         if (outcome.verdict != Verdict.DEAD) {
+                            if (host != null && outcome.latencyMs >= 0L) SourceLatency.record(host, outcome.latencyMs)
                             return@withContext Result.success(streamData.copy(via = "third-party"))
                         }
                         if (outcome.networkError) unconfirmed = outcome else markOutsideDead(channelId, host, outcome)
@@ -1165,10 +1199,50 @@ object JioApiClient {
                 }
                 return@withContext Result.failure(OutsideSourceDownException("Outside source for $channelId is down; Jio's own stream shows another channel"))
             }
+            // For any Jio channel also carried by JiotvPlus (CNCVerse): use whichever responds faster
+            // when latency already favours CNCVerse, and always fall back to CNCVerse if Jio fails.
+            val cncCandidate = if (catchup == null && !ZeeRepository.isZeeChannel(channelId) && !prefetch) {
+                ZeeRepository.getCncVerseForChannel(context, channelId)
+            } else null
+            val cncHost = cncCandidate?.let { LinkProbe.hostOf(it.streamUrl) }
+            val cncAlive = cncCandidate != null && cncHost != null && !dead { isDead(channelId, cncHost, System.currentTimeMillis()) }
+
+            if (cncCandidate != null && cncHost != null && cncAlive && SourceLatency.isFaster(cncHost, "jio")) {
+                val probe = LinkProbe.probe(cncCandidate.streamUrl, cncCandidate.headers, OUTSIDE_PROBE_TIMEOUT_MS)
+                if (probe.verdict == Verdict.ALIVE) {
+                    SourceLatency.record(cncHost, probe.latencyMs)
+                    return@withContext Result.success(cncCandidate.copy(via = "cncverse"))
+                } else if (probe.verdict == Verdict.DEAD && !probe.networkError) {
+                    markOutsideDead(channelId, cncHost, probe)
+                }
+            }
+
+            val jioStartedNs = System.nanoTime()
             val jio = jioStreamUrl(context, channelId, authData, allowRefreshRetry, catchup, thirdParty, ownOnly || fellBack)
+            val jioMs = (System.nanoTime() - jioStartedNs) / 1_000_000L
             if (jio.isSuccess) {
+                SourceLatency.record("jio", jioMs)
                 unconfirmed?.let { markOutsideDead(channelId, outsideHost, it) }
+                // Opportunistically sample CNCVerse ping in background so future zaps pick the faster source.
+                if (cncCandidate != null && cncHost != null && cncAlive && SourceLatency.get(cncHost) == null) {
+                    val sampleUrl = cncCandidate.streamUrl
+                    val sampleHeaders = cncCandidate.headers
+                    kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                        val p = LinkProbe.probe(sampleUrl, sampleHeaders, OUTSIDE_PROBE_TIMEOUT_MS)
+                        if (p.verdict == Verdict.ALIVE) SourceLatency.record(cncHost, p.latencyMs)
+                    }
+                }
                 return@withContext jio
+            }
+            // Jio failed: fall back to CNCVerse candidate if available and alive.
+            if (cncCandidate != null && cncHost != null && cncAlive) {
+                val p = LinkProbe.probe(cncCandidate.streamUrl, cncCandidate.headers, OUTSIDE_PROBE_TIMEOUT_MS)
+                if (p.verdict == Verdict.ALIVE) {
+                    SourceLatency.record(cncHost, p.latencyMs)
+                    return@withContext Result.success(cncCandidate.copy(via = "cncverse"))
+                } else if (p.verdict == Verdict.DEAD && !p.networkError) {
+                    markOutsideDead(channelId, cncHost, p)
+                }
             }
             // Jio has nothing for it either: a link skipped on an old mark may be back, so ask it now.
             val link = skippedLink

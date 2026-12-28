@@ -184,9 +184,9 @@ private fun TopLevel(
     when (if (Jtv.isPhoneLandscape) FormFactor.Tablet else Jtv.form) {
         FormFactor.Phone -> {
             val inset = LocalMiniBarInset.current
-            // Live TV's picture runs up under the status bar; the other tabs start below it.
+            // Live TV's and OTT's picture runs up under the status bar; the other tabs start below it.
             Column(Modifier.fillMaxSize().then(
-                if (tab == PhoneTab.Live) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                if (tab == PhoneTab.Live || tab == PhoneTab.Ott) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 else Modifier.safeDrawingPadding()
             )) {
                 // Room for the docked mini bar, read in layout only (no recomposition on toggle).
@@ -262,6 +262,7 @@ fun MainNavigation() {
         when (tab) {
             PhoneTab.Live -> {}
             PhoneTab.Guide -> backStack.add(Guide)
+            PhoneTab.Ott -> if (ottVisible) backStack.add(Ott)
             PhoneTab.Search -> backStack.add(Search)
             PhoneTab.Settings -> backStack.add(Settings)
         }
@@ -569,7 +570,7 @@ fun MainNavigation() {
                             key = ottSessionAccountKey,
                             factory = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app),
                         )
-                        TopLevel(null, onTab) { m ->
+                        TopLevel(PhoneTab.Ott, onTab) { m ->
                             com.fenyx.jtv.ui.ott.OttCatalogScreen(
                                 onTab = onTab,
                                 onBack = pop,
