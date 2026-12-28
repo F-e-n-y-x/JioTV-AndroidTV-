@@ -52,6 +52,9 @@ class SettingsManager(private val context: Context) {
         private val PLAYLISTS = stringPreferencesKey("playlists")
         // JioTV as a source: off for people who skipped setup to use only their own playlists.
         private val JIO_ENABLED = booleanPreferencesKey("jio_enabled")
+        private val OTT_ENABLED = booleanPreferencesKey("ott_enabled")
+        private val remoteKeysKey = stringPreferencesKey("remote_keys")
+        private val pipKey = booleanPreferencesKey("pip_on_leave")
         private val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
         // When the favourites list last changed (wall clock ms). LAN sync: the newer list wins.
         private val FAVORITES_UPDATED_AT = longPreferencesKey("favorites_updated_at")
@@ -109,6 +112,64 @@ class SettingsManager(private val context: Context) {
 
         /** The stored wait, or the default when absent or not one of the choices. */
         fun numberWaitMs(stored: Int?): Int = stored?.takeIf { it in NUMBER_WAIT_CHOICES_MS } ?: NUMBER_WAIT_DEFAULT_MS
+
+        internal fun ottEnabledFlow(store: DataStore<Preferences>): Flow<Boolean> =
+            store.data.map { it[OTT_ENABLED] ?: false }.distinctUntilChanged()
+
+        internal suspend fun setOttEnabled(store: DataStore<Preferences>, enabled: Boolean) {
+            store.edit { it[OTT_ENABLED] = enabled }
+        }
+
+        // Allow-list: a new setting is backed up only once it is added here. Never sign-in, server, pairing
+        // or plan data (the file sits in public Downloads), and not device-only choices (open on start).
+        private val backupStrings = listOf(
+            DEFAULT_LANGUAGE, DEFAULT_QUALITY, LAST_SELECTED_CATEGORY, PLAYER_BROWSER_STYLE, EPG_URL,
+            CATEGORY_ORDER, CATEGORY_HIDDEN, HIDDEN_CHANNEL_LANGUAGES, THEME_MODE, ACCENT, RECENT_CHANNELS,
+            LAST_CHANNEL_ID, LAST_CHANNEL_GROUP, remoteKeysKey, UI_MODE,
+        )
+        private val backupBooleans = listOf(
+            HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,
+            CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey, OTT_ENABLED,
+        )
+        private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE, NUMBER_WAIT_MS, PLAYLIST_RELOAD_MIN)
+
+        internal fun exportBooleanSettings(p: Preferences): Map<String, Boolean> = buildMap {
+            backupBooleans.forEach { k -> p[k]?.let { put(k.name, it) } }
+        }
+
+        internal fun importBooleanSettings(
+            p: androidx.datastore.preferences.core.MutablePreferences,
+            values: Map<String, Any?>,
+        ): Int {
+            var n = 0
+            backupBooleans.forEach { k -> (values[k.name] as? Boolean)?.let { p[k] = it; n++ } }
+            return n
+        }
+
+        internal suspend fun exportSettings(store: DataStore<Preferences>): org.json.JSONObject {
+            val p = store.data.first()
+            return org.json.JSONObject().apply {
+                backupStrings.forEach { k -> p[k]?.let { put(k.name, it) } }
+                exportBooleanSettings(p).forEach { (k, v) -> put(k, v) }
+                backupInts.forEach { k -> p[k]?.let { put(k.name, it) } }
+                // Without passwords: the backup file sits in Downloads in plain text.
+                Playlist.listFromJson(p[PLAYLISTS]).takeIf { it.isNotEmpty() }?.let { put(PLAYLISTS.name, Playlist.listToJson(it, withPasswords = false)) }
+            }
+        }
+
+        internal suspend fun importSettings(store: DataStore<Preferences>, json: org.json.JSONObject): Int {
+            var n = 0
+            store.edit { p ->
+                backupStrings.forEach { k -> (json.opt(k.name) as? String)?.let { p[k] = it; n++ } }
+                n += importBooleanSettings(p, backupBooleans.associate { it.name to json.opt(it.name) })
+                backupInts.forEach { k -> (json.opt(k.name) as? Int)?.let { p[k] = it; n++ } }
+                (json.opt(PLAYLISTS.name) as? org.json.JSONArray)?.let { a ->
+                    val merged = mergeRestoredPlaylists(Playlist.listFromJson(p[PLAYLISTS]), Playlist.listFromJson(a.toString()))
+                    p[PLAYLISTS] = Playlist.listToJson(merged.map(Playlist::normalized)).toString(); n++
+                }
+            }
+            return n
+        }
     }
 
     val uiModeFlow: Flow<String?> = context.dataStore.data.map { it[UI_MODE] }.distinctUntilChanged()
@@ -287,6 +348,12 @@ class SettingsManager(private val context: Context) {
 
     suspend fun setJioEnabled(on: Boolean) {
         context.dataStore.edit { it[JIO_ENABLED] = on }
+    }
+
+    val ottEnabledFlow: Flow<Boolean> = ottEnabledFlow(context.dataStore)
+
+    suspend fun setOttEnabled(enabled: Boolean) {
+        setOttEnabled(context.dataStore, enabled)
     }
 
     val autoplayLastChannelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -591,6 +658,7 @@ class SettingsManager(private val context: Context) {
     }
 
     suspend fun clearAuthData() {
+        OttRepository.clearAccountCache(context)
         context.dataStore.edit { preferences ->
             preferences.remove(AUTH_MOBILE)
             preferences.remove(AUTH_SSO_TOKEN)
@@ -604,8 +672,6 @@ class SettingsManager(private val context: Context) {
     }
 
     // ── Remote buttons (INTERACTION.md §6) and picture-in-picture ──
-    private val remoteKeysKey = stringPreferencesKey("remote_keys")
-    private val pipKey = booleanPreferencesKey("pip_on_leave")
     /** Settings → Automatic updates (#80). Off by default; not in backups (it suits a device). */
     private val autoUpdateKey = booleanPreferencesKey("auto_update")
     val autoUpdateFlow: Flow<Boolean> = context.dataStore.data.map { it[autoUpdateKey] ?: false }.distinctUntilChanged()
@@ -635,43 +701,10 @@ class SettingsManager(private val context: Context) {
     }
 
     // ── Settings backup ──
-    // Allow-list: a new setting is backed up only once it is added here. Never sign-in, server, pairing
-    // or plan data (the file sits in public Downloads), and not device-only choices (open on start).
-    private val backupStrings = listOf(
-        DEFAULT_LANGUAGE, DEFAULT_QUALITY, LAST_SELECTED_CATEGORY, PLAYER_BROWSER_STYLE, EPG_URL,
-        CATEGORY_ORDER, CATEGORY_HIDDEN, HIDDEN_CHANNEL_LANGUAGES, THEME_MODE, ACCENT, RECENT_CHANNELS,
-        LAST_CHANNEL_ID, LAST_CHANNEL_GROUP, remoteKeysKey, UI_MODE,
-    )
-    private val backupBooleans = listOf(
-        HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,
-        CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey,
-    )
-    private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE, NUMBER_WAIT_MS, PLAYLIST_RELOAD_MIN)
 
     /** The settings the user changed (absent = default, so it isn't written), as plain JSON values. */
-    suspend fun exportSettings(): org.json.JSONObject {
-        val p = context.dataStore.data.first()
-        return org.json.JSONObject().apply {
-            backupStrings.forEach { k -> p[k]?.let { put(k.name, it) } }
-            backupBooleans.forEach { k -> p[k]?.let { put(k.name, it) } }
-            backupInts.forEach { k -> p[k]?.let { put(k.name, it) } }
-            // Without passwords: the backup file sits in Downloads in plain text.
-            Playlist.listFromJson(p[PLAYLISTS]).takeIf { it.isNotEmpty() }?.let { put(PLAYLISTS.name, Playlist.listToJson(it, withPasswords = false)) }
-        }
-    }
+    suspend fun exportSettings(): org.json.JSONObject = exportSettings(context.dataStore)
 
     /** Applies a backup's settings; a value of the wrong type (an edited file) is skipped. Returns how many. */
-    suspend fun importSettings(json: org.json.JSONObject): Int {
-        var n = 0
-        context.dataStore.edit { p ->
-            backupStrings.forEach { k -> (json.opt(k.name) as? String)?.let { p[k] = it; n++ } }
-            backupBooleans.forEach { k -> (json.opt(k.name) as? Boolean)?.let { p[k] = it; n++ } }
-            backupInts.forEach { k -> (json.opt(k.name) as? Int)?.let { p[k] = it; n++ } }
-            (json.opt(PLAYLISTS.name) as? org.json.JSONArray)?.let { a ->
-                val merged = mergeRestoredPlaylists(Playlist.listFromJson(p[PLAYLISTS]), Playlist.listFromJson(a.toString()))
-                p[PLAYLISTS] = Playlist.listToJson(merged.map(Playlist::normalized)).toString(); n++
-            }
-        }
-        return n
-    }
+    suspend fun importSettings(json: org.json.JSONObject): Int = importSettings(context.dataStore, json)
 }

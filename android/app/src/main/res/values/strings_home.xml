@@ -4,6 +4,7 @@
     <string name="nav_guide">Guide</string>
     <string name="nav_search">Search</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_ott">OTT</string>
     <string name="nav_key_ok" translatable="false">OK</string>
     <string name="nav_key_hold_ok">Hold OK</string>
     <string name="nav_key_up">Up</string>

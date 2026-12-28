@@ -33,6 +33,12 @@ object WarmPlayer {
         return (b ?: create(context, c, language)).also { playing = it }
     }
 
+    /** Releases any idle warm player and records an externally created player (e.g. OTT) as active. */
+    fun adopt(b: JioExoPlayerFactory.Built): JioExoPlayerFactory.Built {
+        release()
+        return b.also { playing = it }
+    }
+
     /** The player screen released [b]. */
     fun closed(b: JioExoPlayerFactory.Built) { if (playing === b) playing = null }
 

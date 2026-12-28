@@ -76,6 +76,8 @@ internal interface PlayerActions {
     fun fullScreen(on: Boolean) {}
     /** Timeshift: seek within the live window (window coordinates; at the right end = live). */
     fun seekTo(ms: Long) {}
+    /** Relative seek by [deltaMs] from the current position (used by OTT rewind/forward buttons). */
+    fun seekBy(deltaMs: Long) {}
     /** Back to the live point, and play. */
     fun goLive() {}
     /** Replay [p], the show on now, from its start (Jio catch-up); live again when it catches up. */
@@ -99,6 +101,7 @@ internal fun OptionsPanel(
     onPage: (OptionsPage) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isOtt: Boolean = false,
 ) {
     val first = remember { FocusRequester() }
     val current = remember { FocusRequester() }
@@ -136,27 +139,27 @@ internal fun OptionsPanel(
         // The rows scroll under the title and fade out at the end, so the list never looks cut off.
         Column(Modifier.weight(1f, fill = false).hang().fadeEdges(bottom = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             if (page == OptionsPage.Main) {
-                OptionLine(R.string.player_favourite, PlayerIcons.StarBorder, "", Modifier.focusRequester(first), on = model.favourite) { actions.toggleFavourite() }
+                if (!isOtt) OptionLine(R.string.player_favourite, PlayerIcons.StarBorder, "", Modifier.focusRequester(first), on = model.favourite) { actions.toggleFavourite() }
                 // The show on now, from its start: only live (not while replaying) and when Jio can.
-                val airing = if (channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
+                val airing = if (!isOtt && channel != null && LocalReplay.current == null) rememberNowNext(epg, channel.id, always = true)?.now else null
                 airing?.takeIf { channel != null && com.fenyx.jtv.data.Catchup.startOver(channel, it, com.fenyx.jtv.data.JioClock.nowMs()) != null }?.let { p ->
                     OptionLine(R.string.guide_watch_from_start, StageIcons.Replay, stringResource(R.string.player_started_at, formatTime(p.startMs))) { actions.watchFromStart(p); onClose() }
                 }
                 // One language only is no choice: no row.
                 if (model.langChoices.size > 1) OptionLine(R.string.player_language, StageIcons.Translate, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language)), more = true) { open(OptionsPage.Language) }
-                OptionLine(R.string.player_quality, StageIcons.HighQuality, qualityLabel(model.quality), Modifier.focusRequester(subFocus.getValue(OptionsPage.Quality)), more = true) { open(OptionsPage.Quality) }
+                OptionLine(R.string.player_quality, StageIcons.HighQuality, qualityLabel(model.quality), (if (isOtt) Modifier.focusRequester(first) else Modifier).focusRequester(subFocus.getValue(OptionsPage.Quality)), more = true) { open(OptionsPage.Quality) }
                 OptionLine(R.string.player_aspect, StageIcons.AspectRatio, aspectLabel(model.aspect), Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect)), more = true) { open(OptionsPage.Aspect) }
                 OptionLine(R.string.player_voice_boost, StageIcons.RecordVoiceOver, voiceLabel(model.voice), Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice)), more = true) { open(OptionsPage.Voice) }
                 OptionLine(R.string.player_auto_volume, StageIcons.VolumeUp, on = model.autoVolume) { actions.toggleAutoVolume() }
                 OptionLine(R.string.player_sleep_timer, StageIcons.Bedtime, sleepLabel(model.sleep), Modifier.focusRequester(subFocus.getValue(OptionsPage.Sleep)), more = true) { open(OptionsPage.Sleep) }
                 if (model.showRefresh) OptionLine(R.string.player_refresh_sign_in, StageIcons.Refresh, if (model.refreshing) stringResource(R.string.player_refreshing) else "") { actions.refreshLogin() }
                 // LAN sync: send this channel to a paired TV on the same Wi-Fi (phone/tablet only).
-                if (touch && channel != null) {
+                if (touch && !isOtt && channel != null) {
                     val tvs by com.fenyx.jtv.sync.LanSync.playTargets.collectAsState()
                     tvs.forEach { tv -> StageLine(stringResource(R.string.player_play_on, tv.name), { com.fenyx.jtv.sync.LanSync.playOn(tv.id, channel.id); onClose() }, icon = StageIcons.Tv) }
                 }
                 // Touch has the channels on the page, or behind their own button in full screen.
-                if (!touch) OptionLine(R.string.player_channel_list, StageIcons.ViewList, more = true) { actions.openChannelList() }
+                if (!touch && !isOtt) OptionLine(R.string.player_channel_list, StageIcons.ViewList, more = true) { actions.openChannelList() }
                 OptionLine(R.string.common_settings, StageIcons.Settings, more = true) { actions.openSettings() }
             } else {
                 val (choices, cur) = when (page) {

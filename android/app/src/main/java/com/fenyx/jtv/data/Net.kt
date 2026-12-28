@@ -96,6 +96,29 @@ object Net {
     }
 
     /**
+     * OTT-scoped view of [client] sharing the same connection pool and DNS, additionally stripping
+     * scoped Cookie and partner DRM auth headers on cross-host redirects to non-Jio hosts.
+     */
+    val ottClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .addNetworkInterceptor { chain ->
+                val req = chain.request()
+                val origHost = chain.call().request().url.host
+                val hopUrl = req.url.toString()
+                if (!req.url.host.equals(origHost, ignoreCase = true) &&
+                    !OttRepository.isTrustedJioCredentialHost(hopUrl)
+                ) {
+                    val b = req.newBuilder()
+                    OttRepository.SCOPED_SENSITIVE_HEADERS.forEach { b.removeHeader(it) }
+                    chain.proceed(b.build())
+                } else {
+                    chain.proceed(req)
+                }
+            }
+            .build()
+    }
+
+    /**
      * Opens (and pools) connections to Jio's video CDNs in the background at app start, so the first
      * channel doesn't also pay for DNS + TCP + TLS (often 300–800 ms on a cold box). Fire-and-forget.
      */

@@ -61,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Text
 import com.fenyx.jtv.data.Channel
 import com.fenyx.jtv.data.FavoriteOrder
+import com.fenyx.jtv.data.Playlist
 import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
@@ -91,6 +92,16 @@ import kotlinx.coroutines.launch
 /** A category entry shown in the column (TV/tablet) or the chips (phone). */
 private data class Category(val key: String, val label: String, val count: Int)
 
+internal fun homeSourceIds(
+    jioOn: Boolean,
+    ottVisible: Boolean,
+    groups: List<String>,
+    playlists: List<com.fenyx.jtv.data.Playlist>,
+): List<String> {
+    val base = homeSources(jioOn, groups, playlists)
+    return if (jioOn && ottVisible && "" !in base) listOf("") + base else base
+}
+
 /**
  * v2 "Everyday" home (approved round-2 mockups D-tv-home, D-tablet-home, D-phone-home):
  * categories · channel list · preview on TV and wide tablets; chips · list · bottom bar on phones.
@@ -103,6 +114,8 @@ fun MainScreen(
     onSettingsClick: () -> Unit,
     onSearchClick: () -> Unit = {},
     onGuideClick: () -> Unit = {},
+    ottVisible: Boolean = false,
+    onOttClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: MainViewModel = viewModel(),
 ) {
@@ -163,7 +176,9 @@ fun MainScreen(
     val jioOn by settingsManager.jioEnabledFlow.collectAsState(initial = true)
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistsLoading by viewModel.playlistsLoading.collectAsState()
-    val sourceIds = remember(groups, playlists, jioOn) { homeSources(jioOn, groups, playlists) }
+    val sourceIds = remember(groups, playlists, jioOn, ottVisible) {
+        homeSourceIds(jioOn, ottVisible, groups, playlists)
+    }
     var pickedSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val source = shownSource(pickedSource, group, sourceIds)
     fun sourceOf(g: String) = sourceOfGroup(g)
@@ -570,6 +585,7 @@ fun MainScreen(
         StageTabs(
             tabs, group, { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null, m, pad,
             sources = if (simple) emptyList() else sources, source = source, onSource = ::selectSource,
+            ott = if (ottVisible && !simple) onOttClick else null,
         )
     }
     // Touch has no focus: the picture is about the channel watched last, if it is in this list.

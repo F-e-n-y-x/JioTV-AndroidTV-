@@ -75,6 +75,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // Playlists: JioTV as a switchable source + the user's own playlists.
     val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = true)
+    val ottEnabled by settingsManager.ottEnabledFlow.collectAsState(initial = false)
     val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
@@ -278,6 +279,10 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 if (!jioEnabled && !signedIn) settingsManager.setSetupMode(null)
                 settingsManager.setJioEnabled(!jioEnabled)
             }
+        })
+        if (jioEnabled) add(SRow.Item("ott", stringResource(R.string.settings_ott), on = ottEnabled,
+            description = stringResource(if (ottEnabled) R.string.settings_ott_on_desc else R.string.settings_ott_off_desc)) {
+            scope.launch { settingsManager.setOttEnabled(!ottEnabled) }
         })
         playlists.forEach { p ->
             add(SRow.Item("pl_${p.id}", p.name, value = playlistStatus(p, playlistCounts[p.id], playlistsLoading),
@@ -694,7 +699,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "autoUpdate",
-    "jiotv", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
+    "jiotv", "ott", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private class SRow private constructor() {
@@ -724,7 +729,7 @@ private val SECTIONS = listOf(
     SettingsSection("general", R.string.settings_section_general, StageIcons.Tune, "uiMode", "theme", "accent", "appLanguage", "start", "openOnStart", "deviceType"),
     SettingsSection("channels", R.string.settings_section_channels, StageIcons.LiveTv, "categories", "channelLanguages", "channelView", "variants", "notInPlan", "epg"),
     SettingsSection("watching", R.string.settings_section_watching, StageIcons.PlayCircle, "quality", "language", "resize", "browser", "remote", "pip"),
-    SettingsSection("playlists", R.string.playlists_section, StageIcons.PlaylistPlay, "jiotv", "pl_*", "plAdd", "plWeb"),
+    SettingsSection("playlists", R.string.playlists_section, StageIcons.PlaylistPlay, "jiotv", "ott", "pl_*", "plAdd", "plWeb"),
     SettingsSection("backup", R.string.settings_section_backup, StageIcons.Sync, "devPair", "dev:*", "devAuto", "devNow", "devName", "favSave", "favRestore"),
     SettingsSection("account", R.string.settings_section_account, StageIcons.AccountCircle, "number", "method", "refresh", "signout"),
     SettingsSection("advanced", R.string.settings_section_advanced, StageIcons.Build, "fastZap", "buffer", "numberWait", "plReload", "epgUrl", "epgRefresh", "hw", "tunnel"),
@@ -736,7 +741,7 @@ private val ROW_ICONS = with(StageIcons) {
         "uiMode" to ViewList, "theme" to DarkMode, "accent" to Palette, "appLanguage" to Language, "start" to Home, "openOnStart" to PowerSettingsNew, "deviceType" to Devices,
         "categories" to Category, "channelLanguages" to Translate, "channelView" to GridView, "variants" to Layers, "notInPlan" to VisibilityOff, "epg" to CalendarToday,
         "quality" to HighQuality, "language" to RecordVoiceOver, "resize" to AspectRatio, "browser" to ViewSidebar, "remote" to SettingsRemote, "pip" to PictureInPictureAlt,
-        "jiotv" to LiveTv, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
+        "jiotv" to LiveTv, "ott" to PlayCircle, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
         "devPair" to Devices, "devAuto" to Autorenew, "devNow" to CloudSync, "devName" to Badge, "favSave" to Save, "favRestore" to Restore,
         "number" to Phone, "method" to Key, "refresh" to Refresh, "signout" to Logout,
         "fastZap" to Bolt, "buffer" to Speed, "numberWait" to Dialpad, "plReload" to Autorenew, "epgUrl" to Link, "epgRefresh" to Refresh, "hw" to Memory, "tunnel" to SwapHoriz,

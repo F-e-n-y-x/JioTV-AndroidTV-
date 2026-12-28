@@ -17,6 +17,7 @@ import com.fenyx.jtv.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,9 @@ enum class PhoneTab { Live, Guide, Search, Settings }
 /** Simple mode (Settings → Mode), or JioTV turned off with no playlist that has a guide: the tab bars leave out Guide. */
 val LocalSimpleMode = androidx.compose.runtime.compositionLocalOf { false }
 
+/** Opt-in OTT visibility: true only when JioTV and OTT are both enabled. */
+val LocalOttVisible = androidx.compose.runtime.compositionLocalOf { false }
+
 private class TabItem(val tab: PhoneTab, val label: String, val icon: ImageVector, val iconOn: ImageVector)
 
 /** The four sections with their icons (outlined, filled when current), for the phone bar and the tablet rail. */
@@ -61,7 +65,7 @@ private fun tabItems(): List<TabItem> = listOf(
 
 /** Same black as the page, set off by one thin line; the current section is white and filled, the rest quiet. */
 @Composable
-fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
+fun PhoneBottomBar(selected: PhoneTab?, onSelect: (PhoneTab) -> Unit) {
     val line = Jtv.colors.line
     Row(Modifier.fillMaxWidth().background(Jtv.colors.bg).drawBehind { drawRect(line, size = Size(size.width, 1.dp.toPx())) }) {
         tabItems().forEach { t -> NavItem(t, t.tab == selected, Modifier.weight(1f).height(PhoneBottomBarHeight)) { onSelect(t.tab) } }
@@ -70,10 +74,11 @@ fun PhoneBottomBar(selected: PhoneTab, onSelect: (PhoneTab) -> Unit) {
 
 /** TV: the four sections as plain words, top left on every top-level screen (Up from the content reaches them). */
 @Composable
-fun TvTabs(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
+fun TvTabs(selected: PhoneTab?, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier, selectedFocusRequester: FocusRequester? = null) {
     // Shifted left by a tab's own padding, so the first word lines up with the page margin.
     // Coming up from the content lands on the current section, not the nearest word.
-    val current = remember { FocusRequester() }
+    val own = remember { FocusRequester() }
+    val current = selectedFocusRequester ?: own
     Row(
         modifier.offset(x = -com.fenyx.jtv.ui.stage.TabInset)
             .focusProperties { onEnter = { if (requestedFocusDirection == FocusDirection.Up) runCatching { current.requestFocus() } } }
@@ -85,7 +90,7 @@ fun TvTabs(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier 
             PhoneTab.Settings to stringResource(R.string.nav_settings),
         ).filter { !LocalSimpleMode.current || it.first != PhoneTab.Guide }.forEach { (tab, label) ->
             com.fenyx.jtv.ui.stage.WordTab(label, tab == selected, { if (tab != selected) onSelect(tab) },
-                if (tab == selected) Modifier.focusRequester(current) else Modifier, size = 17.sp)
+                if (tab == (selected ?: PhoneTab.Live)) Modifier.focusRequester(current) else Modifier, size = 17.sp)
         }
     }
 }
@@ -98,7 +103,7 @@ val TabletRailWidth = 80.dp
 
 /** Tablet: the same four tabs as the phone bar, down the left side. */
 @Composable
-fun TabletNavRail(selected: PhoneTab, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
+fun TabletNavRail(selected: PhoneTab?, onSelect: (PhoneTab) -> Unit, modifier: Modifier = Modifier) {
     val line = Jtv.colors.line
     Column(
         modifier.width(TabletRailWidth).fillMaxHeight().background(Jtv.colors.bg)
