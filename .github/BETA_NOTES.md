@@ -1,14 +1,24 @@
-# JTV 2.0 beta 41
+# JTV 2.0 beta 42
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.41.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.42.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 41
-- **Automatic updates (#80).** Settings → About → **Automatic updates** (Android 12 and newer, off by default). JTV downloads new versions by itself and installs them when you leave the app, so a show is never cut off. Handy on a parent's TV. The first update asks once; after that, updates are silent.
-- **The Strip channel browser wraps around (#82).** Left on the first channel goes to the last, and Right on the last goes back to the first.
+## New in beta 42
+- **Zee channels play again (#92).** Zee TV HD, Zee Cinema HD, &pictures HD, Zee Bangla, Zee Tamil, Zee Marathi and more showed "offline" because one of Jio's two streams for them is down. JTV now uses the other one.
+- **JiotvPlus(CNCVerse), a new built-in source.** It adds more links for outside channels such as Star Sports and Sony Sports, and steps in when another outside link has expired. Its channels sit in the normal Home list. It is on by default; turn it off in Settings → Playlists → **JiotvPlus(CNCVerse)**. The list comes from a third party (sxcce.dpdns.org), so its channels can come and go.
+- **Channels start faster on TV.** While you rest on a channel, JTV gets it ready, so it opens in about half the time (0.6–0.8 seconds instead of 1.3–1.6, measured on an Android TV emulator). It follows Settings → **Fast channel switching**. On phones the gain is small.
+- **Automatic updates are now on by default** (Android 12 and newer). The first time, press **Download and install** in the usual pop-up and Android asks once. After that, new versions install by themselves when you leave JTV. To turn it off: Settings → About → **Automatic updates**. If you already turned it off yourself, it stays off.
+- **Programme guide for your own playlists (#82).** If a playlist names a guide, or it is an Xtream login, JTV shows what's on now and next on Home, in the player and on the Guide screen. Playlists you already added get theirs the next time they download. The guide is off by default: turn on Settings → **Programme guide** first.
+- **User-Agent for playlists (#87).** Some providers only answer certain players. Add or edit a playlist to fill in the new, optional **User-Agent** field.
+- **More playlists play.** JTV reads more of the ways playlists write their headers, cookies and licence keys.
+- **A quick answer when a channel is down (#92).** When Jio's own server fails, JTV says the channel is offline after about 4 seconds instead of 25.
 
 ---
 
 ## Earlier betas
+
+### Beta 41
+- **Automatic updates (#80).** Settings → About → **Automatic updates** (Android 12 and newer, off by default). JTV downloads new versions by itself and installs them when you leave the app, so a show is never cut off. Handy on a parent's TV. The first update asks once; after that, updates are silent.
+- **The Strip channel browser wraps around (#82).** Left on the first channel goes to the last, and Right on the last goes back to the first.
 
 ### Beta 40
 - **Playlist channels keep playing (#71).** Many playlists put a code in each link that stops working after a few hours, so their channels stopped until you restarted the app. Now, when a playlist channel stops, JTV downloads that playlist again and plays on.
