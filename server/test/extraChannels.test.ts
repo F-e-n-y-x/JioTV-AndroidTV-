@@ -10,6 +10,7 @@ import {
   parseM3u,
 } from "../src/jio/extraChannels";
 import { getChannels } from "../src/jio/channels";
+import { isJioUpstream } from "../src/proxy/streamProxy";
 
 test("extra channels initialization and lookup", async () => {
   initExtraChannels();
@@ -97,4 +98,11 @@ test("parseM3u parses #EXTHTTP cookie, ClearKey JWK, and filters with knownOnly"
     "e5cfde0d95d35ec1960cf440cd9bff82:d08778d36a258f3c806c7cc205c3d8fd",
   );
   assert.equal(parseM3u(sample).length, 2);
+});
+
+test("the proxy reaches the JiotvPlus host over plain https only", () => {
+  assert.equal(isJioUpstream("https://sxcce.dpdns.org/jpf/m/X.m3u8"), true);
+  assert.equal(isJioUpstream("http://sxcce.dpdns.org/jpf/m/X.m3u8"), false);
+  assert.equal(isJioUpstream("https://sxcce.dpdns.org:8443/x"), false);
+  assert.equal(isJioUpstream("https://a.sxcce.dpdns.org/x"), false);
 });
