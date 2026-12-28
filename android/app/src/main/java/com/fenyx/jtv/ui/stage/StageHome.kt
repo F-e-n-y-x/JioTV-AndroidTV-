@@ -19,9 +19,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -58,7 +74,7 @@ internal data class Featured(val channel: Channel, val number: Int, val nowNext:
  */
 @Composable
 internal fun StageHome(
-    featured: Featured?,
+    featured: State<Featured?>,
     expanded: Boolean,
     animate: Boolean,
     tabs: @Composable (Modifier, PaddingValues) -> Unit,
@@ -72,28 +88,27 @@ internal fun StageHome(
     val tv = Jtv.isTv
     val now = LocalNow.current
     val side = pageGutter
-    val art = featured?.nowNext?.now?.posterUrl
     BoxWithConstraints(Modifier.fillMaxSize().stageGround()) {
-        val infoHeight by animateDpAsState(
+        val infoHeight = animateDpAsState(
             if (expanded) 250.dp else 40.dp, if (animate) tween(220) else snap(), label = "stage height",
         )
-        if (expanded && featured != null) {
+        if (expanded) {
             val w = min(maxWidth * 0.634f, 760.dp)
-            StageArt(art, featured.channel.logoUrl, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
+            FeaturedArt(featured, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
         }
         Column(Modifier.fillMaxSize().padding(top = if (tv) 27.dp else 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
                 if (tv) TvTabs(PhoneTab.Live, onTab)
                 Spacer(Modifier.weight(1f))
-                StageClock(now, onArt = expanded && art != null)
+                FeaturedClock(featured, now, expanded)
             }
             Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().height(infoHeight).clipToBounds().padding(horizontal = side)) {
-                if (featured != null) {
-                    if (expanded) StageInfo(featured.channel, featured.number, featured.nowNext, now, Modifier.width(if (tv) 272.dp else 300.dp).height(250.dp))
-                    else StageInfoLine(featured.channel, featured.number, featured.nowNext, now, Modifier.align(Alignment.CenterStart))
-                }
-            }
+            // The height is read while laying out, so its animation doesn't rebuild the page.
+            Box(Modifier.fillMaxWidth().layout { m, k ->
+                val h = infoHeight.value.roundToPx()
+                val p = m.measure(k.copy(minHeight = h, maxHeight = h))
+                layout(p.width, h) { p.place(0, 0) }
+            }.clipToBounds().padding(horizontal = side)) { FeaturedInfo(featured, expanded, now) }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth().padding(end = side), verticalAlignment = Alignment.CenterVertically) {
                 if (moving != null) {
@@ -108,6 +123,22 @@ internal fun StageHome(
             grid(Modifier.weight(1f).fillMaxWidth().padding(horizontal = side - RingRoom))
         }
     }
+}
+
+@Composable
+private fun FeaturedArt(featured: State<Featured?>, modifier: Modifier) {
+    featured.value?.let { StageArt(it.nowNext?.now?.posterUrl, it.channel.logoUrl, modifier) }
+}
+
+@Composable
+private fun FeaturedClock(featured: State<Featured?>, now: Long, expanded: Boolean) =
+    StageClock(now, onArt = expanded && featured.value?.nowNext?.now?.posterUrl != null)
+
+@Composable
+private fun BoxScope.FeaturedInfo(featured: State<Featured?>, expanded: Boolean, now: Long) {
+    val f = featured.value ?: return
+    if (expanded) StageInfo(f.channel, f.number, f.nowNext, now, Modifier.width(if (Jtv.isTv) 272.dp else 300.dp).height(250.dp))
+    else StageInfoLine(f.channel, f.number, f.nowNext, now, Modifier.align(Alignment.CenterStart))
 }
 
 /** The time, top right. White on a picture whatever the theme. */
@@ -130,51 +161,84 @@ internal fun NoFocusScroll(content: @Composable () -> Unit) =
 
 /**
  * Phone portrait: the last watched channel's show on top (tap to watch), categories, then the channels.
- * The picture folds away while the list is scrolled.
+ * The picture moves away with the finger as the list goes up, and comes back at the top of the list.
  */
 @Composable
 internal fun StagePhone(
-    featured: Featured?,
-    folded: Boolean,
+    featured: State<Featured?>,
+    /** Only a long list moves the picture away: a short one would fit again and jump. */
+    canFold: Boolean,
+    /** Folded whatever the list does (a favourite is being moved). */
+    forceFold: Boolean,
     tabs: @Composable (Modifier, PaddingValues) -> Unit,
     onWatch: () -> Unit,
     list: @Composable (Modifier) -> Unit,
 ) {
-    val c = Jtv.colors
-    val now = LocalNow.current
-    val p = featured?.nowNext?.now
     BoxWithConstraints(Modifier.fillMaxSize().stageGround()) {
         val artHeight = min(maxWidth * 9f / 16f, maxHeight * 0.32f)
-        val fold by animateDpAsState(if (folded || featured == null) 0.dp else artHeight + 74.dp, tween(200), label = "stage fold")
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().height(fold).clipToBounds().clickable(enabled = featured != null, onClick = onWatch)) {
-                if (featured != null && fold > 0.dp) {
-                    StageArt(p?.posterUrl, featured.channel.logoUrl, Modifier.fillMaxWidth().height(artHeight), fullWidth = true)
-                    Column(Modifier.offset(y = artHeight + 2.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
-                        Text(p?.title ?: featured.channel.name, style = textStyle(24.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (featured.number > 0) {
-                                Text(featured.number.toString(), style = textStyle(16.sp, FontWeight.Bold), color = c.tx, maxLines = 1)
-                                Spacer(Modifier.width(7.dp))
-                            }
-                            Text(featured.channel.name, style = textStyle(16.sp), color = c.tx.copy(alpha = 0.8f), maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (p != null) {
-                                val left = p.minutesLeft(now)
-                                Text(androidx.compose.ui.res.pluralStringResource(R.plurals.home_min_left, left, left), style = textStyle(15.sp), color = c.tx.copy(alpha = 0.8f), maxLines = 1)
-                            }
-                        }
-                        if (p != null) JtvProgress(p.progress(now), Modifier.padding(top = 6.dp), color = c.tx, track = c.tx.copy(alpha = 0.24f))
-                    }
+        val hasFeatured by remember(featured) { derivedStateOf { featured.value != null } }
+        val density = LocalDensity.current
+        val bar = WindowInsets.statusBars.getTop(density)
+        val full = with(density) { (artHeight + 74.dp).roundToPx() }
+        val room = if (hasFeatured) (full - bar).coerceAtLeast(0) else 0
+        // How far the picture has moved up, in pixels. Read while laying out and drawing only.
+        val up = rememberSaveable { mutableFloatStateOf(0f) }
+        LaunchedEffect(canFold, forceFold, room) {
+            up.floatValue = if (forceFold) room.toFloat() else if (!canFold) 0f else up.floatValue.coerceAtMost(room.toFloat())
+        }
+        val scroll = remember(canFold, forceFold, room) {
+            object : NestedScrollConnection {
+                private fun move(dy: Float): Offset {
+                    val before = up.floatValue
+                    up.floatValue = (before - dy).coerceIn(0f, room.toFloat())
+                    return Offset(0f, before - up.floatValue)
                 }
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
+                    if (canFold && !forceFold && available.y < 0f) move(available.y) else Offset.Zero
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                    if (canFold && !forceFold && available.y > 0f) move(available.y) else Offset.Zero
             }
-            Row(
-                Modifier.fillMaxWidth().then(if (fold < 40.dp) Modifier.statusBarsPadding() else Modifier).padding(top = 6.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        }
+        Column(Modifier.fillMaxSize().nestedScroll(scroll)) {
+            Box(Modifier.fillMaxWidth().clipToBounds().layout { m, k ->
+                val h = if (room > 0) (full - up.floatValue.toInt()).coerceAtLeast(bar) else bar
+                val p = m.measure(k.copy(minHeight = full, maxHeight = full))
+                layout(p.width, h) { p.place(0, h - full) }
+            }.graphicsLayer { alpha = if (room > 0) ((room - up.floatValue) / (room * 0.35f)).coerceIn(0f, 1f) else 0f }
+                .clickable(enabled = hasFeatured, onClick = onWatch)) { PhoneFeatured(featured, artHeight) }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 tabs(Modifier.weight(1f), PaddingValues(start = 16.dp - TabInset, end = 12.dp))
             }
             list(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp))
         }
+    }
+}
+
+@Composable
+private fun PhoneFeatured(featured: State<Featured?>, artHeight: Dp) {
+    val f = featured.value ?: return
+    val c = Jtv.colors
+    val now = LocalNow.current
+    val p = f.nowNext?.now
+    StageArt(p?.posterUrl, f.channel.logoUrl, Modifier.fillMaxWidth().height(artHeight), fullWidth = true)
+    Column(Modifier.offset(y = artHeight + 2.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+        Text(p?.title ?: f.channel.name, style = textStyle(24.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (p?.posterUrl != null && f.channel.logoUrl.isNotBlank()) {
+                BareLogo(f.channel.logoUrl, Modifier.size(38.dp, 24.dp), small = true)
+                Spacer(Modifier.width(9.dp))
+            }
+            if (f.number > 0) {
+                Text(f.number.toString(), style = textStyle(16.sp, FontWeight.Bold), color = c.tx, maxLines = 1)
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(f.channel.name, style = textStyle(16.sp), color = c.tx.copy(alpha = 0.8f), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (p != null) {
+                val left = p.minutesLeft(now)
+                Text(androidx.compose.ui.res.pluralStringResource(R.plurals.home_min_left, left, left), style = textStyle(15.sp), color = c.tx.copy(alpha = 0.8f), maxLines = 1)
+            }
+        }
+        if (p != null) JtvProgress(p.progress(now), Modifier.padding(top = 6.dp), color = c.tx, track = c.tx.copy(alpha = 0.24f))
     }
 }

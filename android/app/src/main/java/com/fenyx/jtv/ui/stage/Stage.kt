@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -104,33 +105,45 @@ private fun heroRequest(ctx: Context, url: String): ImageRequest {
  * theme puts them on a dark plate (unless they already sit [onPlate]).
  */
 @Composable
-internal fun BareLogo(url: String, modifier: Modifier, alignment: Alignment = Alignment.CenterStart, onPlate: Boolean = false, onMissing: () -> Unit = {}) {
+internal fun BareLogo(url: String, modifier: Modifier, alignment: Alignment = Alignment.CenterStart, onPlate: Boolean = false, small: Boolean = false, onMissing: () -> Unit = {}) {
     val ctx = LocalContext.current
-    val req = remember(url) { ImageRequest.Builder(ctx).data(url).size(376, 288).crossfade(false).build() }
+    val req = remember(url, small) { ImageRequest.Builder(ctx).data(url).size(if (small) 188 else 376, if (small) 144 else 288).crossfade(false).build() }
     val plate = if (onPlate || Jtv.colors.isDark) Modifier
     else Modifier.background(PlateColor, StageShape.Picture).padding(horizontal = 6.dp, vertical = 3.dp)
     AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Fit, alignment = alignment, modifier = modifier.then(plate), onError = { onMissing() })
 }
 
-/** A show's 16:9 picture; without one its channel's logo on a quiet plate, and without a logo the channel's name. */
+/**
+ * A show's 16:9 picture with its channel's logo in the corner. Without a picture the logo stands alone on a quiet
+ * plate, and without a logo the channel's name.
+ */
 @Composable
 internal fun ShowArt(url: String?, logoUrl: String, name: String, modifier: Modifier) {
     val ctx = LocalContext.current
     Box(modifier.clip(StageShape.Picture).background(PlateColor), contentAlignment = Alignment.Center) {
-        // Under the picture too: it shows while the picture loads, and stays if that fails.
+        // Stands in for the picture while it loads, and stays if that fails.
+        var loaded by remember(url) { mutableStateOf(false) }
         var noLogo by remember(logoUrl) { mutableStateOf(logoUrl.isBlank()) }
-        if (noLogo) Text(name, style = textStyle(16.sp, FontWeight.SemiBold), color = Color.White, maxLines = 2, textAlign = TextAlign.Center,
+        if (loaded) Unit
+        else if (noLogo) Text(name, style = textStyle(16.sp, FontWeight.SemiBold), color = Color.White, maxLines = 2, textAlign = TextAlign.Center,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
         else BareLogo(logoUrl, Modifier.fillMaxWidth(0.5f).fillMaxHeight(0.56f), Alignment.Center, onPlate = true) { noLogo = true }
         if (url != null) {
             val req = remember(url) { cardRequest(ctx, url) }
-            AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            AsyncImage(model = req, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize(), onSuccess = { loaded = true })
+            if (loaded && !noLogo) Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth(if (Jtv.isTv) 0.34f else 0.4f).fillMaxHeight(if (Jtv.isTv) 0.44f else 0.52f).background(BadgeColor, BadgeShape).padding(horizontal = 3.dp, vertical = 2.dp),
+            ) { BareLogo(logoUrl, Modifier.fillMaxSize(), Alignment.Center, onPlate = true, small = true) { noLogo = true } }
         }
     }
 }
 
 /** Logos are drawn for dark backgrounds, so this stays dark in the light theme. */
 private val PlateColor = Color(0xFF26262B)
+
+/** Behind the logo on a picture: dark enough for white lettering on any show. */
+private val BadgeColor = Color(0xE6141417)
+private val BadgeShape = RoundedCornerShape(topEnd = 8.dp)
 
 /** A row of words that runs off the right edge: the last word fades out instead of being cut. */
 internal fun Modifier.fadeLastWord(): Modifier = this

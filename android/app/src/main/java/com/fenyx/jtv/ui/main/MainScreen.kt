@@ -84,6 +84,7 @@ import com.fenyx.jtv.ui.stage.StagePhone
 import com.fenyx.jtv.ui.stage.StageRow
 import com.fenyx.jtv.ui.stage.StageTabs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -459,8 +460,6 @@ fun MainScreen(
         true
     }
 
-    val focusedChannel = shown.firstOrNull { it.id == focusedId } ?: shown.firstOrNull()
-
     // Home's own "add a playlist" (JioTV off, nothing to show): 1 = on this TV, 2 = from phone or PC.
     var addSource by remember { mutableIntStateOf(0) }
     when (addSource) {
@@ -513,7 +512,7 @@ fun MainScreen(
                     gridItemsIndexed(shown, key = { _, ch -> ch.id }, contentType = { _, _ -> "card" }) { i, ch ->
                         // The show's picture comes from Jio's guide: one small request per card, once the list rests.
                         LaunchedEffect(ch.id, epgMode) { if (epgMode) { delay(200); viewModel.fetchNativeEpgIfMissing(ch.id) } }
-                        val nowProg = epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs }
+                        val nowProg by remember(ch.id, now) { androidx.compose.runtime.derivedStateOf { epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs } } }
                         if (ch.id == focusTargetId) TrackAttached(targetAttached)
                         val own = remember(ch.id) { FocusRequester() }
                         androidx.compose.runtime.DisposableEffect(ch.id) {
@@ -543,7 +542,7 @@ fun MainScreen(
             ) {
                 itemsIndexed(shown, key = { _, ch -> ch.id }, contentType = { _, _ -> "row" }) { i, ch ->
                     LaunchedEffect(ch.id, epgMode) { if (epgMode) { delay(200); viewModel.fetchNativeEpgIfMissing(ch.id) } }
-                    val nowProg = epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs }
+                    val nowProg by remember(ch.id, now) { androidx.compose.runtime.derivedStateOf { epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs } } }
                     if (ch.id == focusTargetId) TrackAttached(targetAttached)
                     StageRow(
                         channel = ch, program = nowProg, now = now,
@@ -574,12 +573,18 @@ fun MainScreen(
         )
     }
     // Touch has no focus: the picture is about the channel watched last, if it is in this list.
-    val featuredChannel = if (Jtv.isTv) focusedChannel else shown.firstOrNull { it.id == lastChannelId } ?: shown.firstOrNull()
-    featuredChannel?.let { ch -> LaunchedEffect(ch.id) { delay(100); viewModel.fetchNativeEpgIfMissing(ch.id) } }
-    val featured = featuredChannel?.let { ch ->
-        val programs = epgData[ch.id]
-        Featured(ch, if (isFavoritesGroup) shown.indexOfFirst { it.id == ch.id } + 1 else ch.shownNo,
-            remember(programs, now) { programs?.let { nowNext(it, now) } })
+    // Read by the picture and the text beside it only: guide data arrives several times a second while the list
+    // moves, and reading it here redrew the whole page each time.
+    val tv = Jtv.isTv
+    val featured = remember(shown, lastChannelId, isFavoritesGroup, now, tv) {
+        androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+            val want = if (tv) focusedId else lastChannelId
+            val i = shown.indexOfFirst { it.id == want }.coerceAtLeast(0)
+            shown.getOrNull(i)?.let { ch -> Featured(ch, if (isFavoritesGroup) i + 1 else ch.shownNo, epgData[ch.id]?.let { nowNext(it, now) }) }
+        }
+    }
+    LaunchedEffect(featured) {
+        androidx.compose.runtime.snapshotFlow { featured.value?.channel?.id }.collectLatest { id -> if (id != null) { delay(100); viewModel.fetchNativeEpgIfMissing(id) } }
     }
     // Only a long list folds the picture away: a short one would fit again, scroll back and flicker.
     val scrolled by remember { androidx.compose.runtime.derivedStateOf { (if (grid) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex) > 0 } }
@@ -611,8 +616,8 @@ fun MainScreen(
                 )
             } else {
                 StagePhone(
-                    featured = featured, folded = folded || movingId != null, tabs = tabRow,
-                    onWatch = { featuredChannel?.let(::play) },
+                    featured = featured, canFold = shown.size > 20, forceFold = movingId != null, tabs = tabRow,
+                    onWatch = { featured.value?.channel?.let(::play) },
                     list = { m -> Box(m) { listContent() } },
                 )
             }
