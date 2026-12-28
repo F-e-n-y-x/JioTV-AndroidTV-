@@ -1349,6 +1349,9 @@ object JioApiClient {
                         val (mpdV, hlsV) = kotlinx.coroutines.coroutineScope {
                             val m = async(Dispatchers.IO) { probeJio(mpdUrl, probeHeaders(mpdUrl)) }
                             val h = async(Dispatchers.IO) { if (hlsUsable) probeJio(hlsUrl, probeHeaders(hlsUrl)) else null }
+                            // DASH answered OK first: that settles it, HLS isn't waited for.
+                            val mpdFirst = kotlinx.coroutines.selects.select<Verdict?> { m.onAwait { it }; h.onAwait { null } }
+                            if (mpdFirst == Verdict.ALIVE) { h.cancel(); return@coroutineScope Verdict.ALIVE to null }
                             val hv = h.await()
                             val mv = if (hv == Verdict.ALIVE) {
                                 kotlinx.coroutines.withTimeoutOrNull(DASH_GRACE_MS) { m.await() }
