@@ -1,5 +1,6 @@
 package com.fenyx.jtv.ui.player
 
+import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,3 +65,20 @@ internal const val JioDownTries = 4
 
 /** Whether [code], seen [failures] times for a channel that hasn't started, means Jio's server is down for it. */
 internal fun downAtJio(code: Int, failures: Int): Boolean = code in 500..599 && failures >= JioDownTries
+
+/**
+ * #97: a playlist channel that was playing has run out of video. Its server went quiet, so the link has to
+ * be opened again, as changing channel and back does. Audio kicks only help while there is video to play.
+ */
+internal fun stallNeedsReload(playlistChannel: Boolean, bufferedMs: Long): Boolean = playlistChannel && bufferedMs < 1_000
+
+/**
+ * The player's categories, in order. A channel opened from Search plays from the "nothing hidden" list, which
+ * has the same name as "All channels", so it takes that place instead of standing beside it.
+ */
+internal fun playerGroups(groups: List<String>, current: String?): List<String> = buildList {
+    if (MainViewModel.GROUP_FAVORITES in groups) add(MainViewModel.GROUP_FAVORITES)
+    add(if (current == MainViewModel.GROUP_ALL_GLOBAL) current else MainViewModel.GROUP_ALL)
+    groups.forEach { if (it != MainViewModel.GROUP_FAVORITES && it != MainViewModel.GROUP_ALL) add(it) }
+    current?.let { if (it !in this && it != MainViewModel.GROUP_ALL) add(0, it) }
+}

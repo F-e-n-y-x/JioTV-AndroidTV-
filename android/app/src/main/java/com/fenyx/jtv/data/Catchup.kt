@@ -91,6 +91,25 @@ object Catchup {
         return request(ch, p, now)?.copy(untilMs = now - START_OVER_LAG_MS)
     }
 
+    /**
+     * [req] on [ch], another language copy of its channel: every copy has the same shows at the same times, under
+     * its own ids. [programs] is that copy's guide. Null when the show isn't there or can't be replayed.
+     */
+    fun onSibling(req: CatchupRequest, ch: Channel, programs: List<EpgProgram>, now: Long = JioClock.nowMs()): CatchupRequest? {
+        val p = programs.filter { it.title.equals(req.title, ignoreCase = true) && kotlin.math.abs(it.startMs - req.startMs) <= 2 * 60_000L }
+            .minByOrNull { kotlin.math.abs(it.startMs - req.startMs) } ?: return null
+        return request(ch, p, now)?.copy(channelId = req.channelId, untilMs = req.untilMs)
+    }
+
+    /** [onSibling], asking Jio for the copy's guide of that day. */
+    suspend fun onSibling(context: android.content.Context, req: CatchupRequest, ch: Channel): CatchupRequest? {
+        if (ch.channelNumber == req.channelNumber) return req
+        if (!ch.isCatchup) return null
+        val now = JioClock.nowMs()
+        val day = dayOffset(req.startMs, now, java.util.TimeZone.getTimeZone("Asia/Kolkata"))
+        return onSibling(req, ch, EpgRepository(context).getNativeEpgForChannel(ch.channelNumber.toString(), day), now)
+    }
+
     /** The programme right after [after] in [programs] (sorted by start), or null. */
     fun nextProgramme(programs: List<EpgProgram>, after: CatchupRequest): EpgProgram? =
         programs.firstOrNull { it.startMs >= after.stopMs - 60_000 && it.startMs > after.startMs }

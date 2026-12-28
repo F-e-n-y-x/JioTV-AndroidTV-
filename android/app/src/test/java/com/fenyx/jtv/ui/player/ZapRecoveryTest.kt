@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import com.fenyx.jtv.ui.main.MainViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,5 +109,29 @@ class ZapRecoveryTest {
         // An expired token (403) or a missing file (404) has its own recovery.
         assertFalse(downAtJio(403, 9))
         assertFalse(downAtJio(404, 9))
+    }
+
+    // ── A playlist's server goes quiet (#97) ──
+
+    @Test
+    fun playlistChannelOutOfVideoIsOpenedAgain() {
+        assertTrue(stallNeedsReload(playlistChannel = true, bufferedMs = 0))
+        // Video is waiting, so the sound output is stuck: the audio kick comes first, as before.
+        assertFalse(stallNeedsReload(playlistChannel = true, bufferedMs = 8_000))
+        // Jio's channels keep their own recovery.
+        assertFalse(stallNeedsReload(playlistChannel = false, bufferedMs = 0))
+    }
+
+    @Test
+    fun allChannelsIsListedOnce() {
+        val groups = listOf("Business", MainViewModel.GROUP_FAVORITES)
+        assertEquals(listOf(MainViewModel.GROUP_FAVORITES, MainViewModel.GROUP_ALL, "Business"), playerGroups(groups, null))
+        assertEquals(listOf(MainViewModel.GROUP_FAVORITES, MainViewModel.GROUP_ALL, "Business"), playerGroups(groups, "Business"))
+        // Opened from Search: that list has the same name, so it stands in for "All channels".
+        assertEquals(
+            listOf(MainViewModel.GROUP_FAVORITES, MainViewModel.GROUP_ALL_GLOBAL, "Business"),
+            playerGroups(groups, MainViewModel.GROUP_ALL_GLOBAL),
+        )
+        assertEquals(listOf("Recent", MainViewModel.GROUP_ALL, "Business"), playerGroups(listOf("Business"), "Recent"))
     }
 }
