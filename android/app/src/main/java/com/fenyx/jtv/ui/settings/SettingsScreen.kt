@@ -267,7 +267,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             description = stringResource(R.string.playlist_kind_m3u) + " · sxcce.dpdns.org") {
             scope.launch {
                 settingsManager.setCncVerseEnabled(!cncVerseEnabled)
-                mainViewModel.fetchChannels()
+                mainViewModel.retry() // the list is loaded already: read it again with the new choice
             }
         })
         playlists.forEach { p ->
