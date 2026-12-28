@@ -577,7 +577,21 @@ fun TvPlayerScreen(
                     return
                 }
                 // Schedule file finished: Jio now hands out the next programme's file.
-                if (state == Player.STATE_ENDED && vodItem) {
+                val playlistChannel = com.fenyx.jtv.data.CustomPlaylist.isCustom(playingRef.value?.channelNumber ?: 0)
+                if (state == Player.STATE_ENDED && replayRef.value == null && playlistChannel) {
+                    // #97: a playlist's server ended the stream: open the link again, a few times in a row at most.
+                    if (reopenEnded(retryCount.intValue)) {
+                        retryCount.intValue++
+                        android.util.Log.d("TvPlayer", "Playlist stream ended: opening it again (${retryCount.intValue})")
+                        val ended = playingRef.value
+                        scope.launch {
+                            delay(500L * (retryCount.intValue - 1))
+                            if (playingRef.value == ended) streamRefreshTrigger++
+                        }
+                    } else {
+                        playbackError = PlayerError(R.string.player_err_picture_stopped, ErrorAction.Retry, ErrorAction.NextChannel)
+                    }
+                } else if (state == Player.STATE_ENDED && vodItem) {
                     android.util.Log.d("TvPlayer", "Schedule file ended: loading the next programme")
                     streamRefreshTrigger++
                 }
@@ -598,7 +612,7 @@ fun TvPlayerScreen(
                     // of steady playback: resetting on every READY let a play-freeze-reload loop run forever
                     // without ever showing the error.
                     retryReset.job = scope.launch {
-                        delay(60_000)
+                        delay(steadyMs(playlistChannel))
                         retryCount.intValue = 0
                     }
                     playbackError = null

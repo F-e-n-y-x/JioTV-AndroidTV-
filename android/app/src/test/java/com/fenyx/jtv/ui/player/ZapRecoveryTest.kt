@@ -134,4 +134,14 @@ class ZapRecoveryTest {
         )
         assertEquals(listOf("Recent", MainViewModel.GROUP_ALL, "Business"), playerGroups(listOf("Business"), "Recent"))
     }
+
+    @Test
+    fun endedPlaylistStreamIsOpenedAgainButNotForever() {
+        assertTrue(reopenEnded(0))
+        assertTrue(reopenEnded(4))
+        assertFalse(reopenEnded(5))
+        // A source that drops every 30 s keeps being recovered; Jio's channels keep their minute.
+        assertTrue(steadyMs(playlistChannel = true) < 30_000)
+        assertEquals(60_000L, steadyMs(playlistChannel = false))
+    }
 }
