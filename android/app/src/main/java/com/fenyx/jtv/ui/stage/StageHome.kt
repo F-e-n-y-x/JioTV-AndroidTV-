@@ -93,8 +93,9 @@ internal fun StageHome(
             if (expanded) 250.dp else 40.dp, if (animate) tween(220) else snap(), label = "stage height",
         )
         if (expanded) {
+            // Ends at the category words: over a bright picture they can't be read.
             val w = min(maxWidth * 0.634f, 760.dp)
-            FeaturedArt(featured, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f))
+            FeaturedArt(featured, Modifier.align(Alignment.TopEnd).size(w, min(w * 9f / 16f, if (tv) 342.dp else 330.dp)))
         }
         Column(Modifier.fillMaxSize().padding(top = if (tv) 27.dp else 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
