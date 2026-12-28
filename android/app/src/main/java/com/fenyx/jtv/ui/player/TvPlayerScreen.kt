@@ -576,7 +576,6 @@ fun TvPlayerScreen(
                     isBuffering = false
                     return
                 }
-                // Schedule file finished: Jio now hands out the next programme's file.
                 val playlistChannel = com.fenyx.jtv.data.CustomPlaylist.isCustom(playingRef.value?.channelNumber ?: 0)
                 if (state == Player.STATE_ENDED && replayRef.value == null && playlistChannel) {
                     // #97: a playlist's server ended the stream: open the link again, a few times in a row at most.
@@ -592,6 +591,7 @@ fun TvPlayerScreen(
                         playbackError = PlayerError(R.string.player_err_picture_stopped, ErrorAction.Retry, ErrorAction.NextChannel)
                     }
                 } else if (state == Player.STATE_ENDED && vodItem) {
+                    // Schedule file finished: Jio now hands out the next programme's file.
                     android.util.Log.d("TvPlayer", "Schedule file ended: loading the next programme")
                     streamRefreshTrigger++
                 }
