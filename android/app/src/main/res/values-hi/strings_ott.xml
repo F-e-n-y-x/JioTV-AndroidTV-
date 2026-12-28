@@ -23,6 +23,7 @@
     <string name="ott_all_content">सभी सामग्री</string>
     <string name="ott_filter_all">सभी</string>
     <string name="ott_filter_chip">%1$s: %2$s</string>
+    <string name="ott_more">और वीडियो</string>
     <string name="ott_view_all">सभी देखें</string>
     <string name="ott_section_error">%1$s लोड नहीं हो सका।</string>
     <string name="ott_retry">फिर कोशिश करें</string>

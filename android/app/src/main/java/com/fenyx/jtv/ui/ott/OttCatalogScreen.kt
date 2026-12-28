@@ -29,10 +29,10 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -105,6 +105,7 @@ import com.fenyx.jtv.ui.stage.PlateColor
 import com.fenyx.jtv.ui.stage.RingRoom
 import com.fenyx.jtv.ui.stage.StageArt
 import com.fenyx.jtv.ui.stage.StageClock
+import com.fenyx.jtv.ui.stage.StageHeading
 import com.fenyx.jtv.ui.stage.StageLine
 import com.fenyx.jtv.ui.stage.StagePanel
 import com.fenyx.jtv.ui.stage.StagePhoneFrame
@@ -161,20 +162,19 @@ fun OttCatalogScreen(
     // A row with nothing in it is left out.
     val sections = remember(state.sections) { state.sections.filter { it.status != OttSectionStatus.EMPTY } }
     val contextKey = Pair(state.selectedProvider?.contentProviderId, state.selectedCategory?.key)
-    val listState = remember(contextKey) { LazyListState(state.scrollIndex, state.scrollOffset) }
-    val gridState = remember(contextKey, viewAll?.id) {
-        LazyGridState(if (viewAll != null) 0 else state.scrollIndex, if (viewAll != null) 0 else state.scrollOffset)
-    }
+    val listState = rememberSaveable(contextKey, saver = LazyListState.Saver) { LazyListState(state.scrollIndex, state.scrollOffset) }
+    val gridState = rememberSaveable(contextKey, viewAll?.id, saver = LazyGridState.Saver) { LazyGridState() }
     val loading = (state.isLoadingProviders && state.providers.isEmpty()) || state.isLoadingCatalog
-    val showGrid = viewAll != null || state.sections.isEmpty()
+    // One group only (FanCode: Sport): its videos fill the page instead of a single row over nothing.
+    val single = if (viewAll == null && !state.hasMoreSections) sections.singleOrNull()?.takeIf { it.status == OttSectionStatus.LOADED } else null
+    val showGrid = viewAll != null || state.sections.isEmpty() || single != null
+    val gridItems = single?.items ?: state.items
 
-    // Where the page stood, for coming back from the player. Kept when a scroll ends, not on every frame of it.
-    LaunchedEffect(listState, gridState, showGrid, viewAll) {
-        if (viewAll != null) return@LaunchedEffect
-        snapshotFlow { if (showGrid) gridState.isScrollInProgress else listState.isScrollInProgress }.distinctUntilChanged().collect { moving ->
-            if (moving) return@collect
-            if (showGrid) { if (state.items.isNotEmpty()) ottViewModel.updateScrollPosition(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) }
-            else if (sections.isNotEmpty()) ottViewModel.updateScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    // Where the rows stood, for coming back to this tab. Kept when a scroll ends, not on every frame of it.
+    LaunchedEffect(listState, showGrid) {
+        if (showGrid) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress }.distinctUntilChanged().collect { moving ->
+            if (!moving) ottViewModel.updateScrollPosition(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
         }
     }
     DisposableEffect(Unit) {
@@ -191,7 +191,8 @@ fun OttCatalogScreen(
             state.sections.take(at + 2).firstOrNull { it.status == OttSectionStatus.NOT_LOADED }?.let { ottViewModel.ensureSectionLoaded(it.id) }
         }
     }
-    LaunchedEffect(gridState, state.items.size, state.hasMore, state.isLoadingMore, viewAll) {
+    LaunchedEffect(gridState, state.items.size, state.hasMore, state.isLoadingMore, viewAll, single != null) {
+        if (single != null) return@LaunchedEffect
         snapshotFlow {
             val layout = gridState.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -203,10 +204,19 @@ fun OttCatalogScreen(
 
     // TV: the section's word first, then the videos as soon as they are there, unless a key was pressed meanwhile.
     var touched by remember { mutableStateOf(false) }
-    val hasCards = if (showGrid) state.items.isNotEmpty() else sections.firstOrNull()?.items?.isNotEmpty() == true
+    val hasCards = if (showGrid) gridItems.isNotEmpty() else sections.firstOrNull()?.items?.isNotEmpty() == true
     suspend fun focusContent() {
         withFrameNanos { }
-        if (runCatching { restoreFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return
+        // Only what is on screen can take the focus: go to the video's row first.
+        val key = state.lastFocusedItemKey
+        val at = if (showGrid) gridItems.indexOfFirst { OttController.itemKey(it) == key } else sections.indexOfFirst { it.id == focusedSection }
+        if (at >= 0) {
+            if (showGrid) gridState.scrollToItem(at) else listState.scrollToItem(at)
+            repeat(3) {
+                withFrameNanos { }
+                if (runCatching { restoreFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return
+            }
+        }
         runCatching { firstFocus.requestFocus() }
     }
     if (tv) {
@@ -235,8 +245,8 @@ fun OttCatalogScreen(
     val open: (OttCatalogItem) -> Unit = { ottViewModel.openDetails(it) }
     // What the big picture is about: the focused video on a TV, else the first one of the page.
     val shownItem = if (viewAll != null || loading) null
-        else focusedItem?.takeIf { f -> tv && (sections.any { s -> f in s.items } || (showGrid && f in state.items)) }
-            ?: if (showGrid) state.items.firstOrNull() else sections.firstOrNull { it.items.isNotEmpty() }?.items?.first()
+        else focusedItem?.takeIf { f -> tv && (sections.any { s -> f in s.items } || (showGrid && f in gridItems)) }
+            ?: if (showGrid) gridItems.firstOrNull() else sections.firstOrNull { it.items.isNotEmpty() }?.items?.first()
     // Running along a row must not load every picture on the way.
     var featured by remember { mutableStateOf(shownItem) }
     LaunchedEffect(shownItem) { if (featured != null && shownItem != null) delay(120); featured = shownItem }
@@ -256,7 +266,15 @@ fun OttCatalogScreen(
                     if (state.unsupportedCount > 0) pluralStringResource(R.plurals.ott_no_supported_items, state.unsupportedCount, state.unsupportedCount) else stringResource(R.string.ott_no_items_title),
                     stringResource(R.string.ott_no_items_subtitle), firstFocus,
                 ) { ottViewModel.retry() }
-                showGrid -> OttGrid(state, gridState, firstFocus, restoreFocus, onFocused = { focusedItem = it; ottViewModel.markFocusedItem(it) }, onOpen = open)
+                // A phone shows the first one big already.
+                showGrid -> OttGrid(if (!wide && viewAll == null) gridItems.drop(1) else gridItems, state.isLoadingMore, state.lastFocusedItemKey, single?.takeIf { it.hasMore }?.let { sec -> { ottViewModel.openViewAll(sec) } }, gridState, firstFocus, restoreFocus, onFocused = { i, it ->
+                    focusedItem = it; ottViewModel.markFocusedItem(it)
+                    // A whole row at a time, so none is cut through under the picture.
+                    val seen = gridState.layoutInfo.visibleItemsInfo
+                    val top = seen.firstOrNull { v -> v.index == gridState.firstVisibleItemIndex }?.row
+                    if (tv && seen.firstOrNull { v -> v.index == i }?.row.let { row -> row == null || row != top || gridState.firstVisibleItemScrollOffset > 0 })
+                        scope.launch { gridState.animateScrollToItem(i) }
+                }, onOpen = open)
                 else -> OttRows(
                     sections, listState, state.lastFocusedItemKey, focusedSection, firstFocus, restoreFocus,
                     onFocused = { i, s, item ->
@@ -276,18 +294,21 @@ fun OttCatalogScreen(
     Box(modifier.fillMaxSize().stageGround().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
         val item = state.selectedItem
         when {
-            item != null -> OttDetails(item, state.selectedProvider, onWatch = { onPlayItem(item) }, onBack = { ottViewModel.closeDetails() })
+            item != null -> OttDetails(
+                item, state.selectedProvider,
+                more = if (wide) emptyList() else (viewAll?.let { state.items } ?: sections.firstOrNull { it.id == focusedSection }?.items ?: gridItems).filter { it != item }.take(8), onOpen = open,
+                onWatch = { onPlayItem(item) }, onBack = { ottViewModel.closeDetails() })
             viewAll != null && !tv -> Column(Modifier.fillMaxSize().then(if (wide) Modifier else Modifier.statusBarsPadding())) {
-                Box(Modifier.padding(horizontal = pageGutter)) { StageTitle(viewAll.title) { ottViewModel.closeViewAll() } }
+                Box(Modifier.padding(horizontal = pageGutter)) { StageTitle(viewAll.title.calm()) { ottViewModel.closeViewAll() } }
                 content(Modifier.weight(1f).fillMaxWidth())
             }
             wide -> OttWide(
-                featured, state.selectedProvider?.name, title = viewAll?.title,
+                featured, state.selectedProvider?.name, title = viewAll?.title?.calm(), infoHeight = (if (tv) 206.dp else 250.dp) + if (state.hasWords) 0.dp else 34.dp,
                 tabs = { if (tv) TvTabs(PhoneTab.Ott, onTab, Modifier.onFocusChanged { if (it.hasFocus) zone = OttZone.Tabs }, selectedFocusRequester = tabFocus) },
                 words = words, content = content,
             )
             else -> StagePhoneFrame(
-                hasFeatured = featured != null, textHeight = 92.dp, canFold = sections.size > 2 || state.items.size > 8, forceFold = false, tabs = words,
+                hasFeatured = featured != null, textHeight = 92.dp, canFold = sections.size > 2 || (showGrid && gridItems.size > 8), forceFold = false, tabs = words,
                 onPicture = { featured?.let(open) },
                 picture = { h -> featured?.let { PhoneFeatured(it, state.selectedProvider?.name, h) { onPlayItem(it) } } },
                 list = content,
@@ -308,7 +329,7 @@ fun OttCatalogScreen(
 /** TV, tablet and a phone held sideways (too low for the big picture: words and rows only). */
 @Composable
 private fun OttWide(
-    featured: OttCatalogItem?, provider: String?, title: String?,
+    featured: OttCatalogItem?, provider: String?, title: String?, infoHeight: Dp,
     tabs: @Composable () -> Unit,
     words: @Composable (Modifier, PaddingValues) -> Unit,
     content: @Composable (Modifier) -> Unit,
@@ -330,7 +351,7 @@ private fun OttWide(
                     StageClock(rememberMinuteClock(), onArt = featured?.art != null)
                 }
                 Spacer(Modifier.height(12.dp))
-                if (title == null) Box(Modifier.fillMaxWidth().height(if (tv) 206.dp else 250.dp).padding(horizontal = side)) {
+                if (title == null) Box(Modifier.fillMaxWidth().height(infoHeight).padding(horizontal = side)) {
                     if (featured != null) OttInfo(featured, provider, Modifier.width(if (tv) 290.dp else 300.dp))
                 }
             }
@@ -375,6 +396,9 @@ private fun PhoneFeatured(item: OttCatalogItem, provider: String?, artHeight: Dp
     }
 }
 
+/** Is there anything to choose in [OttWords]? One service, one category beside "All" or a filter with one value is no choice. */
+private val OttUiState.hasWords get() = providers.size > 1 || categoryTabs.count { it.key != null } > 1 || filters.any { it.values.size > 1 }
+
 /** Services (outlined, when there is a choice), categories, then filters: one line, like Live TV's. */
 @Composable
 private fun OttWords(
@@ -385,11 +409,13 @@ private fun OttWords(
         state.providers.sortedByDescending { it.entitlementStatus == OttEntitlementStatus.CONFIRMED_ACTIVE || it.entitlementStatus == OttEntitlementStatus.ACCOUNT_PLAN_DETECTED }
     }
     val showProviders = providers.size > 1
-    if (!showProviders && state.categoryTabs.isEmpty() && state.filters.isEmpty()) return
+    val categories = remember(state.categoryTabs) { if (state.categoryTabs.count { it.key != null } < 2) emptyList() else state.categoryTabs.sortedBy { it.key != null } }
+    val filters = remember(state.filters) { state.filters.filter { it.values.size > 1 } }
+    if (!state.hasWords) return
     val all = stringResource(R.string.ott_filter_all)
     val row = rememberLazyListState()
     val current = when {
-        state.categoryTabs.isNotEmpty() -> (if (showProviders) providers.size else 0) + state.categoryTabs.indexOfFirst { it.key == state.selectedCategory?.key }.coerceAtLeast(0)
+        categories.isNotEmpty() -> (if (showProviders) providers.size else 0) + categories.indexOfFirst { it.key == state.selectedCategory?.key }.coerceAtLeast(0)
         showProviders -> providers.indexOfFirst { it.isSame(state.selectedProvider) }.coerceAtLeast(0)
         else -> 0
     }
@@ -406,17 +432,20 @@ private fun OttWords(
                 Modifier.padding(end = 4.dp).then(if (i == current) Modifier.focusRequester(selectedFocus) else Modifier), outlined = true)
         }
         val before = if (showProviders) providers.size else 0
-        itemsIndexed(state.categoryTabs, key = { _, t -> "c:${t.filterName}:${t.key}" }) { i, t ->
+        itemsIndexed(categories, key = { _, t -> "c:${t.filterName}:${t.key}" }) { i, t ->
             WordTab(if (t.key == null) stringResource(R.string.ott_all_content) else t.label, t.key == state.selectedCategory?.key, { onCategory(t) },
                 if (before + i == current) Modifier.focusRequester(selectedFocus) else Modifier)
         }
-        itemsIndexed(state.filters, key = { _, f -> "f:${f.filterName}" }) { i, f ->
+        itemsIndexed(filters, key = { _, f -> "f:${f.filterName}" }) { i, f ->
             val picked = f.values.firstOrNull { it.key == state.selectedFilters[f.filterName] }?.label
             WordTab(stringResource(R.string.ott_filter_chip, f.label, picked ?: all), picked != null, { onFilter(f) },
-                Modifier.padding(start = 4.dp).then(if (before + state.categoryTabs.size + i == current) Modifier.focusRequester(selectedFocus) else Modifier), outlined = true)
+                Modifier.padding(start = 4.dp).then(if (before + categories.size + i == current) Modifier.focusRequester(selectedFocus) else Modifier), outlined = true)
         }
     }
 }
+
+/** Services shout some names ("SPORT"); short ones may be initials (UFC). */
+private fun String.calm() = if (length > 4 && this == uppercase()) lowercase().replaceFirstChar { it.uppercase() } else this
 
 private val OttFilterGroup.label get() = filterName.replaceFirstChar { it.uppercase() }
 
@@ -453,8 +482,12 @@ private fun OttRows(
             }
         }
     }
-    if (Jtv.isTv) NoFocusScroll(list) else list()
+    StillOnTv(list)
 }
+
+/** On a TV the page scrolls itself, a row at a time. */
+@Composable
+private fun StillOnTv(content: @Composable () -> Unit) = if (Jtv.isTv) NoFocusScroll(content) else content()
 
 @Composable
 private fun OttRow(
@@ -466,7 +499,7 @@ private fun OttRow(
     val tv = Jtv.isTv
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 28.dp else 44.dp).padding(start = side, end = side - TabInset), verticalAlignment = Alignment.CenterVertically) {
-            Text(section.title, style = textStyle(17.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(section.title.calm(), style = textStyle(17.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // On a TV this stands at the end of the row, where the remote gets to it.
             if (!tv && section.hasMore) WordTab(stringResource(R.string.ott_view_all), false, onAll, size = 15.sp)
         }
@@ -503,26 +536,32 @@ private fun OttRow(
 
 @Composable
 private fun OttGrid(
-    state: OttUiState, gridState: LazyGridState, firstFocus: FocusRequester, restoreFocus: FocusRequester,
-    onFocused: (OttCatalogItem) -> Unit, onOpen: (OttCatalogItem) -> Unit,
-) {
+    videos: List<OttCatalogItem>, loadingMore: Boolean, lastKey: String?,
+    /** Opens the rest of a group shown in part. */
+    onAll: (() -> Unit)?,
+    gridState: LazyGridState, firstFocus: FocusRequester, restoreFocus: FocusRequester,
+    onFocused: (Int, OttCatalogItem) -> Unit, onOpen: (OttCatalogItem) -> Unit,
+) = StillOnTv {
     LazyVerticalGrid(
         GridCells.Adaptive(if (isWideForm) 180.dp else 160.dp), Modifier.fillMaxSize(), gridState,
         contentPadding = PaddingValues(start = pageGutter - RingRoom, end = pageGutter - RingRoom, bottom = 27.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val firstKey = state.items.firstOrNull()?.let { OttController.itemKey(it) }
-        items(state.items, key = { OttController.itemKey(it) }, contentType = { "card" }) { item ->
+        val firstKey = videos.firstOrNull()?.let { OttController.itemKey(it) }
+        itemsIndexed(videos, key = { _, it -> OttController.itemKey(it) }, contentType = { _, _ -> "card" }) { i, item ->
             val key = OttController.itemKey(item)
             OttCard(
                 item,
                 Modifier.fillMaxWidth()
                     .then(if (key == firstKey) Modifier.focusRequester(firstFocus) else Modifier)
-                    .then(if (key == state.lastFocusedItemKey) Modifier.focusRequester(restoreFocus) else Modifier),
-                { onFocused(item) }, { onOpen(item) },
+                    .then(if (key == lastKey) Modifier.focusRequester(restoreFocus) else Modifier),
+                { onFocused(i, item) }, { onOpen(item) },
             )
         }
-        if (state.isLoadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
+        if (onAll != null) item(key = "all", span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.padding(horizontal = RingRoom, vertical = 8.dp)) { RoundButton(stringResource(R.string.ott_view_all), onAll) }
+        }
+        if (loadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(26.dp), color = Jtv.colors.tx, strokeWidth = 2.dp)
             }
@@ -550,8 +589,8 @@ private fun OttCard(item: OttCatalogItem, modifier: Modifier, onFocused: () -> U
                         textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))
                     if (url != null) AsyncImage(
                         model = remember(url) { cardRequest(ctx, url) }, contentDescription = null, modifier = Modifier.matchParentSize(),
-                        // A service with tall posters only: the whole poster, not a strip of it.
-                        contentScale = if (item.landscapeImageUrl.isNullOrBlank()) ContentScale.Fit else ContentScale.Crop, onSuccess = { loaded = true },
+                        // Without a wide picture: the middle of the tall one, where the photo is.
+                        contentScale = ContentScale.Crop, onSuccess = { loaded = true },
                     )
                 }
             }
@@ -616,7 +655,12 @@ private fun RoundButton(label: String, onClick: () -> Unit, modifier: Modifier =
 }
 
 @Composable
-private fun OttDetails(item: OttCatalogItem, provider: OttProvider?, onWatch: () -> Unit, onBack: () -> Unit) {
+private fun OttDetails(
+    item: OttCatalogItem, provider: OttProvider?,
+    /** Other videos, under this one (phone). */
+    more: List<OttCatalogItem>, onOpen: (OttCatalogItem) -> Unit,
+    onWatch: () -> Unit, onBack: () -> Unit,
+) {
     val c = Jtv.colors
     val wide = isWideForm
     val first = remember { FocusRequester() }
@@ -650,9 +694,17 @@ private fun OttDetails(item: OttCatalogItem, provider: OttProvider?, onWatch: ()
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { text() }
     } else Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxSize().verticalScroll(remember(item.id) { ScrollState(0) })) {
             StageArt(item.art, null, Modifier.fillMaxWidth().aspectRatio(16f / 9f), fullWidth = true)
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { text() }
+            if (more.isNotEmpty()) StageHeading(stringResource(R.string.ott_more), Modifier.padding(horizontal = 16.dp))
+            more.chunked(2).forEach { pair ->
+                Row(Modifier.padding(horizontal = 16.dp - RingRoom, vertical = 3.dp)) {
+                    pair.forEach { v -> OttCard(v, Modifier.weight(1f), {}, { onOpen(v) }) }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
         val back = stringResource(R.string.common_back)
         JtvClickable(onBack, Modifier.statusBarsPadding().padding(8.dp).size(48.dp).semantics { contentDescription = back }, shape = StageShape.Round, container = Color.Black.copy(alpha = 0.55f)) {

@@ -23,6 +23,7 @@
     <string name="ott_all_content">All</string>
     <string name="ott_filter_all">All</string>
     <string name="ott_filter_chip">%1$s: %2$s</string>
+    <string name="ott_more">More videos</string>
     <string name="ott_view_all">View all</string>
     <string name="ott_section_error">Could not load %1$s.</string>
     <string name="ott_retry">Retry</string>
