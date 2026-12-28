@@ -1,13 +1,13 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
-.stage{width:1280px;height:720px;border-radius:28px;overflow:hidden;position:relative;
- background:radial-gradient(560px 480px at 50% 46%, #33240f 0%, #1c1611 55%, #131213 100%)}
+.stage{width:1280px;height:720px;border-radius:28px;overflow:hidden;position:relative;border:1px solid #232326;
+ background:#000}
 .remote{position:absolute;left:545px;top:36px;width:190px;height:650px;border-radius:95px 95px 70px 70px;
  background:linear-gradient(160deg,#2a2b30 0%,#1b1c20 55%,#141518 100%);
  box-shadow:inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 0 rgba(0,0,0,.4), 0 40px 70px rgba(0,0,0,.55), 0 0 0 1px #0d0d0f}
 .b{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:50%;
  background:linear-gradient(180deg,#34353b,#25262b);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 2px 3px rgba(0,0,0,.5);color:#cfc9bf}
 .b svg{width:55%;height:55%;fill:currentColor}
-.mic{left:73px;top:42px;width:44px;height:44px;background:linear-gradient(180deg,#3a3326,#2a251c);color:var(--amber)}
+.mic{left:73px;top:42px;width:44px;height:44px;background:linear-gradient(180deg,#f4f4f4,#d9d9db);color:#0b0b0c}
 .ring{position:absolute;left:20px;top:120px;width:150px;height:150px;border-radius:50%;
  background:linear-gradient(180deg,#303137,#222328);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 6px rgba(0,0,0,.5)}
 .arr{position:absolute;width:0;height:0;border:8px solid transparent}
@@ -15,7 +15,7 @@
 .down{left:67px;bottom:12px;border-top:10px solid #bdb7ad;border-bottom:0}
 .left{top:67px;left:12px;border-right:10px solid #bdb7ad;border-left:0}
 .right{top:67px;right:12px;border-left:10px solid #bdb7ad;border-right:0}
-.ok{left:43px;top:43px;width:64px;height:64px;background:linear-gradient(180deg,#3c3d43,#2b2c31);font-family:AnekWide;font-size:17px;color:var(--paper)}
+.ok{font-weight:600;left:43px;top:43px;width:64px;height:64px;background:linear-gradient(180deg,#3c3d43,#2b2c31);font-family:Sans;font-size:17px;color:var(--paper)}
 .back{left:38px;top:292px;width:42px;height:42px}
 .home{left:110px;top:292px;width:42px;height:42px}
 .pill{position:absolute;width:40px;height:92px;border-radius:20px;background:linear-gradient(180deg,#303137,#222328);
@@ -30,16 +30,16 @@
 svg.lines{position:absolute;inset:0;width:1280px;height:720px;z-index:5;pointer-events:none}
 .lab{position:absolute;width:440px}
 .lab.l{text-align:right}
-.lab h3{font-family:AnekWide;font-weight:700;font-size:25px;color:var(--paper);letter-spacing:.2px}
+.lab h3{font-family:Sans;font-weight:700;font-size:25px;color:var(--paper);letter-spacing:.2px}
 .lab p{font-size:20px;line-height:1.3;color:#b4aea4;margin-top:3px}
-.lab.hot h3{color:var(--amber)}
+
 </style></head><body><div class="stage">
 <svg class="lines" viewBox="0 0 1280 720">
  <g stroke="rgba(244,239,230,.32)" stroke-width="1.5" fill="none">
   <path d="M616 100 H490"/><path d="M570 231 H490"/><path d="M664 256 L700 300 H790"/><path d="M581 349 H490"/>
   <path d="M572 571 H490"/><path d="M640 161 V140 H790"/><path d="M710 231 H790"/><path d="M701 420 V436 H790"/>
  </g>
- <g fill="#F0A12E">
+ <g fill="#f2f2f2">
   <circle cx="616" cy="100" r="4"/><circle cx="570" cy="231" r="4"/><circle cx="664" cy="256" r="4"/><circle cx="581" cy="349" r="4"/>
   <circle cx="572" cy="571" r="4"/><circle cx="640" cy="161" r="4"/><circle cx="710" cy="231" r="4"/><circle cx="701" cy="420" r="4"/>
  </g>
@@ -58,8 +58,8 @@ svg.lines{position:absolute;inset:0;width:1280px;height:720px;z-index:5;pointer-
 <div class="lab" style="left:800px;top:285px"><h3>OK</h3><p>Shows the controls. Hold it for the channel menu: favourite, move, replays</p></div>
 <div class="lab l" style="left:40px;top:555px"><h3>0 – 9</h3><p>Jump straight to a channel number</p></div>
 <div class="lab" style="left:800px;top:124px"><h3>Up and Down</h3><p>Next or previous channel, near-instantly</p></div>
-<div class="lab" style="left:800px;top:215px"><h3>Right</h3><p>Options: language, quality, Voice Boost, sleep timer</p></div>
+<div class="lab" style="left:800px;top:215px"><h3>Right</h3><p>Options: language, quality, sound, sleep timer</p></div>
 <div class="lab l" style="left:40px;top:334px"><h3>Back</h3><p>Hides what's on screen, then back to the list</p></div>
 <div class="lab" style="left:800px;top:420px"><h3>CH+ and CH−</h3><p>Change channel, like any TV</p></div>
-<p style="position:absolute;left:800px;top:580px;width:440px;font-size:19px;color:#8f8a82;line-height:1.35">Every button can do something else: Settings → Remote buttons, with ready profiles for Fire TV, basic and air-mouse remotes.</p>
+<p style="position:absolute;left:800px;top:580px;width:440px;font-size:19px;color:#8f8a82;line-height:1.35">Every button can do something else: Settings → Watching → Remote buttons, with ready profiles for Fire TV, basic and air-mouse remotes.</p>
 </div></body></html>

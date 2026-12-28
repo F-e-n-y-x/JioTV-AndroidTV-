@@ -1,6 +1,6 @@
 # README art sources
 
-The images in `screenshot/readme/` are rendered from these pages (Anek Latin from the app, the app's own screenshots).
+The images in `screenshot/readme/` are rendered from these pages (Google Sans from the app, the app's own screenshots).
 
 Re-render one at 2x with headless Chrome or Chromium, from this folder:
 
