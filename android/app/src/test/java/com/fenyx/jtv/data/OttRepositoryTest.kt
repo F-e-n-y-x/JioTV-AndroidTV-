@@ -516,6 +516,27 @@ class OttRepositoryTest {
     }
 
     @Test
+    fun clearAccountCache_withContext_deletesAcctDirsEvenWhenLastDiskCacheDirIsNull() {
+        val tempRoot = java.nio.file.Files.createTempDirectory("ott_cold_logout_test").toFile()
+        val acctDir = java.io.File(tempRoot, "ott_cache/acct_stale").apply { mkdirs() }
+        val staleFile = java.io.File(acctDir, "catalog_200.json").apply { writeText("{}") }
+        val lastDirField = OttRepository::class.java.getDeclaredField("lastDiskCacheDir").apply { isAccessible = true }
+        val previousDir = lastDirField.get(OttRepository)
+        try {
+            lastDirField.set(OttRepository, null)
+            val fakeContext = object : android.content.ContextWrapper(null) {
+                override fun getCacheDir(): java.io.File = tempRoot
+            }
+            OttRepository.clearAccountCache(fakeContext)
+            assertFalse(staleFile.exists())
+            assertFalse(acctDir.exists())
+        } finally {
+            lastDirField.set(OttRepository, previousDir)
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
     fun searchCachedCatalog_deduplicatesAcrossProviders_andClassifiesMoviesVsShows() = runTest {
         val tempDir = java.nio.file.Files.createTempDirectory("ott_search_test").toFile()
         try {

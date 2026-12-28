@@ -657,7 +657,7 @@ class SettingsManager(private val context: Context) {
     }
 
     suspend fun clearAuthData() {
-        OttRepository.clearAccountCache()
+        OttRepository.clearAccountCache(context)
         context.dataStore.edit { preferences ->
             preferences.remove(AUTH_MOBILE)
             preferences.remove(AUTH_SSO_TOKEN)

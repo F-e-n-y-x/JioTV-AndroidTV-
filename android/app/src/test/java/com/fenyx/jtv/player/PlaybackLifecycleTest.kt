@@ -416,4 +416,168 @@ class PlaybackLifecycleTest {
             ),
         )
     }
+
+    @Test
+    fun `ott token refresh validates base url and keeps existing token on mismatch`() = runBlocking {
+        val base = "https://cdn-a.example/vod/movie.mpd"
+        val sameBase = "$base?__hdnea__=st=1~exp=200~hmac=new"
+        val diffHost = "https://cdn-b.example/vod/movie.mpd?__hdnea__=st=1~exp=200~hmac=other"
+        val diffPath = "https://cdn-a.example/vod/next.mpd?__hdnea__=st=1~exp=200~hmac=other"
+        val extract: (String) -> String = { url -> url.substringAfter("__hdnea__=", "") }
+
+        assertEquals("st=1~exp=200~hmac=new", acceptRefreshedOttToken(base, sameBase, extract))
+        assertEquals(null, acceptRefreshedOttToken(base, diffHost, extract))
+        assertEquals(null, acceptRefreshedOttToken(base, diffPath, extract))
+
+        var token = "st=1~exp=100~hmac=old"
+        val responses = ArrayDeque(listOf(diffHost, diffPath, sameBase))
+        val updated = mutableListOf<String>()
+        val ready = CompletableDeferred<Unit>().apply { complete(Unit) }
+
+        ottTokenRefreshLoop(
+            waitForResolvedToken = { ready.await() },
+            currentToken = { token },
+            extractExpiryEpochSec = { if (it.contains("exp=100")) 100L else 0L },
+            nowMs = { 50_000L },
+            delayMs = {},
+            isPlaybackActive = { true },
+            refreshToken = { acceptRefreshedOttToken(base, responses.removeFirst(), extract) },
+            onTokenUpdated = { newToken ->
+                token = newToken
+                updated += newToken
+            },
+        )
+
+        assertTrue(responses.isEmpty())
+        assertEquals(listOf("st=1~exp=200~hmac=new"), updated)
+        assertEquals("st=1~exp=200~hmac=new", token)
+    }
+
+    @Test
+    fun `post-start http 401 and 403 allow one fresh resolve without affecting pre-start or denials`() {
+        val http401 = classifyOttErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 401, false)
+        val http403 = classifyOttErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 403, false)
+        val drm403 = classifyOttErrorCode(PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED, 403, false)
+        val entitlement = OttErrorClassification(OttFailureCategory.ENTITLEMENT_DENIED, isRecoverable = false, httpCode = 403, host = null, causeSummary = "")
+
+        val recovery = OttAuthRecoveryState()
+        val resume = OttResumeState()
+        val key = ottResumeKey("p1", "movie-1")!!
+        resume.capture(key, 900_000L, isSeekable = true, hasEnded = false)
+
+        // Pre-first-frame 401/403 stay non-recoverable and do not consume the allowance.
+        assertFalse(recovery.tryConsume(http401, hasRenderedFirstFrame = false))
+        assertFalse(recovery.tryConsume(http403, hasRenderedFirstFrame = false))
+        assertFalse(recovery.consumed)
+
+        // Explicit DRM/entitlement denials are never retried even after first frame.
+        assertFalse(recovery.tryConsume(drm403, hasRenderedFirstFrame = true))
+        assertFalse(recovery.tryConsume(entitlement, hasRenderedFirstFrame = true))
+        assertFalse(recovery.consumed)
+
+        // First post-start 401 allows exactly one recovery and preserves playback position.
+        assertTrue(recovery.tryConsume(http401, hasRenderedFirstFrame = true))
+        assertEquals(900_000L, resume.positionToRestore(key, isSeekable = true))
+        // Repeated 401/403 cannot trigger another automatic resolve.
+        assertFalse(recovery.tryConsume(http401, hasRenderedFirstFrame = true))
+        assertFalse(recovery.tryConsume(http403, hasRenderedFirstFrame = true))
+
+        // Resetting for a genuine new attempt re-enables one post-start 403 recovery.
+        recovery.reset()
+        assertTrue(recovery.tryConsume(http403, hasRenderedFirstFrame = true))
+        assertTrue(recovery.inFlight)
+        assertFalse(recovery.tryConsume(http403, hasRenderedFirstFrame = true))
+    }
+
+    @Test
+    fun `failed auth recovery does not cascade into retries and success preserves normal retries`() {
+        val http401 = classifyOttErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 401, false)
+        val http403 = classifyOttErrorCode(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, 403, false)
+
+        // 1. Auth recovery followed by NetworkFailure / UpstreamUnavailable / RateLimited: no further resolve.
+        for (label in listOf("NetworkFailure", "UpstreamUnavailable", "RateLimited")) {
+            val recovery = OttAuthRecoveryState()
+            assertTrue("$label should allow initial 401 recovery", recovery.tryConsume(http401, hasRenderedFirstFrame = true))
+            assertTrue("$label should mark attempt inFlight", recovery.inFlight)
+            assertFalse("$label must not cascade into ordinary retry", recovery.shouldRetryPostStartFailure(recoverable = true, retriesUsed = 0))
+            assertFalse("$label should clear inFlight after failure", recovery.inFlight)
+            assertTrue("$label must keep allowance consumed", recovery.consumed)
+            assertFalse("$label must reject repeated 401/403", recovery.tryConsume(http403, hasRenderedFirstFrame = true))
+        }
+
+        // 2. Successful auth recovery clears inFlight while keeping consumed; ordinary network failures still retry.
+        val afterSuccess = OttAuthRecoveryState()
+        assertTrue(afterSuccess.tryConsume(http401, hasRenderedFirstFrame = true))
+        assertTrue(afterSuccess.finishAttempt())
+        assertFalse(afterSuccess.inFlight)
+        assertTrue(afterSuccess.consumed)
+        assertTrue(afterSuccess.shouldRetryPostStartFailure(recoverable = true, retriesUsed = 0))
+        assertTrue(afterSuccess.shouldRetryPostStartFailure(recoverable = true, retriesUsed = 2))
+        assertFalse(afterSuccess.shouldRetryPostStartFailure(recoverable = true, retriesUsed = 3))
+        assertFalse(afterSuccess.tryConsume(http403, hasRenderedFirstFrame = true))
+
+        // 3. Manual Retry reset clears both consumed and inFlight so a new attempt gets one recovery again.
+        afterSuccess.reset()
+        assertFalse(afterSuccess.consumed)
+        assertFalse(afterSuccess.inFlight)
+        assertTrue(afterSuccess.tryConsume(http403, hasRenderedFirstFrame = true))
+        assertTrue(afterSuccess.inFlight)
+    }
+
+    @Test
+    fun `WarmPlayer adopt releases idle warm player blocks prepare and clears cleanly on closed`() {
+        var warmReleases = 0
+        var ottReleases = 0
+        fun fakeExo(onRelease: () -> Unit): androidx.media3.exoplayer.ExoPlayer =
+            java.lang.reflect.Proxy.newProxyInstance(
+                androidx.media3.exoplayer.ExoPlayer::class.java.classLoader,
+                arrayOf(androidx.media3.exoplayer.ExoPlayer::class.java),
+            ) { _, method, _ ->
+                if (method.name == "release") onRelease()
+                when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    Float::class.javaPrimitiveType -> 0f
+                    else -> null
+                }
+            } as androidx.media3.exoplayer.ExoPlayer
+
+        val warmBuilt = JioExoPlayerFactory.Built(fakeExo { warmReleases++ }, preloader = null, dialogue = DialogueAudioProcessor())
+        val ottBuilt = JioExoPlayerFactory.Built(fakeExo { ottReleases++ }, preloader = null, dialogue = DialogueAudioProcessor())
+        val builtField = WarmPlayer::class.java.getDeclaredField("built").apply { isAccessible = true }
+        val playingField = WarmPlayer::class.java.getDeclaredField("playing").apply { isAccessible = true }
+        val configField = WarmPlayer::class.java.getDeclaredField("config").apply { isAccessible = true }
+        try {
+            builtField.set(WarmPlayer, warmBuilt)
+            playingField.set(WarmPlayer, null)
+
+            // Adopting OTT releases the idle warm player and records OTT as active.
+            assertTrue(WarmPlayer.adopt(ottBuilt) === ottBuilt)
+            assertEquals(1, warmReleases)
+            assertEquals(0, ottReleases)
+            assertEquals(null, builtField.get(WarmPlayer))
+            assertTrue(playingField.get(WarmPlayer) === ottBuilt)
+
+            // WarmPlayer.prepare must bail out while OTT owns playing (checked before accessing Context).
+            val fakeConfig = WarmPlayer.Config(tunneling = false, hardwareOnly = true, bufferSec = 15, fastZapMode = "auto")
+            val fakeContext = object : android.content.ContextWrapper(null) {}
+            assertFalse(WarmPlayer.prepare(fakeContext, fakeConfig, "auto", "en"))
+
+            // Closing a stale warm player is a no-op; closing OTT clears playing without releasing OTT.
+            WarmPlayer.closed(warmBuilt)
+            assertTrue(playingField.get(WarmPlayer) === ottBuilt)
+            WarmPlayer.closed(ottBuilt)
+            assertEquals(null, playingField.get(WarmPlayer))
+            assertEquals(0, ottReleases)
+
+            // Subsequent release does not double-release the already freed warm player.
+            WarmPlayer.release()
+            assertEquals(1, warmReleases)
+        } finally {
+            builtField.set(WarmPlayer, null)
+            playingField.set(WarmPlayer, null)
+            configField.set(WarmPlayer, null)
+        }
+    }
 }

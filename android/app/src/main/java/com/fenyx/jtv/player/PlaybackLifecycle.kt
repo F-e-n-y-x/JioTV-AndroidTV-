@@ -362,6 +362,57 @@ suspend fun ottTokenRefreshLoop(
     }
 }
 
+/**
+ * Accepts a refreshed OTT token only when [newUrl] still targets [currentBaseUrl] (ignoring query).
+ * Returning null lets [ottTokenRefreshLoop] preserve the current token and retry on the next cycle.
+ */
+fun acceptRefreshedOttToken(
+    currentBaseUrl: String?,
+    newUrl: String,
+    extractToken: (String) -> String,
+): String? {
+    if (currentBaseUrl.isNullOrBlank() || newUrl.substringBefore('?') != currentBaseUrl) return null
+    return extractToken(newUrl)
+}
+
+/**
+ * One-time post-first-frame recovery allowance for CDN HTTP 401/403 during OTT playback.
+ * Never retries pre-first-frame 401/403, subscription/entitlement denials, or DRM errors.
+ * Tracks [inFlight] separately from [consumed] so a failed recovery resolve surfaces immediately
+ * without cascading into ordinary network retries. Call [reset] only for a new attempt or title.
+ */
+class OttAuthRecoveryState(
+    var consumed: Boolean = false,
+    var inFlight: Boolean = false,
+) {
+    fun tryConsume(classified: OttErrorClassification, hasRenderedFirstFrame: Boolean): Boolean {
+        if (consumed || inFlight || !hasRenderedFirstFrame) return false
+        if (classified.category != OttFailureCategory.HTTP_ACCESS_REFUSED) return false
+        if (classified.httpCode != 401 && classified.httpCode != 403) return false
+        consumed = true
+        inFlight = true
+        return true
+    }
+
+    /** Clears [inFlight] after its resolve finishes (or cancels) while keeping [consumed]. */
+    fun finishAttempt(): Boolean {
+        val wasInFlight = inFlight
+        inFlight = false
+        return wasInFlight
+    }
+
+    /** Returns whether a post-first-frame resolve failure may schedule an ordinary retry. */
+    fun shouldRetryPostStartFailure(recoverable: Boolean, retriesUsed: Int, maxRetries: Int = 3): Boolean {
+        if (finishAttempt()) return false
+        return recoverable && retriesUsed < maxRetries
+    }
+
+    fun reset() {
+        consumed = false
+        inFlight = false
+    }
+}
+
 /** Scopes resume state by provider + item ID so identical IDs across providers never collide. */
 fun ottResumeKey(providerId: String?, itemId: String?): String? =
     itemId?.let { "${providerId.orEmpty()}\u0000$it" }

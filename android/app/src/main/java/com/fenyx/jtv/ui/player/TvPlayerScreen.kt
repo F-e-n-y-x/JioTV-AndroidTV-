@@ -327,6 +327,7 @@ fun TvPlayerScreen(
             var autoRetriesUsed: Int = 0
             var manifestLoaded: Boolean = false
             var firstFrameRendered: Boolean = false
+            val authRecovery = com.fenyx.jtv.player.OttAuthRecoveryState()
             var retryJob: kotlinx.coroutines.Job? = null
         }
     }
@@ -366,13 +367,15 @@ fun TvPlayerScreen(
     // the DisposableEffect below releases the previous instance when that happens.
     val builtPlayer = remember(hardwareOnlyPref, tunnelingPref, bufferSecPref, fastZapPref) {
         if (ottItem != null) {
-            com.fenyx.jtv.player.JioExoPlayerFactory.create(
-                context,
-                language,
-                tunneling = tunnelingOn,
-                hardwareOnly = hardwareOnly,
-                maxBufferSec = bufferSec,
-                fastZap = false,
+            com.fenyx.jtv.player.WarmPlayer.adopt(
+                com.fenyx.jtv.player.JioExoPlayerFactory.create(
+                    context,
+                    language,
+                    tunneling = tunnelingOn,
+                    hardwareOnly = hardwareOnly,
+                    maxBufferSec = bufferSec,
+                    fastZap = false,
+                )
             )
         } else {
             // The one Home already built (with the channel the user rested on preloaded), else a new one.
@@ -406,6 +409,7 @@ fun TvPlayerScreen(
     }
     LaunchedEffect(ottKey) {
         ottResume.resetForTitle(ottKey)
+        ottSession.authRecovery.reset()
         savedOttTitleId = ottResume.titleId
         savedOttPositionMs = ottResume.positionMs
         ottSeekable = false
@@ -606,7 +610,11 @@ fun TvPlayerScreen(
                     val classified = com.fenyx.jtv.player.classifyPlaybackException(error)
                     val elapsed = (android.os.SystemClock.elapsedRealtime() - ottSession.startElapsedMs).coerceAtLeast(0L)
                     val beforeFirst = !ottSession.firstFrameRendered
-                    val shouldRetry = if (beforeFirst) {
+                    val authRecover = ottSession.authRecovery.tryConsume(
+                        classified = classified,
+                        hasRenderedFirstFrame = ottSession.firstFrameRendered,
+                    )
+                    val shouldRetry = authRecover || if (beforeFirst) {
                         !ottDeadlineExpired && com.fenyx.jtv.player.canAutoRetryOtt(
                             isRecoverable = classified.isRecoverable,
                             autoRetriesUsed = ottSession.autoRetriesUsed,
@@ -624,7 +632,9 @@ fun TvPlayerScreen(
                             )
                         } else Long.MAX_VALUE
                         if (remaining > 600L) {
-                            if (beforeFirst) {
+                            if (authRecover) {
+                                // Consumed once before scheduling; leave retryCount untouched.
+                            } else if (beforeFirst) {
                                 ottSession.autoRetriesUsed++
                                 retryCount.intValue = ottSession.autoRetriesUsed
                             } else {
@@ -633,7 +643,7 @@ fun TvPlayerScreen(
                             val failed = playingRef.value
                             ottSession.retryJob?.cancel()
                             ottSession.retryJob = scope.launch {
-                                delay(if (beforeFirst) 500L else 800L * retryCount.intValue)
+                                delay(if (beforeFirst) 500L else if (authRecover) 0L else 800L * retryCount.intValue)
                                 if (playingRef.value == failed && (!beforeFirst || !ottDeadlineExpired)) {
                                     streamRefreshTrigger++
                                 }
@@ -739,6 +749,7 @@ fun TvPlayerScreen(
         ottSession.autoRetriesUsed = 0
         ottSession.manifestLoaded = false
         ottSession.firstFrameRendered = false
+        ottSession.authRecovery.reset()
         ottDeadlineExpired = false
         retryCount.intValue = 0
         kickCount.intValue = 0
@@ -789,16 +800,21 @@ fun TvPlayerScreen(
                     startElapsedMs = ottSession.startElapsedMs,
                     nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
                 )
-                val ottRes = if (resolveTimeoutMs == null) {
-                    com.fenyx.jtv.data.OttResult.Failure(
-                        com.fenyx.jtv.data.OttError.NetworkFailure("Initial playback deadline reached")
-                    )
-                } else {
-                    com.fenyx.jtv.data.OttRepository.resolvePlayback(
-                        context,
-                        ottItem,
-                        timeoutMs = resolveTimeoutMs,
-                    )
+                val isAuthRecoveryAttempt = ottSession.authRecovery.inFlight
+                val ottRes = try {
+                    if (resolveTimeoutMs == null) {
+                        com.fenyx.jtv.data.OttResult.Failure(
+                            com.fenyx.jtv.data.OttError.NetworkFailure("Initial playback deadline reached")
+                        )
+                    } else {
+                        com.fenyx.jtv.data.OttRepository.resolvePlayback(
+                            context,
+                            ottItem,
+                            timeoutMs = resolveTimeoutMs,
+                        )
+                    }
+                } finally {
+                    if (isAuthRecoveryAttempt) ottSession.authRecovery.finishAttempt()
                 }
                 if (!ottSession.firstFrameRendered && ottDeadlineExpired) return@LaunchedEffect
                 when (ottRes) {
@@ -929,7 +945,7 @@ fun TvPlayerScreen(
                                     ottErr is com.fenyx.jtv.data.OttError.RateLimited
                                 val beforeFirst = !ottSession.firstFrameRendered
                                 if (!beforeFirst) {
-                                    if (recoverable && retryCount.intValue < 3) {
+                                    if (!isAuthRecoveryAttempt && ottSession.authRecovery.shouldRetryPostStartFailure(recoverable, retryCount.intValue)) {
                                         retryCount.intValue++
                                         val backoffMs = 800L * retryCount.intValue
                                         ottSession.retryJob?.cancel()
@@ -1206,6 +1222,7 @@ fun TvPlayerScreen(
                             kickCount.intValue++
                             audioKick++
                         }
+                        ottSession.authRecovery.inFlight -> Unit
                         retryCount.intValue < 3 -> {
                             captureOttPosition("watchdog")
                             retryCount.intValue++
@@ -1285,7 +1302,13 @@ fun TvPlayerScreen(
                             is com.fenyx.jtv.data.OttResult.Failure -> Result.failure(Exception("OTT refresh error"))
                         }
                     }
-                    res.getOrNull()?.let { com.fenyx.jtv.data.OttRepository.extractOttHdneaToken(it.streamUrl) }
+                    res.getOrNull()?.let {
+                        com.fenyx.jtv.player.acceptRefreshedOttToken(
+                            currentBaseUrl = streamBase.get(),
+                            newUrl = it.streamUrl,
+                            extractToken = com.fenyx.jtv.data.OttRepository::extractOttHdneaToken,
+                        )
+                    }
                 },
                 onTokenUpdated = { newToken ->
                     tokenHolder.set(newToken)
@@ -1497,6 +1520,7 @@ fun TvPlayerScreen(
                             ottSession.autoRetriesUsed = 0
                             ottSession.manifestLoaded = false
                             ottSession.firstFrameRendered = false
+                            ottSession.authRecovery.reset()
                             ottDeadlineExpired = false
                             ottAttemptToken++
                         } else {
@@ -1771,6 +1795,7 @@ fun TvPlayerScreen(
         ottSession.autoRetriesUsed = 0
         ottSession.manifestLoaded = false
         ottSession.firstFrameRendered = false
+        ottSession.authRecovery.reset()
         ottDeadlineExpired = false
         ottEnded = false
         playbackError = null
