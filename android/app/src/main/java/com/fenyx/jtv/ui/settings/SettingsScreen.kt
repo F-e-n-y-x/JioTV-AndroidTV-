@@ -144,7 +144,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val listState = rememberLazyListState()
     val showPip = !isTv && com.fenyx.jtv.ui.player.Pip.supported(context)
     val pipOnLeave by settingsManager.pipOnLeaveFlow.collectAsState(initial = true)
-    val autoUpdate by settingsManager.autoUpdateFlow.collectAsState(initial = false)
+    val autoUpdate by settingsManager.autoUpdateFlow.collectAsState(initial = true)
 
     // LAN sync ("Devices")
     val syncDevices by com.fenyx.jtv.sync.LanSync.devices.collectAsState()
