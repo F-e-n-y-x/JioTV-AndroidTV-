@@ -164,3 +164,6 @@ internal fun chooseLiveMode(mpd: Verdict?, hls: Verdict?): LiveModeChoice? = whe
     hls == Verdict.UNKNOWN -> LiveModeChoice(false, Remember.SESSION)
     else -> null
 }
+
+/** A live Zee-network channel plays DASH only when its HLS is definitely dead ([hls]); a slow answer keeps HLS. */
+internal fun zeeUsesDash(hasDash: Boolean, hls: Verdict): Boolean = hasDash && hls == Verdict.DEAD
