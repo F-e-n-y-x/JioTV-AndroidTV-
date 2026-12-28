@@ -39,20 +39,16 @@ object JioExoPlayerFactory {
         tunneling: Boolean = false,
         hardwareOnly: Boolean = true,
         maxBufferSec: Int = 60,
-        dialogueProcessor: androidx.media3.common.audio.AudioProcessor? = null,
         fastZap: Boolean = false,
     ): Built {
+        val dialogueProcessor = DialogueAudioProcessor()
         // Amlogic Audio Sync Fix + optional dialogue (center-channel) processor. We insert the
         // processor via DefaultAudioProcessorChain so the built-in Sonic processor (used by the live
         // speed control) is preserved.
         val sinkBuilder = DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(false)
             .setEnableAudioOutputPlaybackParameters(false)
-        if (dialogueProcessor != null) {
-            sinkBuilder.setAudioProcessorChain(
-                DefaultAudioSink.DefaultAudioProcessorChain(dialogueProcessor)
-            )
-        }
+        sinkBuilder.setAudioProcessorChain(DefaultAudioSink.DefaultAudioProcessorChain(dialogueProcessor))
         val audioSink = sinkBuilder.build()
 
         val renderersFactory = object : DefaultRenderersFactory(context) {
@@ -164,7 +160,7 @@ object JioExoPlayerFactory {
             // theoretical CPU saving isn't worth risking a steady picture on a live TV app. Revisit
             // only with an on-device A/B on the weakest TV box.
             .experimentalSetDynamicSchedulingEnabled(false)
-        if (!fastZap) return Built(playerBuilder.setTrackSelector(newTrackSelector(context)).build(), null)
+        if (!fastZap) return Built(playerBuilder.setTrackSelector(newTrackSelector(context)).build(), null, dialogueProcessor)
 
         // Fast channel switching: the preload manager builds the player so both share the playback
         // thread, load control, renderers, bandwidth meter and track-selector config; a preloaded source
@@ -181,9 +177,14 @@ object JioExoPlayerFactory {
             .setBandwidthMeter(bandwidthMeter)
             .setTrackSelectorFactory { ctx -> newTrackSelector(ctx).also { selectors.add(it) } }
         preloader = ZapPreloader(pmBuilder.build(), selectors)
-        return Built(pmBuilder.buildExoPlayer(playerBuilder), preloader)
+        return Built(pmBuilder.buildExoPlayer(playerBuilder), preloader, dialogueProcessor)
     }
 
     /** The player, and its [ZapPreloader] when fast channel switching is on. */
-    class Built(val player: ExoPlayer, val preloader: ZapPreloader?)
+    class Built(val player: ExoPlayer, val preloader: ZapPreloader?, val dialogue: DialogueAudioProcessor) {
+        /** The playing stream's newest CDN token; read on the loader threads. */
+        val token = java.util.concurrent.atomic.AtomicReference("")
+        /** Headers for the AES-128 key of the non-DRM HLS. */
+        val keyHeaders = java.util.concurrent.atomic.AtomicReference<Map<String, String>>(emptyMap())
+    }
 }
