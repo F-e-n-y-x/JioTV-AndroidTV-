@@ -184,6 +184,8 @@ fun TvPlayerScreen(
     val replayRef = rememberUpdatedState(activeReplay)
     // Last replay loaded and where it was, so a re-fetch (expired token, error) resumes in place.
     val replayResume = remember { object { var req: com.fenyx.jtv.data.CatchupRequest? = null } }
+    // The same show on the language copy that plays: replays in the chosen language, as live does.
+    var replayFeed by remember { mutableStateOf<com.fenyx.jtv.data.CatchupRequest?>(null) }
     // ── end catch-up state ──
 
     // True when the user paused (quick menu "Pause" or the Play/Pause key).
@@ -1046,9 +1048,16 @@ fun TvPlayerScreen(
             
             // Each request is capped (StreamFetchTimeoutMs): a hung request is a failed load, not a spinner.
             val result = if (cu != null) {
-                // The channel the guide entry belongs to (not a language sibling): its srno is for it.
-                fetchWithin(StreamFetchTimeoutMs) {
-                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                // The language copy's own entry for the show (ids differ per copy); without one, the copy the guide showed.
+                val feed = kotlinx.coroutines.withTimeoutOrNull(5_000) { com.fenyx.jtv.data.Catchup.onSibling(context, cu, ch) } ?: cu
+                val got = fetchWithin(StreamFetchTimeoutMs) {
+                    com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, feed.channelNumber.toString(), authData, catchup = feed.toParams())
+                }
+                if (got.isSuccess || feed == cu) { replayFeed = feed; got } else {
+                    replayFeed = cu
+                    fetchWithin(StreamFetchTimeoutMs) {
+                        com.fenyx.jtv.data.JioApiClient.getStreamUrl(context, cu.channelNumber.toString(), authData, catchup = cu.toParams())
+                    }
                 }
             } else {
                 val retrying = retryCount.intValue > 0
@@ -1352,9 +1361,9 @@ fun TvPlayerScreen(
             if (playbackError != null || exoPlayer.playbackState == Player.STATE_IDLE) continue
             val authData = settingsManager.authDataFlow.first() ?: continue
             val res = fetchWithin(StreamFetchTimeoutMs) {
-                if (cu != null) com.fenyx.jtv.data.JioApiClient.getStreamUrl(
-                    context, cu.channelNumber.toString(), authData, catchup = cu.toParams(), useCache = false
-                ) else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                if (cu != null) (replayFeed ?: cu).let { com.fenyx.jtv.data.JioApiClient.getStreamUrl(
+                    context, it.channelNumber.toString(), authData, catchup = it.toParams(), useCache = false)
+                } else com.fenyx.jtv.data.JioApiClient.getStreamUrl(
                     context, ch.channelNumber.toString(), authData, useCache = false, thirdParty = !ownStream.only
                 )
             }
@@ -2162,11 +2171,13 @@ fun TvPlayerScreen(
     val originalSound = stringResource(R.string.player_original_sound)
     val soundNFormat = stringResource(R.string.player_sound_n)
     val appLanguage = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val langChoices = remember(audioTracks, currentVariants, playingChannel, appLanguage) {
-        val pid = playingChannel?.id
+    val langChoices = remember(audioTracks, currentVariants, playingChannel, appLanguage, activeReplay, replayFeed) {
+        // In a replay: the copy that really plays, and only copies that keep replays.
+        val feedNo = if (activeReplay != null) (replayFeed ?: activeReplay).channelNumber else null
+        val pid = if (feedNo == null) playingChannel?.id else currentVariants.firstOrNull { it.channel.channelNumber == feedNo }?.channel?.id ?: playingChannel?.id
         buildLanguageChoices(
             tracks = audioTracks.mapIndexed { i, t -> StreamAudio(i, t.language, t.name, t.selected) },
-            variants = currentVariants,
+            variants = if (feedNo == null) currentVariants else currentVariants.filter { it.channel.isCatchup },
             playingId = pid,
             playingLang = currentVariants.firstOrNull { it.channel.id == pid }?.langCode,
             fallbackLabel = playingChannel?.language?.takeIf { it.isNotBlank() } ?: originalSound,
