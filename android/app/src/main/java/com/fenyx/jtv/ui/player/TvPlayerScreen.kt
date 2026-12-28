@@ -1824,7 +1824,7 @@ fun TvPlayerScreen(
         ottEnded = false
         playbackError = null
         retryCount.intValue = 0
-        kickCount.intValue = 0
+        if (ottItem != null) kickCount.intValue = 0
         zap.gaveUp = false; zap.serverErrors = 0
         if (ottItem == null) loadAttempt++ // a fresh zap deadline
         isBuffering = true

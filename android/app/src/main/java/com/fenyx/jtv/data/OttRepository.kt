@@ -2354,7 +2354,7 @@ object OttRepository {
             ?: return OttPlaybackResolution.UnknownSchema("Malformed playback JSON", "schema=non_object")
 
         val code = root.optIntVal("code", "Code", default = 200)
-        if (code == 403 || code == 401 || isSubscriptionDenialBody(rawJson)) {
+        if (code == 403 || code == 401) {
             return OttPlaybackResolution.EntitlementDenied(
                 "Active subscription required for this content",
                 if (code == 401) 401 else 403,
@@ -2380,6 +2380,11 @@ object OttRepository {
             mpdAuto
         } else {
             firstNonBlank(bitratesAuto, topResult, m3u8Auto, mpdAuto)
+        }
+
+        // Only without a stream: a reply that has one may still mention the subscription it belongs to.
+        if (chosenRawUrl == null && isSubscriptionDenialBody(rawJson)) {
+            return OttPlaybackResolution.EntitlementDenied("Active subscription required for this content", 403)
         }
 
         if (chosenRawUrl != null) {

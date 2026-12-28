@@ -1036,6 +1036,9 @@ class OttRepositoryTest {
         assertFalse(hlsOutcome.playback.hasDrm)
 
         assertTrue(OttRepository.parsePlaybackOutcome("""{"code":403,"message":"No eligible plans"}""", sampleAuth, true) is OttPlaybackResolution.EntitlementDenied)
+        assertTrue(OttRepository.parsePlaybackOutcome("""{"code":200,"message":"No active subscription"}""", sampleAuth, true) is OttPlaybackResolution.EntitlementDenied)
+        // A stream is a stream, whatever words come with it.
+        assertTrue(OttRepository.parsePlaybackOutcome("""{"code":200,"subscriptionType":"bundle","result":"https://example.cdn.jio.com/a.m3u8"}""", sampleAuth, true) is OttPlaybackResolution.DirectMedia)
         assertTrue(OttRepository.parsePlaybackOutcome("""{"code":404,"message":"Gone"}""", sampleAuth, true) is OttPlaybackResolution.ContentUnavailable)
         assertTrue(OttRepository.parsePlaybackOutcome("""{"code":415}""", sampleAuth, true) is OttPlaybackResolution.UnsupportedFormat)
         assertTrue(OttRepository.parsePlaybackOutcome("""{"code":503}""", sampleAuth, true) is OttPlaybackResolution.TransientFailure)
