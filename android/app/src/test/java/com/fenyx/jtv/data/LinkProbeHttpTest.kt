@@ -41,7 +41,10 @@ class LinkProbeHttpTest {
 
     @Test fun missingStreamIsDeadForTheChannelOnly() = runBlocking {
         val o = LinkProbe.probe("$base/gone.m3u8", emptyMap(), 3_000)
-        assertEquals(ProbeOutcome(Verdict.DEAD, 404), o)
+        assertEquals(Verdict.DEAD, o.verdict)
+        assertEquals(404, o.code)
+        assertEquals(false, o.networkError)
+        assertTrue(o.latencyMs >= 0L)
     }
 
     @Test fun manifestIsAlive() = runBlocking {

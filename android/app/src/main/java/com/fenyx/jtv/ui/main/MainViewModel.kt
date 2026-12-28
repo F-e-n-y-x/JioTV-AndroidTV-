@@ -453,13 +453,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** JioTV off: the list is the playlists alone (saved copies first, then a network check). */
+    /** JioTV off: the list is JiotvPlus(CNCVerse) (when enabled) + own playlists (saved copies first, then network). */
     private suspend fun loadPlaylistsOnly() {
         val app = getApplication<Application>()
-        val saved = com.fenyx.jtv.data.CustomPlaylist.load(app, network = false)
+        val saved = com.fenyx.jtv.data.ZeeRepository.loadCncVerseChannels(app, network = false) +
+            com.fenyx.jtv.data.CustomPlaylist.load(app, network = false)
         if (saved.isNotEmpty()) publishChannels(saved)
         _isLoading.value = saved.isEmpty()
-        publishChannels(com.fenyx.jtv.data.CustomPlaylist.load(app, network = true))
+        publishChannels(
+            com.fenyx.jtv.data.ZeeRepository.loadCncVerseChannels(app, network = true) +
+                com.fenyx.jtv.data.CustomPlaylist.load(app, network = true)
+        )
         _isLoading.value = false
     }
 
@@ -477,7 +481,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             if (force.isNotEmpty()) com.fenyx.jtv.data.CustomPlaylist.load(app, network = true, force = force)
             if (!settingsManager.jioEnabledFlow.first()) {
-                publishChannels(com.fenyx.jtv.data.CustomPlaylist.load(app, network = true))
+                publishChannels(
+                    com.fenyx.jtv.data.ZeeRepository.loadCncVerseChannels(app, network = true) +
+                        com.fenyx.jtv.data.CustomPlaylist.load(app, network = true)
+                )
                 return
             }
             val jio = _allChannels.value.filter { it.source.isEmpty() && !com.fenyx.jtv.data.CustomPlaylist.isCustom(it.channelNumber) }

@@ -170,4 +170,17 @@ class OutsideLinksTest {
         assertEquals(false, zeeUsesDash(hasDash = true, hls = Verdict.UNKNOWN))
         assertEquals(false, zeeUsesDash(hasDash = false, hls = Verdict.DEAD))
     }
+
+    @Test fun sourceLatencyPrefersMeaningfullyFasterSource() {
+        SourceLatency.clear()
+        assertFalse(SourceLatency.isFaster("cncverse", "jio"))
+        SourceLatency.record("jio", 240)
+        SourceLatency.record("cncverse", 120)
+        assertTrue(SourceLatency.isFaster("cncverse", "jio"))
+        assertFalse(SourceLatency.isFaster("jio", "cncverse"))
+        SourceLatency.record("cncverse", 220)
+        // EWMA moves toward 220: (120*7 + 220*3)/10 = 150 (still >40ms faster than 240)
+        assertEquals(150L, SourceLatency.get("cncverse"))
+        SourceLatency.clear()
+    }
 }
