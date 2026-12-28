@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Stopped while in PiP = the PiP window was closed: the player session ends (Pip.closed).
         com.fenyx.jtv.ui.player.Pip.onStop()
+        com.fenyx.jtv.player.WarmPlayer.release()
         super.onStop()
     }
 
