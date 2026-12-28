@@ -93,9 +93,13 @@
     <string name="settings_group_languages_desc">One entry per channel; pick the language while watching</string>
     <string name="settings_hide_not_in_plan">Hide channels not in my plan</string>
     <string name="settings_hide_not_in_plan_desc">Paid add-ons and channels Jio said are not included</string>
-    <string name="settings_ott">OTT catalogue</string>
-    <string name="settings_ott_on_desc">Shows the OTT tab and loads partner catalogues from Jio</string>
-    <string name="settings_ott_off_desc">Off. No OTT catalogues or network requests are loaded until turned on</string>
+    <string name="settings_ott_services">Services on your plan</string>
+    <string name="settings_ott_services_none">None found yet. Open the OTT tab once to look for them</string>
+    <string name="settings_ott_clear">Clear Continue watching</string>
+    <string name="settings_ott_clear_desc">Forgets where you stopped in each video</string>
+    <string name="settings_ott">Show the OTT tab</string>
+    <string name="settings_ott_on_desc">Films, series and sport from the services in your Jio plan</string>
+    <string name="settings_ott_off_desc">Films, series and sport from the services in your Jio plan. Off, nothing is loaded</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">Back up settings and favourites</string>

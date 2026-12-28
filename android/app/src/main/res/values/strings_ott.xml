@@ -23,6 +23,20 @@
     <string name="ott_all_content">All</string>
     <string name="ott_filter_all">All</string>
     <string name="ott_filter_chip">%1$s: %2$s</string>
+    <string name="ott_home">Home</string>
+    <string name="ott_continue">Continue watching</string>
+    <string name="ott_newest">Newest</string>
+    <string name="ott_resume">Continue</string>
+    <string name="ott_start_over">Start over</string>
+    <string name="ott_services">Services</string>
+    <string name="ott_search_hint">Type a title, team, sport or service.</string>
+    <string name="ott_search_placeholder">Search OTT videos</string>
+    <string name="ott_searching">Searching…</string>
+    <plurals name="ott_search_results">
+        <item quantity="one">%1$d video</item>
+        <item quantity="other">%1$d videos</item>
+    </plurals>
+    <string name="ott_shows">Shows</string>
     <string name="ott_more">More videos</string>
     <string name="ott_view_all">View all</string>
     <string name="ott_section_error">Could not load %1$s.</string>

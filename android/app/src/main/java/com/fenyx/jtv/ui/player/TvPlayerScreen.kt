@@ -392,7 +392,9 @@ fun TvPlayerScreen(
 
     val ottKey = ottItem?.let { com.fenyx.jtv.player.ottResumeKey(it.providerId, it.id) }
     var savedOttTitleId by rememberSaveable { mutableStateOf(ottKey) }
-    var savedOttPositionMs by rememberSaveable { mutableLongStateOf(C.TIME_UNSET) }
+    // Left halfway earlier: goes on from there.
+    var savedOttPositionMs by rememberSaveable { mutableLongStateOf(ottItem?.let { com.fenyx.jtv.data.OttHistory.positionOf(it) } ?: C.TIME_UNSET) }
+    if (ottItem != null) DisposableEffect(ottKey) { onDispose { com.fenyx.jtv.data.OttHistory.save() } }
     val ottResume = remember { com.fenyx.jtv.player.OttResumeState(savedOttTitleId, savedOttPositionMs) }
     var ottSeekable by remember { mutableStateOf(false) }
     val ottResolvedTokenState = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
@@ -400,12 +402,13 @@ fun TvPlayerScreen(
         val key = ottKey ?: return
         val curPos = exoPlayer.currentPosition
         val seekable = ottSeekable || exoPlayer.isCurrentMediaItemSeekable
-        ottResume.capture(
+        val captured = ottResume.capture(
             currentTitleId = key,
             currentPositionMs = curPos,
             isSeekable = seekable,
             hasEnded = ottEnded,
         )
+        if (captured && ottItem != null && !exoPlayer.isCurrentMediaItemLive) com.fenyx.jtv.data.OttHistory.record(ottItem, curPos, exoPlayer.duration)
         savedOttTitleId = ottResume.titleId
         savedOttPositionMs = ottResume.positionMs
     }
@@ -565,6 +568,7 @@ fun TvPlayerScreen(
                 // OTT VOD completed: pause at end and offer Replay / Back without reloading.
                 if (state == Player.STATE_ENDED && ottItem != null) {
                     ottEnded = true
+                    com.fenyx.jtv.data.OttHistory.forget(ottItem)
                     ottResume.clearPosition()
                     savedOttPositionMs = ottResume.positionMs
                     isBuffering = false

@@ -49,7 +49,10 @@ fun SearchScreen(
     viewModel: MainViewModel,
     onChannelClick: (Int, String?) -> Unit,
     onTab: ((com.fenyx.jtv.ui.main.PhoneTab) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Null while OTT is off: then it is no choice here either. */
+    ott: com.fenyx.jtv.ui.ott.OttViewModel? = null,
+    onPlayOtt: (com.fenyx.jtv.data.OttCatalogItem) -> Unit = {},
 ) {
     val c = Jtv.colors
     val isTv = Jtv.isTv
@@ -60,7 +63,9 @@ fun SearchScreen(
     // (and fallback) the player gets for GROUP_ALL_GLOBAL, so the index below points at the same channel.
     val global by viewModel.global.collectAsState()
 
-    var globalSearch by rememberSaveable { mutableStateOf(true) }
+    var scope by rememberSaveable { mutableStateOf(SearchIn.All) }
+    val inOtt = scope == SearchIn.Ott && ott != null
+    val globalSearch = scope != SearchIn.Mine
 
     val allSorted = remember(global, rawAllChannels, displayChannels) {
         global.channels.ifEmpty { (if (rawAllChannels.isNotEmpty()) rawAllChannels else displayChannels).sortedWith(com.fenyx.jtv.data.ChannelListOrder) }
@@ -158,6 +163,7 @@ fun SearchScreen(
     }
     fun speak() { runCatching { voiceLauncher.launch(voiceIntent) } }
 
+    val opened = ott?.openedInSearch?.collectAsState()?.value
     val fieldFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -167,6 +173,7 @@ fun SearchScreen(
     fun voiceJustAsked() = canSpeak && System.currentTimeMillis() - viewModel.voiceRequestAt.longValue < 3_000
     LaunchedEffect(voiceReq) { if (voiceReq != 0L && voiceJustAsked()) speak() }
     LaunchedEffect(Unit) {
+        if (opened != null) return@LaunchedEffect // back from the video it opened
         runCatching { fieldFocus.requestFocus() }
         if (voiceJustAsked()) return@LaunchedEffect
         kotlinx.coroutines.delay(50)
@@ -203,16 +210,17 @@ fun SearchScreen(
         recents.isNotEmpty() -> "w:${recents[0].id}"
         else -> favourites.firstOrNull()?.let { "f:${it.id}" }
     }
+    if (inOtt && com.fenyx.jtv.ui.ott.OttFound(ott, onPlayOtt)) return
     StagePage(modifier.then(searchKey), com.fenyx.jtv.ui.main.PhoneTab.Search, onTab, stringResource(R.string.search_title)) {
         Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) {
                 StageField(
-                    query, { query = it }, Modifier.focusRequester(fieldFocus), placeholder = stringResource(R.string.search_placeholder),
+                    query, { query = it }, Modifier.focusRequester(fieldFocus), placeholder = stringResource(if (inOtt) R.string.ott_search_placeholder else R.string.search_placeholder),
                     // "Search" on the keyboard closes it and moves to the first result.
                     keyboard = KeyboardOptions(imeAction = ImeAction.Search),
                     actions = KeyboardActions(onSearch = {
                         keyboard?.hide()
-                        if (firstKey != null) runCatching { firstResultFocus.requestFocus() }
+                        if (inOtt || firstKey != null) runCatching { firstResultFocus.requestFocus() }
                     }),
                     openKeyboard = false,
                     leading = {
@@ -224,11 +232,16 @@ fun SearchScreen(
             if (canSpeak) JtvButton(stringResource(R.string.search_speak), { speak() }, icon = ImageVector.vectorResource(R.drawable.ic_mic))
         }
         Spacer(Modifier.height(8.dp))
-        // Every channel Jio has, or only the languages chosen in Settings.
+        // Every channel Jio has, only the languages chosen in Settings, or the videos of the OTT services.
         StageChoice(
-            listOf(true to stringResource(R.string.search_scope_global), false to stringResource(R.string.search_scope_filtered)),
-            globalSearch, { globalSearch = it },
+            listOfNotNull(SearchIn.All to stringResource(R.string.search_scope_global), SearchIn.Mine to stringResource(R.string.search_scope_filtered),
+                (SearchIn.Ott to stringResource(R.string.nav_ott)).takeIf { ott != null }),
+            if (scope == SearchIn.Ott && !inOtt) SearchIn.All else scope, { scope = it },
         )
+        if (inOtt) {
+            com.fenyx.jtv.ui.ott.OttResults(ott, q, firstResultFocus, Modifier.weight(1f).fillMaxWidth())
+            return@StagePage
+        }
 
         if (q.isEmpty() && recents.isEmpty() && favourites.isEmpty()) {
             Text(stringResource(R.string.search_type_hint), style = textStyle(17.sp), color = c.t2, modifier = Modifier.padding(top = 24.dp))
@@ -285,5 +298,8 @@ fun SearchScreen(
         }
     }
 }
+
+/** Where Search looks. */
+private enum class SearchIn { All, Mine, Ott }
 
 private fun showKey(h: ShowHit) = "s:${h.channel.id}:${h.program.startMs}"

@@ -77,6 +77,11 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = true)
     val ottEnabled by settingsManager.ottEnabledFlow.collectAsState(initial = false)
     val cncVerseEnabled by settingsManager.cncVerseEnabledFlow.collectAsState(initial = true)
+    val ottWatching by com.fenyx.jtv.data.OttHistory.entries.collectAsState()
+    // What the plan opened, as the OTT page last found it.
+    val ottServices by androidx.compose.runtime.produceState(emptyList<String>(), ottEnabled, jioEnabled) {
+        value = if (ottEnabled && jioEnabled) com.fenyx.jtv.data.OttRepository.peekCachedProviders(context)?.data.orEmpty().filter { it.isBrowsable }.map { it.name } else emptyList()
+    }
     val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
@@ -285,6 +290,12 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             description = stringResource(if (ottEnabled) R.string.settings_ott_on_desc else R.string.settings_ott_off_desc)) {
             scope.launch { settingsManager.setOttEnabled(!ottEnabled) }
         })
+        if (jioEnabled && ottEnabled) {
+            add(SRow.Item("ottServices", stringResource(R.string.settings_ott_services),
+                description = ottServices.joinToString(", ").ifEmpty { stringResource(R.string.settings_ott_services_none) }) {})
+            if (ottWatching.isNotEmpty()) add(SRow.Item("ottClear", stringResource(R.string.settings_ott_clear),
+                description = stringResource(R.string.settings_ott_clear_desc)) { com.fenyx.jtv.data.OttHistory.clear() })
+        }
         add(SRow.Item("cncverse", "JiotvPlus(CNCVerse)", on = cncVerseEnabled,
             description = stringResource(R.string.playlist_kind_m3u) + ", sxcce.dpdns.org") {
             scope.launch {
@@ -707,7 +718,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "autoUpdate",
-    "jiotv", "ott", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
+    "jiotv", "ott", "ottServices", "ottClear", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private class SRow private constructor() {
@@ -728,7 +739,7 @@ private class SRow private constructor() {
 }
 
 /** Rows that do something at once, or only show a fact. */
-private val ACTS = setOf("favSave", "favRestore", "devNow", "epgRefresh", "report", "number", "refresh", "signout", "version", "update")
+private val ACTS = setOf("favSave", "favRestore", "devNow", "epgRefresh", "report", "number", "refresh", "signout", "version", "update", "ottServices", "ottClear")
 
 private class SettingsSection(val key: String, @param:androidx.annotation.StringRes val title: Int, val icon: ImageVector, vararg val rows: String)
 
@@ -736,8 +747,9 @@ private class SettingsSection(val key: String, @param:androidx.annotation.String
 private val SECTIONS = listOf(
     SettingsSection("general", R.string.settings_section_general, StageIcons.Tune, "uiMode", "theme", "accent", "appLanguage", "start", "openOnStart", "deviceType"),
     SettingsSection("channels", R.string.settings_section_channels, StageIcons.LiveTv, "categories", "channelLanguages", "channelView", "variants", "notInPlan", "epg"),
-    SettingsSection("watching", R.string.settings_section_watching, StageIcons.PlayCircle, "quality", "language", "resize", "browser", "remote", "pip"),
-    SettingsSection("playlists", R.string.playlists_section, StageIcons.PlaylistPlay, "jiotv", "ott", "cncverse", "pl_*", "plAdd", "plWeb"),
+    SettingsSection("watching", R.string.settings_section_watching, StageIcons.HighQuality, "quality", "language", "resize", "browser", "remote", "pip"),
+    SettingsSection("playlists", R.string.playlists_section, StageIcons.PlaylistPlay, "jiotv", "cncverse", "pl_*", "plAdd", "plWeb"),
+    SettingsSection("ott", R.string.nav_ott, StageIcons.PlayCircle, "ott", "ottServices", "ottClear"),
     SettingsSection("backup", R.string.settings_section_backup, StageIcons.Sync, "devPair", "dev:*", "devAuto", "devNow", "devName", "favSave", "favRestore"),
     SettingsSection("account", R.string.settings_section_account, StageIcons.AccountCircle, "number", "method", "refresh", "signout"),
     SettingsSection("advanced", R.string.settings_section_advanced, StageIcons.Build, "fastZap", "buffer", "numberWait", "plReload", "epgUrl", "epgRefresh", "hw", "tunnel"),
@@ -749,7 +761,7 @@ private val ROW_ICONS = with(StageIcons) {
         "uiMode" to ViewList, "theme" to DarkMode, "accent" to Palette, "appLanguage" to Language, "start" to Home, "openOnStart" to PowerSettingsNew, "deviceType" to Devices,
         "categories" to Category, "channelLanguages" to Translate, "channelView" to GridView, "variants" to Layers, "notInPlan" to VisibilityOff, "epg" to CalendarToday,
         "quality" to HighQuality, "language" to RecordVoiceOver, "resize" to AspectRatio, "browser" to ViewSidebar, "remote" to SettingsRemote, "pip" to PictureInPictureAlt,
-        "jiotv" to LiveTv, "ott" to PlayCircle, "cncverse" to PlaylistPlay, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
+        "jiotv" to LiveTv, "ott" to PlayCircle, "ottServices" to Category, "ottClear" to Replay, "cncverse" to PlaylistPlay, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
         "devPair" to Devices, "devAuto" to Autorenew, "devNow" to CloudSync, "devName" to Badge, "favSave" to Save, "favRestore" to Restore,
         "number" to Phone, "method" to Key, "refresh" to Refresh, "signout" to Logout,
         "fastZap" to Bolt, "buffer" to Speed, "numberWait" to Dialpad, "plReload" to Autorenew, "epgUrl" to Link, "epgRefresh" to Refresh, "hw" to Memory, "tunnel" to SwapHoriz,

@@ -23,6 +23,20 @@
     <string name="ott_all_content">सभी सामग्री</string>
     <string name="ott_filter_all">सभी</string>
     <string name="ott_filter_chip">%1$s: %2$s</string>
+    <string name="ott_home">होम</string>
+    <string name="ott_continue">देखना जारी रखें</string>
+    <string name="ott_newest">सबसे नए</string>
+    <string name="ott_resume">जारी रखें</string>
+    <string name="ott_start_over">शुरू से देखें</string>
+    <string name="ott_services">सेवाएँ</string>
+    <string name="ott_search_hint">नाम, टीम, खेल या सेवा लिखें।</string>
+    <string name="ott_search_placeholder">ओटीटी वीडियो खोजें</string>
+    <string name="ott_searching">खोज रहे हैं…</string>
+    <plurals name="ott_search_results">
+        <item quantity="one">%1$d वीडियो</item>
+        <item quantity="other">%1$d वीडियो</item>
+    </plurals>
+    <string name="ott_shows">शो</string>
     <string name="ott_more">और वीडियो</string>
     <string name="ott_view_all">सभी देखें</string>
     <string name="ott_section_error">%1$s लोड नहीं हो सका।</string>

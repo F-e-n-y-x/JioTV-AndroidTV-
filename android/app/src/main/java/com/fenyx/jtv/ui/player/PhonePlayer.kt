@@ -267,7 +267,7 @@ internal fun PhoneVideo(
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize()) {
-                // ── Top: minimise, channel (Options is in the row under the picture) ──
+                // ── Top: minimise, channel, options ──
                 Row(
                     Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -275,7 +275,8 @@ internal fun PhoneVideo(
                 ) {
                     if (act.canMinimize) OverVideoIcon(PlayerIcons.ExpandMore, stringResource(R.string.player_minimise), { act.minimize() }, iconSize = 30.dp)
                     else OverVideoIcon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back), { act.leave() })
-                    ControlsTitle(playing, 15.sp, 420.dp)
+                    Box(Modifier.weight(1f)) { ControlsTitle(playing, 15.sp, 420.dp) }
+                    OverVideoIcon(Icons.Filled.Settings, stringResource(R.string.player_options), { ui.openOptions() })
                 }
                 // ── Centre: previous · play/pause · next ──
                 CentreControls(

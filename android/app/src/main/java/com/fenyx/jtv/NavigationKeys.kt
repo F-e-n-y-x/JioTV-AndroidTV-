@@ -27,4 +27,6 @@ import kotlinx.serialization.Serializable
     val contentId: String? = null,
     val subCategoryId: String? = null,
     val clickElapsedMs: Long = 0L,
+    val contentType: String? = null,
+    val durationText: String? = null,
 ) : NavKey

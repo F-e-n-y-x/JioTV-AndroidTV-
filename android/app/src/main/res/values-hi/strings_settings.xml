@@ -93,9 +93,13 @@
     <string name="settings_group_languages_desc">हर चैनल एक बार दिखेगा; देखते समय भाषा चुनें</string>
     <string name="settings_hide_not_in_plan">जो चैनल मेरे प्लान में नहीं हैं, उन्हें छिपाएँ</string>
     <string name="settings_hide_not_in_plan_desc">पेड ऐड-ऑन और जो Jio ने प्लान में नहीं बताए</string>
-    <string name="settings_ott">ओटीटी कैटलॉग</string>
-    <string name="settings_ott_on_desc">ओटीटी टैब दिखाता है और Jio से पार्टनर कैटलॉग लोड करता है</string>
-    <string name="settings_ott_off_desc">बंद। चालू करने तक कोई ओटीटी कैटलॉग या नेटवर्क अनुरोध लोड नहीं होता</string>
+    <string name="settings_ott_services">आपके प्लान की सेवाएँ</string>
+    <string name="settings_ott_services_none">अभी कोई नहीं मिली। खोजने के लिए एक बार ओटीटी टैब खोलें</string>
+    <string name="settings_ott_clear">देखना जारी रखें सूची साफ़ करें</string>
+    <string name="settings_ott_clear_desc">हर वीडियो में आप कहाँ रुके थे, यह भुला देता है</string>
+    <string name="settings_ott">ओटीटी टैब दिखाएँ</string>
+    <string name="settings_ott_on_desc">आपके Jio प्लान की सेवाओं की फ़िल्में, सीरीज़ और खेल</string>
+    <string name="settings_ott_off_desc">आपके Jio प्लान की सेवाओं की फ़िल्में, सीरीज़ और खेल। बंद होने पर कुछ लोड नहीं होता</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">सेटिंग्स और फ़ेवरेट का बैकअप लें</string>

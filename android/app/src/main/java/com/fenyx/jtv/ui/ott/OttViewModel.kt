@@ -1011,43 +1011,54 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     private var lastAccountKey: String? = null
     private var observedFirstAccount = false
 
-    private val controller = OttController(
-        dataSource = object : OttDataSource {
-            override suspend fun fetchProviders() =
-                OttRepository.fetchProviders(appContext, forceRefresh = false)
-            override suspend fun fetchProvidersFresh() =
-                OttRepository.fetchProviders(appContext, forceRefresh = true)
-            override suspend fun fetchProviderFilters(contentProviderId: String) =
-                OttRepository.fetchProviderFilters(appContext, contentProviderId, forceRefresh = false)
-            override suspend fun fetchProviderFiltersFresh(contentProviderId: String) =
-                OttRepository.fetchProviderFilters(appContext, contentProviderId, forceRefresh = true)
-            override suspend fun fetchCatalogPage(
-                contentProviderId: String,
-                page: Int,
-                limit: Int,
-                selectedFilters: Map<String, String>,
-            ) = OttRepository.fetchCatalogPage(appContext, contentProviderId, page, limit, selectedFilters, forceRefresh = false)
-            override suspend fun fetchCatalogPageFresh(
-                contentProviderId: String,
-                page: Int,
-                limit: Int,
-                selectedFilters: Map<String, String>,
-            ) = OttRepository.fetchCatalogPage(appContext, contentProviderId, page, limit, selectedFilters, forceRefresh = true)
-            override suspend fun peekCachedProviders() = OttRepository.peekCachedProviders(appContext)
-            override suspend fun peekCachedFilters(contentProviderId: String) =
-                OttRepository.peekCachedProviderFilters(appContext, contentProviderId)
-            override suspend fun peekCachedCatalogPage(
-                contentProviderId: String,
-                page: Int,
-                limit: Int,
-                selectedFilters: Map<String, String>,
-            ) = OttRepository.peekCachedCatalogPage(appContext, contentProviderId, page, limit, selectedFilters)
-            override fun clearCache() {
-                OttRepository.clearAccountCache(appContext)
-            }
-        },
-        scope = viewModelScope,
-    )
+    private val source = object : OttDataSource {
+        override suspend fun fetchProviders() =
+            OttRepository.fetchProviders(appContext, forceRefresh = false)
+        override suspend fun fetchProvidersFresh() =
+            OttRepository.fetchProviders(appContext, forceRefresh = true)
+        override suspend fun fetchProviderFilters(contentProviderId: String) =
+            OttRepository.fetchProviderFilters(appContext, contentProviderId, forceRefresh = false)
+        override suspend fun fetchProviderFiltersFresh(contentProviderId: String) =
+            OttRepository.fetchProviderFilters(appContext, contentProviderId, forceRefresh = true)
+        override suspend fun fetchCatalogPage(
+            contentProviderId: String,
+            page: Int,
+            limit: Int,
+            selectedFilters: Map<String, String>,
+        ) = OttRepository.fetchCatalogPage(appContext, contentProviderId, page, limit, selectedFilters, forceRefresh = false)
+        override suspend fun fetchCatalogPageFresh(
+            contentProviderId: String,
+            page: Int,
+            limit: Int,
+            selectedFilters: Map<String, String>,
+        ) = OttRepository.fetchCatalogPage(appContext, contentProviderId, page, limit, selectedFilters, forceRefresh = true)
+        override suspend fun peekCachedProviders() = OttRepository.peekCachedProviders(appContext)
+        override suspend fun peekCachedFilters(contentProviderId: String) =
+            OttRepository.peekCachedProviderFilters(appContext, contentProviderId)
+        override suspend fun peekCachedCatalogPage(
+            contentProviderId: String,
+            page: Int,
+            limit: Int,
+            selectedFilters: Map<String, String>,
+        ) = OttRepository.peekCachedCatalogPage(appContext, contentProviderId, page, limit, selectedFilters)
+        override fun clearCache() {
+            OttRepository.clearAccountCache(appContext)
+        }
+    }
+    private val controller = OttController(source, viewModelScope)
+    private val shelves = OttShelves(source, viewModelScope)
+    internal val newest: StateFlow<Map<String, OttSection>> get() = shelves.newest
+    internal val batch: StateFlow<Map<String, OttShelves.Batch>> get() = shelves.batch
+    internal val searching: StateFlow<Boolean> get() = shelves.searching
+    internal fun loadNewest(providers: List<OttProvider>, retry: Boolean = false) =
+        providers.forEach { p -> p.primaryBrowsableId?.let { shelves.loadNewest(it, p.name, retry) } }
+    internal fun loadBatch(providerId: String) = shelves.loadBatch(providerId)
+    internal fun loadForSearch(providers: List<OttProvider>) = shelves.loadForSearch(providers.mapNotNull { it.primaryBrowsableId }.distinct())
+
+    /** The video opened from Search, kept while it plays so that Back returns to it. */
+    internal val openedInSearch = MutableStateFlow<OttCatalogItem?>(null)
+    /** The result to stand on again after that video. */
+    internal var searchReturn: String? = null
 
     val state: StateFlow<OttUiState> = controller.state
     val isAvailable: StateFlow<Boolean> = controller.isAvailableFlow
@@ -1073,10 +1084,12 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
                         if (accountKey == null) controller.onAccountCleared()
                     } else if (accountKey == null) {
                         lastAccountKey = null
+                        shelves.clear()
                         controller.setAccountKey(null)
                         controller.onAccountCleared()
                     } else if (accountKey != lastAccountKey) {
                         lastAccountKey = accountKey
+                        shelves.clear()
                         controller.setAccountKey(accountKey)
                         controller.onAccountChanged()
                     }

@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -90,8 +91,8 @@ import com.fenyx.jtv.ui.main.languageLabel
 // ───────────────────────── Pictures ─────────────────────────
 
 /** Channel cards and rows. Jio serves pictures only at 1080p (~250 KB): decode them small. */
-internal fun cardRequest(ctx: Context, url: String): ImageRequest =
-    ImageRequest.Builder(ctx).data(url).size(344, 194).allowRgb565(true).memoryCacheKey("card:$url").crossfade(false).build()
+internal fun cardRequest(ctx: Context, url: String, /** A poster: taller than a channel's picture. */ big: Boolean = false): ImageRequest =
+    ImageRequest.Builder(ctx).data(url).size(if (big) 420 else 344, if (big) 560 else 194).allowRgb565(true).memoryCacheKey(if (big) "poster:$url" else "card:$url").crossfade(false).build()
 
 /** The big picture. The card's copy, already in memory, shows at once until the sharp one is ready. */
 private fun heroRequest(ctx: Context, url: String): ImageRequest {
@@ -166,6 +167,8 @@ internal fun StageArt(
     fullWidth: Boolean = false,
     /** The small guide picture: titles drawn into it land right under the clock, so its whole top goes dark. */
     darkTop: Boolean = false,
+    /** Only its colours, as a ground for something else. */
+    soft: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val t = Jtv.colors.bg
@@ -175,11 +178,12 @@ internal fun StageArt(
         }
         return
     }
-    val req = remember(url) { heroRequest(ctx, url) }
+    val req = remember(url, soft) { if (soft) ImageRequest.Builder(ctx).data(url).size(16, 16).allowHardware(false).memoryCacheKey("soft:$url").crossfade(false).build() else heroRequest(ctx, url) }
     AsyncImage(
         model = req, contentDescription = null, contentScale = ContentScale.Crop,
-        modifier = modifier.drawWithContent {
+        modifier = modifier.clipToBounds().drawWithContent {
             drawContent()
+            if (soft) drawRect(Color.Black.copy(alpha = 0.35f))
             if (darkTop) drawRect(Brush.verticalGradient(0f to t, 0.55f to t.copy(alpha = 0.92f), 1f to t.copy(alpha = 0f), endY = 78.dp.toPx()), size = Size(size.width, 78.dp.toPx()))
             // The clock sits on the picture's top right corner.
             if (!fullWidth) drawRect(Brush.radialGradient(0f to Color.Black.copy(alpha = 0.72f), 0.5f to Color.Black.copy(alpha = 0.42f), 1f to Color.Transparent,

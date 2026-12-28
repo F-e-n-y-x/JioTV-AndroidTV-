@@ -1945,7 +1945,7 @@ object OttRepository {
         )
         val rawDuration = firstNonBlank(
             raw.optString("duration", "duration_min", "runtime"),
-            metaContent?.optString("duration", "duration_min", "runtime")
+            metaContent?.optString("duration", "duration_min", "runtime", "content_duration")
         )
         val parsedAudioLanguages = parseOttAudioLanguages(raw, metaContent, metaChannel)
         val rawLanguage = firstNonBlank(
@@ -1999,6 +1999,7 @@ object OttRepository {
             contentType = rawContentType,
             externalId = rawExternalId,
             audioLanguages = parsedAudioLanguages,
+            tags = metaContent?.optArray("tag")?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }?.take(6).orEmpty(),
         )
     }
 
@@ -3304,6 +3305,7 @@ object OttRepository {
                 contentRating = obj.optString("contentRating"),
                 contentType = obj.optString("contentType"),
                 audioLanguages = cachedAudio,
+                tags = obj.optArray("tags")?.mapNotNull { it as? String }.orEmpty(),
             )
         }
         return OttCatalogPage(
@@ -3353,6 +3355,12 @@ object OttRepository {
                     if (!first) append(',')
                     appendJsonStr("genres").append(':')
                     appendJsonStrArray(item.genres)
+                    first = false
+                }
+                if (item.tags.isNotEmpty()) {
+                    if (!first) append(',')
+                    appendJsonStr("tags").append(':')
+                    appendJsonStrArray(item.tags)
                     first = false
                 }
                 if (item.audioLanguages.isNotEmpty()) {

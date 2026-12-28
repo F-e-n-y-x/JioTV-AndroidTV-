@@ -41,6 +41,8 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.compose.ui.platform.LocalContext
 import com.fenyx.jtv.data.SettingsManager
+import com.fenyx.jtv.ui.ott.name
+import com.fenyx.jtv.ui.ott.part
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.login.LoginScreen
@@ -209,6 +211,13 @@ private fun Modifier.miniInsetPadding(inset: State<Dp>): Modifier = this.layout 
     layout(p.width, constraints.constrainHeight(p.height + pad)) { p.place(0, 0) }
 }
 
+/** One OTT model for the OTT tab and Search. */
+@Composable
+private fun ottVm(owner: androidx.lifecycle.ViewModelStoreOwner, key: String?): com.fenyx.jtv.ui.ott.OttViewModel = viewModel(
+    viewModelStoreOwner = owner, key = key,
+    factory = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(LocalContext.current.applicationContext as android.app.Application),
+)
+
 @Composable
 fun MainNavigation() {
     val context = LocalContext.current
@@ -224,6 +233,7 @@ fun MainNavigation() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val mainViewModel: MainViewModel = viewModel()
     val ottSessionAccountKey = authData?.let { "${it.crmid}:${it.uniqueId}:${it.userId}" }
+    androidx.compose.runtime.LaunchedEffect(ottSessionAccountKey) { com.fenyx.jtv.data.OttHistory.open(context.applicationContext, ottSessionAccountKey) }
     val ottActive = ottVisible && ottSessionAccountKey != null
     // Scoped owner so disabling OTT or switching/clearing accounts disposes OttViewModel and cancels its collectors/jobs.
     val ottVmOwner = remember(ottActive, ottSessionAccountKey) {
@@ -272,6 +282,28 @@ fun MainNavigation() {
     // minimising or expanding recomposes only the host (and TopLevel's inset), not the nav screens.
     val isTv = Jtv.isTv
     val session = rememberSaveable(saver = PlayerSessionSaver) { mutableStateOf<PlayerSession?>(null) }
+    val playOtt: (com.fenyx.jtv.data.OttCatalogItem) -> Unit = { item ->
+        if (!isTv) session.value = null
+        if (backStack.lastOrNull() !is OttPlayer) {
+            backStack.add(
+                OttPlayer(
+                    id = item.id,
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    description = item.description,
+                    imageUrl = item.imageUrl,
+                    streamType = item.streamType.wireValue,
+                    providerId = item.providerId,
+                    channelId = item.channelId,
+                    contentId = item.contentId,
+                    subCategoryId = item.subCategoryId,
+                    contentType = item.contentType,
+                    durationText = item.durationText,
+                    clickElapsedMs = android.os.SystemClock.elapsedRealtime(),
+                )
+            )
+        }
+    }
     val miniBarInset = remember {
         derivedStateOf { if (session.value?.mini == true) com.fenyx.jtv.ui.player.MiniBarHeight else 0.dp }
     }
@@ -540,7 +572,9 @@ fun MainNavigation() {
                         viewModel = mainViewModel,
                         onTab = onTab,
                         onChannelClick = { index, group -> openPlayer(index, group) },
-                        modifier = m
+                        modifier = m,
+                        ott = if (ottVisible && ottVmOwner != null) ottVm(ottVmOwner, ottSessionAccountKey) else null,
+                        onPlayOtt = playOtt,
                     )
                   }
                 }
@@ -564,36 +598,12 @@ fun MainNavigation() {
                             }
                         }
                     } else {
-                        val app = context.applicationContext as android.app.Application
-                        val ottViewModel: com.fenyx.jtv.ui.ott.OttViewModel = viewModel(
-                            viewModelStoreOwner = ottVmOwner,
-                            key = ottSessionAccountKey,
-                            factory = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.getInstance(app),
-                        )
+                        val ottViewModel = ottVm(ottVmOwner, ottSessionAccountKey)
                         TopLevel(PhoneTab.Ott, onTab) { m ->
                             com.fenyx.jtv.ui.ott.OttCatalogScreen(
                                 onTab = onTab,
                                 onBack = pop,
-                                onPlayItem = { item ->
-                                    if (!isTv) session.value = null
-                                    if (backStack.lastOrNull() !is OttPlayer) {
-                                        backStack.add(
-                                            OttPlayer(
-                                                id = item.id,
-                                                title = item.title,
-                                                subtitle = item.subtitle,
-                                                description = item.description,
-                                                imageUrl = item.imageUrl,
-                                                streamType = item.streamType.wireValue,
-                                                providerId = item.providerId,
-                                                channelId = item.channelId,
-                                                contentId = item.contentId,
-                                                subCategoryId = item.subCategoryId,
-                                                clickElapsedMs = android.os.SystemClock.elapsedRealtime(),
-                                            )
-                                        )
-                                    }
-                                },
+                                onPlayItem = playOtt,
                                 modifier = m,
                                 ottViewModel = ottViewModel,
                             )
@@ -637,13 +647,16 @@ fun MainNavigation() {
                             channelId = ottArgs.channelId,
                             contentId = ottArgs.contentId,
                             subCategoryId = ottArgs.subCategoryId,
+                            contentType = ottArgs.contentType,
+                            durationText = ottArgs.durationText,
                         )
                         val dummyChannel = com.fenyx.jtv.data.Channel(
                             id = item.id,
-                            name = item.title,
+                            name = item.name,
                             logoUrl = item.imageUrl ?: "",
-                            group = item.subtitle ?: androidx.compose.ui.res.stringResource(R.string.nav_ott),
+                            group = listOfNotNull(item.part, item.description?.takeIf { item.isClip }, item.durationText).joinToString(", ").ifEmpty { item.subtitle } ?: androidx.compose.ui.res.stringResource(R.string.nav_ott),
                             streamUrl = "",
+                            language = "",
                             isDrm = false,
                             channelNumber = 0,
                             isCatchup = false,

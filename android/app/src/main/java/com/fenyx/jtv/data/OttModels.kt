@@ -98,7 +98,12 @@ data class OttCatalogItem(
     val contentType: String? = null,
     val externalId: String? = null,
     val audioLanguages: List<OttAudioLanguage> = emptyList(),
+    /** The service's own keywords; for sports the first one is the sport. */
+    val tags: List<String> = emptyList(),
 ) {
+    /** A clip (sports, news) rather than a film or a series, which come with a real poster. */
+    val isClip: Boolean get() = contentType.equals("video", ignoreCase = true)
+
     val isDirectlyPlayable: Boolean
         get() = when (streamType) {
             OttStreamType.PROVIDER -> !channelId.isNullOrBlank()
