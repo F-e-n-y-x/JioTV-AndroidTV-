@@ -97,9 +97,9 @@
     <string name="settings_ott_services_none">None found yet. Open the OTT tab once to look for them</string>
     <string name="settings_ott_clear">Clear Continue watching</string>
     <string name="settings_ott_clear_desc">Forgets where you stopped in each video</string>
-    <string name="settings_ott">Show the OTT tab</string>
-    <string name="settings_ott_on_desc">Films, series and sport from the services in your Jio plan</string>
-    <string name="settings_ott_off_desc">Films, series and sport from the services in your Jio plan. Off, nothing is loaded</string>
+    <string name="settings_ott">OTT</string>
+    <string name="settings_ott_on_desc">Adds the OTT tab and OTT search, for the services in your Jio plan</string>
+    <string name="settings_ott_off_desc">Off. Turn on for the OTT tab and OTT search, for the services in your Jio plan</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">Back up settings and favourites</string>

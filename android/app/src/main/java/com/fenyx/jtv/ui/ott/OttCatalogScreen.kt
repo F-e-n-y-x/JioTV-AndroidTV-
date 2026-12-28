@@ -421,7 +421,7 @@ fun OttCatalogScreen(
 
 // ───────────────────────── Page ─────────────────────────
 
-/** TV, tablet and a phone held sideways (too low for the big picture: words and rows only). */
+/** TV, tablet and a phone held sideways. Too low for the big picture (that phone, a TV set to large text): rows only, but a TV always keeps its menu. */
 @Composable
 private fun OttWide(
     featured: OttCatalogItem?, provider: String?, title: String?, infoHeight: Dp,
@@ -432,7 +432,8 @@ private fun OttWide(
     val c = Jtv.colors
     val tv = Jtv.isTv
     val side = pageGutter
-    val big = LocalConfiguration.current.screenHeightDp >= 480
+    val height = LocalConfiguration.current.screenHeightDp
+    val big = height >= 480
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Beside the picture, not on it (a tablet held upright is narrow).
         val infoWidth = maxWidth * 0.366f + 8.dp - side
@@ -442,14 +443,15 @@ private fun OttWide(
             OttArt(featured, Modifier.align(Alignment.TopEnd).size(w, min(w * 9f / 16f, infoHeight + 92.dp)), PaddingValues(top = 62.dp, end = side, bottom = 24.dp))
         }
         Column(Modifier.fillMaxSize().padding(top = if (tv) 27.dp else if (big) 16.dp else 8.dp)) {
-            if (big) {
+            if (big || tv) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
                     tabs()
                     Spacer(Modifier.weight(1f))
-                    StageClock(rememberMinuteClock(), onArt = featured?.art != null)
+                    StageClock(rememberMinuteClock(), onArt = big && featured?.art != null)
                 }
-                Spacer(Modifier.height(12.dp))
-                if (title == null) Box(Modifier.fillMaxWidth().height(infoHeight).padding(horizontal = side)) {
+                Spacer(Modifier.height(if (big) 12.dp else 8.dp))
+                if (title == null && !big && height >= 400 && featured != null) OttLine(featured, Modifier.padding(horizontal = side))
+                if (title == null && big) Box(Modifier.fillMaxWidth().height(infoHeight).padding(horizontal = side)) {
                     if (featured != null) OttInfo(featured, provider, Modifier.width(min(if (tv) 290.dp else 300.dp, infoWidth)))
                 }
             }
@@ -459,6 +461,16 @@ private fun OttWide(
             Spacer(Modifier.height(4.dp))
             content(Modifier.weight(1f).fillMaxWidth())
         }
+    }
+}
+
+/** The focused video in one line, where there is no room for its picture. */
+@Composable
+private fun OttLine(item: OttCatalogItem, modifier: Modifier) {
+    val c = Jtv.colors
+    Row(modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(item.name, style = textStyle(20.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (item.facts.isNotEmpty()) Text(item.facts, style = textStyle(14.sp, FontWeight.Medium), color = c.t2, maxLines = 1, modifier = Modifier.padding(start = 16.dp))
     }
 }
 

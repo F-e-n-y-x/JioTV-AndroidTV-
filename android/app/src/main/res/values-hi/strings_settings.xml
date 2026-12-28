@@ -97,9 +97,9 @@
     <string name="settings_ott_services_none">अभी कोई नहीं मिली। खोजने के लिए एक बार ओटीटी टैब खोलें</string>
     <string name="settings_ott_clear">देखना जारी रखें सूची साफ़ करें</string>
     <string name="settings_ott_clear_desc">हर वीडियो में आप कहाँ रुके थे, यह भुला देता है</string>
-    <string name="settings_ott">ओटीटी टैब दिखाएँ</string>
-    <string name="settings_ott_on_desc">आपके Jio प्लान की सेवाओं की फ़िल्में, सीरीज़ और खेल</string>
-    <string name="settings_ott_off_desc">आपके Jio प्लान की सेवाओं की फ़िल्में, सीरीज़ और खेल। बंद होने पर कुछ लोड नहीं होता</string>
+    <string name="settings_ott">ओटीटी</string>
+    <string name="settings_ott_on_desc">आपके Jio प्लान की सेवाओं के लिए ओटीटी टैब और ओटीटी खोज जोड़ता है</string>
+    <string name="settings_ott_off_desc">बंद। अपने Jio प्लान की सेवाओं के लिए ओटीटी टैब और ओटीटी खोज चालू करें</string>
 
     <!-- Favourites backup -->
     <string name="settings_backup_save">सेटिंग्स और फ़ेवरेट का बैकअप लें</string>
