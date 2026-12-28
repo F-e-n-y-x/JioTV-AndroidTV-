@@ -50,6 +50,8 @@ class SettingsManager(private val context: Context) {
         private val CUSTOM_PLAYLIST_URL = stringPreferencesKey("custom_playlist_url")
         // The user's own playlists (JSON list of Playlist). In the backup without passwords.
         private val PLAYLISTS = stringPreferencesKey("playlists")
+        // Set when the user explicitly toggles the built-in JiotvPlus(CNCVerse) source (on by default).
+        private val CNCVERSE_ENABLED = booleanPreferencesKey("cncverse_enabled")
         // JioTV as a source: off for people who skipped setup to use only their own playlists.
         private val JIO_ENABLED = booleanPreferencesKey("jio_enabled")
         private val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
@@ -224,6 +226,16 @@ class SettingsManager(private val context: Context) {
     val epgUrlFlow: Flow<String> = context.dataStore.data.map { preferences ->
         preferences[EPG_URL] ?: "https://avkb.short.gy/epg.xml.gz"
     }.distinctUntilChanged()
+
+    val cncVerseEnabledFlow: Flow<Boolean> = context.dataStore.data.map { p ->
+        p[CNCVERSE_ENABLED] ?: true
+    }.distinctUntilChanged()
+
+    suspend fun setCncVerseEnabled(enabled: Boolean) {
+        context.dataStore.edit { s ->
+            s[CNCVERSE_ENABLED] = enabled
+        }
+    }
 
     val playlistsFlow: Flow<List<Playlist>> = context.dataStore.data.map { p ->
         Playlist.listFromJson(p[PLAYLISTS]).ifEmpty {

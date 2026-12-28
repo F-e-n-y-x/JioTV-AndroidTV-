@@ -88,6 +88,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // Playlists: JioTV as a switchable source + the user's own playlists.
     val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
     val jioEnabled by settingsManager.jioEnabledFlow.collectAsState(initial = true)
+    val cncVerseEnabled by settingsManager.cncVerseEnabledFlow.collectAsState(initial = true)
     val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
@@ -260,6 +261,13 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             scope.launch {
                 if (!jioEnabled && !signedIn) settingsManager.setSetupMode(null)
                 settingsManager.setJioEnabled(!jioEnabled)
+            }
+        })
+        add(SRow.Item("cncverse", "JiotvPlus(CNCVerse)", on = cncVerseEnabled,
+            description = stringResource(R.string.playlist_kind_m3u) + ", sxcce.dpdns.org") {
+            scope.launch {
+                settingsManager.setCncVerseEnabled(!cncVerseEnabled)
+                mainViewModel.fetchChannels()
             }
         })
         playlists.forEach { p ->
