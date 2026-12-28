@@ -3,6 +3,7 @@
 > **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.42.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
 ## New in beta 42
+- **Zee channels play again (#92).** Zee TV HD, Zee Cinema HD, &pictures HD, Zee Bangla, Zee Tamil, Zee Marathi and more showed "offline" because one of Jio's two streams for them is down. JTV now uses the other one.
 - **Channels start faster on TV.** While you rest on a channel, JTV gets it ready, so it opens in about half the time (0.6–0.8 seconds instead of 1.3–1.6, measured on an Android TV emulator). It follows Settings → **Fast channel switching**. On phones the gain is small.
 - **Programme guide for your own playlists (#82).** If a playlist names a guide, or it is an Xtream login, JTV shows what's on now and next on Home, in the player and on the Guide screen. Playlists you already added get theirs the next time they download. The guide is off by default: turn on Settings → **Programme guide** first.
 - **User-Agent for playlists (#87).** Some providers only answer certain players. Add or edit a playlist to fill in the new, optional **User-Agent** field.
