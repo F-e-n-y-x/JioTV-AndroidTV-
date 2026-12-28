@@ -59,6 +59,10 @@ internal data class OptionsModel(
     val paused: Boolean,
     val showRefresh: Boolean,
     val refreshing: Boolean,
+    /** Available stream sources for this channel ("auto", "jio", "cncverse"). */
+    val serverChoices: List<Pair<String, String>> = emptyList(),
+    val serverCurrent: String = "auto",
+    val serverLabel: String = "Auto",
 )
 
 /** Player actions the overlays can trigger. */
@@ -67,6 +71,7 @@ internal interface PlayerActions {
     /** A value from [OptionsModel.langChoices]. */
     fun pickLanguage(value: String)
     fun pickQuality(value: String)
+    fun pickServer(value: String) {}
     fun pickAspect(mode: Int)
     fun pickVoice(level: Int)
     fun toggleAutoVolume()
@@ -147,6 +152,7 @@ internal fun OptionsPanel(
             OptionsPage.Aspect -> stringResource(R.string.player_aspect)
             OptionsPage.Voice -> stringResource(R.string.player_voice_boost)
             OptionsPage.Sleep -> stringResource(R.string.player_sleep_timer)
+            OptionsPage.Server -> "Server"
         }
         JText(title, 22.sp, weight = FontWeight.Bold)
         if (channel != null) {
@@ -183,6 +189,9 @@ internal fun OptionsPanel(
                         stringResource(R.string.player_quality), qualityLabel(model.quality), rowH,
                         (if (pickable || startOver != null) Modifier else Modifier.focusRequester(first)).focusRequester(subFocus.getValue(OptionsPage.Quality)),
                     ) { open(OptionsPage.Quality) }
+                    if (model.serverChoices.size > 1) {
+                        OptionRow("Server", model.serverLabel, rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Server))) { open(OptionsPage.Server) }
+                    }
                     OptionRow(stringResource(R.string.player_aspect), aspectLabel(model.aspect), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect))) { open(OptionsPage.Aspect) }
                     OptionRow(stringResource(R.string.player_voice_boost), voiceLabel(model.voice), rowH, Modifier.focusRequester(subFocus.getValue(OptionsPage.Voice))) { open(OptionsPage.Voice) }
                     OptionRow(stringResource(R.string.player_auto_volume), onOff(model.autoVolume), rowH) { actions.toggleAutoVolume() }
@@ -211,6 +220,7 @@ internal fun OptionsPanel(
                     OptionsPage.Aspect -> ASPECT_OPTIONS.map { it.first.toString() to stringResource(it.second) } to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
                     OptionsPage.Voice -> VOICE_OPTIONS.map { it.first.toString() to stringResource(it.second) } to model.voice.toString()
                     OptionsPage.Sleep -> SLEEP_OPTIONS.map { it.toString() to sleepLabel(it) } to model.sleep.toString()
+                    OptionsPage.Server -> model.serverChoices to model.serverCurrent
                     OptionsPage.Main -> emptyList<Pair<String, String>>() to ""
                 }
                 val curIndex = choices.indexOfFirst { it.first == cur }.coerceAtLeast(0)
@@ -226,6 +236,7 @@ internal fun OptionsPanel(
                                 OptionsPage.Aspect -> actions.pickAspect(value.toInt())
                                 OptionsPage.Voice -> actions.pickVoice(value.toInt())
                                 OptionsPage.Sleep -> actions.pickSleep(value.toInt())
+                                OptionsPage.Server -> actions.pickServer(value)
                                 OptionsPage.Main -> {}
                             }
                             done()
@@ -314,6 +325,7 @@ internal fun QuickMenu(
                 OptionRow(stringResource(R.string.player_language), model.langLabel, rowH, if (isOtt) Modifier.focusRequester(first) else Modifier) { onOpenPage(OptionsPage.Language) }
             }
             OptionRow(stringResource(R.string.player_quality), qualityLabel(model.quality), rowH, if (isOtt && !hasLangChoice) Modifier.focusRequester(first) else Modifier) { onOpenPage(OptionsPage.Quality) }
+            if (model.serverChoices.size > 1) OptionRow("Server", model.serverLabel, rowH) { onOpenPage(OptionsPage.Server) }
             OptionRow(stringResource(R.string.player_aspect), aspectLabel(model.aspect), rowH) { onOpenPage(OptionsPage.Aspect) }
             OptionRow(stringResource(if (model.paused) R.string.player_play else R.string.player_pause), "", rowH) { actions.togglePause(); onClose() }
             if (!isOtt) OptionRow(stringResource(R.string.player_channel_list), "", rowH) { actions.openChannelList() }

@@ -17,9 +17,9 @@ import java.io.File
  * Settings → Automatic updates (#80), Android 12 and newer: a new version is downloaded quietly and
  * installed when JTV goes to the background (Home, TV off), so a show is never cut off.
  *
- * Android installs without asking only when JTV is the installer of record. The first update after a
- * sideload therefore asks once, right away, while JTV is on screen; after that, updates are silent.
- * The manual Update button keeps using the system installer screen ([AppUpdateManager.installApk]).
+ * On by default. Android installs without asking only when JTV is the installer of record. The first update
+ * after a sideload therefore shows the usual pop-up; its Update button ([installNow]) asks once, and after
+ * that updates are silent. With the setting off, Update opens the system installer ([AppUpdateManager.installApk]).
  */
 object AutoUpdater {
     private const val TAG = "AutoUpdater"
@@ -54,17 +54,23 @@ object AutoUpdater {
     }.getOrDefault(false)
 
     /**
-     * [apk] is downloaded. Silent next time JTV leaves the screen when possible; otherwise Android's
-     * one-time confirmation is shown now (JTV is on screen), which makes JTV the installer of record.
+     * [apk] is downloaded: installed silently next time JTV leaves the screen. Only for an
+     * [installerOfRecord]; elsewhere the Update button ([installNow]) has to be used once first.
      */
     fun install(context: Context, apk: File) {
         init(context)
-        if (installerOfRecord(context)) ready = apk else commit(context, apk, silent = false)
+        ready = apk
     }
 
-    private fun commit(context: Context, apk: File, silent: Boolean) {
-        if (!supported) return
-        try {
+    /** Installs [apk] now, after Android's question. This makes JTV the installer of record. False when it couldn't start. */
+    fun installNow(context: Context, apk: File): Boolean {
+        init(context)
+        return commit(context, apk, silent = false)
+    }
+
+    private fun commit(context: Context, apk: File, silent: Boolean): Boolean {
+        if (!supported) return false
+        return try {
             val installer = context.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setAppPackageName(context.packageName)
@@ -87,8 +93,10 @@ object AutoUpdater {
                 s.commit(pending.intentSender)
             }
             Log.d(TAG, "Update committed (silent=$silent)")
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Update install failed: ${e.javaClass.simpleName}")
+            false
         }
     }
 

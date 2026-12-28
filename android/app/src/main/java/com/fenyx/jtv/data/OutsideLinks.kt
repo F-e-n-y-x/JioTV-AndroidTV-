@@ -24,7 +24,12 @@ internal enum class Verdict {
  * One probe's result. [code] is the HTTP status (0 when there was none); [networkError] is set when the
  * host couldn't be reached at all (refused, DNS, TLS), as opposed to merely being slow.
  */
-internal data class ProbeOutcome(val verdict: Verdict, val code: Int = 0, val networkError: Boolean = false) {
+internal data class ProbeOutcome(
+    val verdict: Verdict,
+    val code: Int = 0,
+    val networkError: Boolean = false,
+    val latencyMs: Long = -1L,
+) {
     /** A relay-wide failure (5xx or unreachable) rather than one missing stream (404). */
     val blamesHost: Boolean get() = verdict == Verdict.DEAD && (networkError || code >= 500)
 
@@ -66,6 +71,7 @@ internal object LinkProbe {
         } catch (e: IllegalArgumentException) {
             return ProbeOutcome(Verdict.DEAD)
         }
+        val startedNs = System.nanoTime()
         val call = Net.client.newBuilder()
             .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .build()
@@ -74,7 +80,8 @@ internal object LinkProbe {
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resume(classifyError(e))
+                    val ms = (System.nanoTime() - startedNs) / 1_000_000L
+                    if (cont.isActive) cont.resume(classifyError(e).copy(latencyMs = ms))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -92,11 +99,39 @@ internal object LinkProbe {
                     } catch (e: IOException) {
                         classifyError(e)
                     }
-                    if (cont.isActive) cont.resume(outcome)
+                    val ms = (System.nanoTime() - startedNs) / 1_000_000L
+                    if (cont.isActive) cont.resume(outcome.copy(latencyMs = ms))
                 }
             })
         }
     }
+}
+
+/**
+ * Lightweight rolling latency tracker (EWMA) per stream source key ("jio" or relay host).
+ * Used to prefer whichever live source is responding faster for a channel.
+ */
+internal object SourceLatency {
+    private val ewmaMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun record(source: String, latencyMs: Long) {
+        if (source.isBlank() || latencyMs < 0L) return
+        val key = source.lowercase()
+        ewmaMs.compute(key) { _, prev ->
+            if (prev == null) latencyMs else (prev * 7L + latencyMs * 3L) / 10L
+        }
+    }
+
+    fun get(source: String): Long? = if (source.isBlank()) null else ewmaMs[source.lowercase()]
+
+    /** Returns true if [a] has a recorded latency meaningfully faster than [b] (by >= 40ms). */
+    fun isFaster(a: String, b: String, marginMs: Long = 40L): Boolean {
+        val la = get(a) ?: return false
+        val lb = get(b) ?: return false
+        return la + marginMs < lb
+    }
+
+    fun clear() = ewmaMs.clear()
 }
 
 /**
@@ -164,3 +199,6 @@ internal fun chooseLiveMode(mpd: Verdict?, hls: Verdict?): LiveModeChoice? = whe
     hls == Verdict.UNKNOWN -> LiveModeChoice(false, Remember.SESSION)
     else -> null
 }
+
+/** A live Zee-network channel plays DASH only when its HLS is definitely dead ([hls]); a slow answer keeps HLS. */
+internal fun zeeUsesDash(hasDash: Boolean, hls: Verdict): Boolean = hasDash && hls == Verdict.DEAD

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -40,9 +41,11 @@ object ZeeRepository {
     const val LIVE_COOKIE_URL = "https://allinonereborn2.online/jtv-fetch/jstarcookie/cookie.json"
     const val ZEE_M3U_URL = "https://raw.githubusercontent.com/rathee-ashish/zee-playlist/main/zee.m3u"
     const val SONY_M3U_URL = "https://vk-playlist.pages.dev/sony.m3u"
+    const val JIOTV_PLUS_M3U_URL = "https://sxcce.dpdns.org/jtv.m3u"
     private const val COOKIE_CACHE_FILE = "live_tokens.json"
     private const val ZEE_M3U_CACHE_FILE = "zee_playlist.m3u"
     private const val SONY_M3U_CACHE_FILE = "sony_playlist.m3u"
+    private const val JIOTV_PLUS_M3U_CACHE_FILE = "jiotvplus_playlist.m3u"
 
     data class LiveTokenInfo(
         val streamUrl: String,
@@ -50,10 +53,25 @@ object ZeeRepository {
         val expiryEpochSec: Long
     )
 
+    /** Dedicated channel-number block for unmapped CNCVerse channels so they don't collide with Jio (<4k), fallbacks (9k), or playlists (50k+/1M+). */
+    const val CNCVERSE_FIRST = 20_000
+    const val CNCVERSE_LAST = 49_999
+
+    fun isCncVerseExtra(channelNumber: Int): Boolean = channelNumber in CNCVERSE_FIRST..CNCVERSE_LAST
+
     private val liveTokensMap = ConcurrentHashMap<String, LiveTokenInfo>()
     private val zeeChannelsMap = ConcurrentHashMap<String, ZeeChannel>()
+    /** All channels from JiotvPlus (CNCVerse), indexed by normalized channel name for fast primary/backup lookup. */
+    private val cncVerseByName = ConcurrentHashMap<String, ZeeChannel>()
+    /** Known JioTV channelId -> normalized name, registered when Jio's channel list loads. */
+    private val channelNamesById = ConcurrentHashMap<String, String>()
+    /** Remembered JioTV normalized name -> (channelNumber, stbNumber), persisted so numbers stay identical with JioTV OFF. */
+    private val rememberedNumbers = ConcurrentHashMap<String, Pair<Int, Int>>()
+    @Volatile private var rememberedNumbersLoaded = false
+    private const val CHANNEL_NUMBERS_FILE = "jio_channel_numbers.tsv"
     @Volatile private var lastExpiredRefreshMs = 0L
     @Volatile private var lastAheadRefreshMs = 0L
+    @Volatile private var lastJtvPlusRefreshMs = 0L
     private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     data class ZeeChannelMeta(
@@ -695,36 +713,66 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
      * downloads both playlists and the live tokens concurrently first.
      */
     suspend fun loadZeeChannels(context: Context, network: Boolean = true): List<Channel> = withContext(Dispatchers.IO) {
-        val (zeeContent, sonyContent, tokensJson) = kotlinx.coroutines.coroutineScope {
+        val useCncVerse = runCatching { SettingsManager(context).cncVerseEnabledFlow.first() }.getOrDefault(true)
+        val (zeeContent, sonyContent, jtvPlusContent, tokensJson) = kotlinx.coroutines.coroutineScope {
             val zee = async { fetchM3uContent(context, ZEE_M3U_URL, ZEE_M3U_CACHE_FILE, EMBEDDED_M3U, network) }
             val sony = async { fetchM3uContent(context, SONY_M3U_URL, SONY_M3U_CACHE_FILE, EMBEDDED_SONY_M3U, network) }
-            val tokens = async { readLiveTokensJson(context, network) }
-            Triple(zee.await(), sony.await(), tokens.await())
-        }
-
-        val combinedChannels = mutableListOf<ZeeChannel>()
-        combinedChannels.addAll(parseM3u(zeeContent))
-        combinedChannels.addAll(parseM3u(sonyContent))
-        combinedChannels.addAll(parseM3u(EMBEDDED_SPORTS_M3U))
-
-        // Also merge any missing embedded channels from fallback M3Us so they are guaranteed present
-        val embeddedZee = parseM3u(EMBEDDED_M3U)
-        val embeddedSony = parseM3u(EMBEDDED_SONY_M3U)
-        val existingNumbers = combinedChannels.map { it.channelNumber }.toMutableSet()
-        for (ec in embeddedZee + embeddedSony) {
-            if (ec.channelNumber !in existingNumbers) {
-                combinedChannels.add(ec)
-                existingNumbers.add(ec.channelNumber)
+            val jtvPlus = async {
+                if (useCncVerse) fetchM3uContent(context, JIOTV_PLUS_M3U_URL, JIOTV_PLUS_M3U_CACHE_FILE, "", network)
+                else ""
             }
+            val tokens = async { readLiveTokensJson(context, network) }
+            listOf(zee.await(), sony.await(), jtvPlus.await(), tokens.await())
+        }.let { Quad(it[0] ?: "", it[1] ?: "", it[2] ?: "", it[3]) }
+
+        val byNumber = LinkedHashMap<Int, ZeeChannel>()
+        // Primary remote sources (Zee, Sony)
+        for (zc in parseM3u(zeeContent) + parseM3u(sonyContent)) {
+            if (zc.channelNumber !in byNumber) byNumber[zc.channelNumber] = zc
+        }
+        // JioTV Plus (CNCVerse): index ALL channels by normalized name so every matching JioTV channel
+        // can use CNCVerse as primary or backup based on latency, AND include every unmapped channel
+        // in the dedicated CNCVERSE_FIRST..CNCVERSE_LAST range so it actually shows up on Home.
+        val newCncByName = LinkedHashMap<String, ZeeChannel>()
+        if (jtvPlusContent.isNotEmpty()) {
+            val allJtvPlus = parseM3u(jtvPlusContent, knownOnly = false)
+            var nextCncId = CNCVERSE_FIRST
+            for (zc in allJtvPlus) {
+                val nkey = normalizeChannelName(zc.name)
+                if (nkey.isNotEmpty() && nkey !in newCncByName) {
+                    newCncByName[nkey] = zc
+                } else if (zc.channelNumber >= 9000) {
+                    // Duplicate entry (e.g. HLS mirror right after ClearKey MPD) for the same name.
+                    continue
+                }
+                if (zc.channelNumber < 9000) {
+                    val existing = byNumber[zc.channelNumber]
+                    if (existing == null || (isTokenExpired(existing.streamUrl, existing.cookie) && !isTokenExpired(zc.streamUrl, zc.cookie))) {
+                        byNumber[zc.channelNumber] = zc
+                    }
+                } else if (nextCncId <= CNCVERSE_LAST) {
+                    val extraNum = nextCncId++
+                    val extra = zc.copy(id = extraNum.toString(), channelNumber = extraNum)
+                    byNumber[extraNum] = extra
+                }
+            }
+        }
+        cncVerseByName.putAll(newCncByName)
+        cncVerseByName.keys.retainAll(newCncByName.keys)
+        // Embedded fallbacks (only for channels missing from all remote sources).
+        for (zc in parseM3u(EMBEDDED_SPORTS_M3U) + parseM3u(EMBEDDED_M3U) + parseM3u(EMBEDDED_SONY_M3U)) {
+            if (zc.channelNumber !in byNumber) byNumber[zc.channelNumber] = zc
         }
 
         val newMap = mutableMapOf<String, ZeeChannel>()
-        combinedChannels.forEach { zc ->
+        byNumber.values.forEach { zc ->
             newMap[zc.id] = zc
             newMap[zc.channelNumber.toString()] = zc
             newMap["zee_${zc.channelNumber}"] = zc
         }
+        // Never empty in between: a channel opened during a reload still finds its entry.
         zeeChannelsMap.putAll(newMap)
+        zeeChannelsMap.keys.retainAll(newMap.keys)
 
         applyLiveTokens(tokensJson)
 
@@ -751,6 +799,146 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         }
         channels.sortBy { it.channelNumber }
         channels
+    }
+
+    internal fun normalizeChannelName(name: String): String =
+        name.lowercase().replace(Regex("[^a-z0-9]"), "")
+
+    /** Loads remembered JioTV channel numbers from disk once. */
+    private fun ensureRememberedNumbersLoaded(context: Context) {
+        if (rememberedNumbersLoaded) return
+        rememberedNumbersLoaded = true
+        runCatching {
+            val f = File(context.filesDir, CHANNEL_NUMBERS_FILE)
+            if (!f.exists()) return
+            f.forEachLine { line ->
+                val parts = line.split('\t')
+                if (parts.size >= 2) {
+                    val key = parts[0]
+                    val chNum = parts[1].toIntOrNull() ?: return@forEachLine
+                    val stb = parts.getOrNull(2)?.toIntOrNull() ?: 0
+                    if (key.isNotEmpty() && chNum in 1 until 9000) {
+                        rememberedNumbers[key] = chNum to stb
+                    }
+                }
+            }
+        }
+    }
+
+    /** Registers Jio channel id -> name and persists (name -> channelNumber, stbNumber) for offline/JioTV-OFF numbering. */
+    fun registerChannelNames(channels: List<Channel>, context: Context? = null) {
+        var changed = false
+        for (ch in channels) {
+            if (ch.id.isBlank() || ch.name.isBlank()) continue
+            val nkey = normalizeChannelName(ch.name)
+            channelNamesById[ch.id] = nkey
+            // Only remember real JioTV channel numbers (< 9000, not playlists or CNCVerse extras).
+            if (ch.source.isEmpty() && ch.channelNumber in 1 until 9000 && nkey.isNotEmpty()) {
+                val pair = ch.channelNumber to ch.stbNumber
+                if (rememberedNumbers[nkey] != pair) {
+                    rememberedNumbers[nkey] = pair
+                    changed = true
+                }
+            }
+        }
+        if (changed && context != null) {
+            runCatching {
+                val sb = StringBuilder()
+                for ((k, v) in rememberedNumbers) {
+                    sb.append(k).append('\t').append(v.first).append('\t').append(v.second).append('\n')
+                }
+                File(context.filesDir, CHANNEL_NUMBERS_FILE).writeTextAtomically(sb.toString())
+            }
+        }
+    }
+
+    /** Returns the CNCVerse [StreamData] for any channel matching [channelId]'s registered name, or null. */
+    suspend fun getCncVerseForChannel(context: Context, channelId: String): StreamData? = withContext(Dispatchers.IO) {
+        val nkey = channelNamesById[channelId] ?: return@withContext null
+        val zc = cncVerseByName[nkey] ?: return@withContext null
+        if (isTokenExpired(zc.streamUrl, zc.cookie)) return@withContext null
+        val jwkJson = if (zc.licenseKey.isNotEmpty()) clearKeyToJwkJson(zc.licenseKey) else ""
+        val headers = mutableMapOf<String, String>()
+        if (zc.userAgent.isNotEmpty()) headers["User-Agent"] = zc.userAgent
+        if (zc.referer.isNotEmpty()) headers["Referer"] = zc.referer
+        if (zc.origin.isNotEmpty()) headers["Origin"] = zc.origin
+        if (zc.cookie.isNotEmpty()) headers["Cookie"] = zc.cookie
+        StreamData(
+            streamUrl = zc.streamUrl,
+            licenseUrl = if (jwkJson.isNotEmpty()) "jwk:$jwkJson" else "",
+            isMpd = zc.isMpd,
+            headers = headers,
+            licenseHeaders = headers,
+            via = "cncverse",
+        )
+    }
+
+    fun hasCncVerseForChannel(channelId: String): Boolean =
+        channelNamesById[channelId]?.let { cncVerseByName.containsKey(it) } == true
+
+    fun cncVerseCount(): Int = cncVerseByName.size
+
+    /**
+     * Used when JioTV is turned OFF in Settings: returns ALL unique JiotvPlus(CNCVerse) channels.
+     * Any channel previously seen in JioTV (or mapped in [CHANNEL_METADATA]) keeps its exact JioTV
+     * [Channel.channelNumber] and [Channel.stbNumber]; truly CNCVerse-only channels get [CNCVERSE_FIRST]..[CNCVERSE_LAST].
+     */
+    suspend fun loadCncVerseChannels(context: Context, network: Boolean = true): List<Channel> = withContext(Dispatchers.IO) {
+        val useCncVerse = runCatching { SettingsManager(context).cncVerseEnabledFlow.first() }.getOrDefault(true)
+        if (!useCncVerse) return@withContext emptyList()
+        ensureRememberedNumbersLoaded(context)
+        val jtvPlusContent = fetchM3uContent(context, JIOTV_PLUS_M3U_URL, JIOTV_PLUS_M3U_CACHE_FILE, "", network)
+        if (jtvPlusContent.isEmpty()) return@withContext emptyList()
+
+        val allJtvPlus = parseM3u(jtvPlusContent, knownOnly = false)
+        val seenNames = LinkedHashSet<String>()
+        val usedNumbers = HashSet<Int>()
+        val newCncByName = LinkedHashMap<String, ZeeChannel>()
+        val newMap = mutableMapOf<String, ZeeChannel>()
+        val out = mutableListOf<Channel>()
+        var nextId = CNCVERSE_FIRST
+        for (zc in allJtvPlus) {
+            val nkey = normalizeChannelName(zc.name)
+            if (nkey.isEmpty() || !seenNames.add(nkey)) continue
+            val remembered = rememberedNumbers[nkey]
+            val meta = CHANNEL_METADATA[nkey]
+            val preferredNum = meta?.channelId ?: remembered?.first
+            val num = if (preferredNum != null && preferredNum !in usedNumbers) {
+                preferredNum
+            } else {
+                while (nextId in usedNumbers && nextId <= CNCVERSE_LAST) nextId++
+                if (nextId > CNCVERSE_LAST) break
+                nextId++
+            }
+            usedNumbers.add(num)
+            val stb = meta?.stbNumber?.takeIf { it > 0 } ?: remembered?.second ?: zc.stbNumber
+            val entry = zc.copy(id = num.toString(), channelNumber = num, stbNumber = stb)
+            newCncByName[nkey] = entry
+            newMap[entry.id] = entry
+            newMap[num.toString()] = entry
+            newMap["zee_$num"] = entry
+            val jwk = if (entry.licenseKey.isNotEmpty()) clearKeyToJwkJson(entry.licenseKey) else ""
+            out.add(
+                Channel(
+                    id = entry.id,
+                    name = entry.name,
+                    logoUrl = entry.logoUrl,
+                    group = entry.group,
+                    streamUrl = entry.streamUrl,
+                    isDrm = jwk.isNotEmpty(),
+                    channelNumber = num,
+                    licenseUrl = if (jwk.isNotEmpty()) "jwk:$jwk" else null,
+                    language = entry.language,
+                    stbNumber = stb
+                )
+            )
+        }
+        out.sortBy { it.channelNumber }
+        cncVerseByName.putAll(newCncByName)
+        cncVerseByName.keys.retainAll(newCncByName.keys)
+        zeeChannelsMap.putAll(newMap)
+        zeeChannelsMap.keys.retainAll(newMap.keys)
+        out
     }
 
     fun getZeeChannel(channelId: String): ZeeChannel? {
@@ -905,7 +1093,14 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
         if (isManagedToken && !expired && !forceRefresh && now - lastAheadRefreshMs > 5 * 60_000L &&
             isTokenExpired(zc.streamUrl, zc.cookie, marginSec = 20 * 60L)) {
             lastAheadRefreshMs = now
-            background.launch { runCatching { fetchLiveTokens(context) } }
+            background.launch {
+                runCatching {
+                    fetchLiveTokens(context)
+                    // JiotvPlus links carry their own token: only a fresh playlist renews those.
+                    val renewed = zeeChannelsMap[channelId] ?: zeeChannelsMap[cleanId]
+                    if (renewed != null && isTokenExpired(renewed.streamUrl, renewed.cookie, marginSec = 20 * 60L)) reloadForTokens(context)
+                }
+            }
         }
         if (isManagedToken && (forceRefresh || (expired && now - lastExpiredRefreshMs > 60_000L))) {
             if (!forceRefresh) lastExpiredRefreshMs = now
@@ -920,6 +1115,9 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 zeeChannelsMap[zc.id] = zc
                 zeeChannelsMap[zc.channelNumber.toString()] = zc
                 zeeChannelsMap["zee_${zc.channelNumber}"] = zc
+            } else if (isTokenExpired(zc.streamUrl, zc.cookie)) {
+                reloadForTokens(context)
+                zc = zeeChannelsMap[channelId] ?: zeeChannelsMap[cleanId] ?: zc
             }
         }
 
@@ -937,6 +1135,15 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
             headers = headers,
             licenseHeaders = headers
         )
+    }
+
+    /** JiotvPlus renews its tokens inside the playlist (every ~6 h): download it again, at most every 5 minutes. */
+    private suspend fun reloadForTokens(context: Context) {
+        val now = System.currentTimeMillis()
+        if (now - lastJtvPlusRefreshMs < 5 * 60_000L) return
+        if (!runCatching { SettingsManager(context).cncVerseEnabledFlow.first() }.getOrDefault(true)) return
+        lastJtvPlusRefreshMs = now
+        loadZeeChannels(context, network = true)
     }
 
     private fun fetchM3uContent(
@@ -985,7 +1192,9 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
      * "Hindi" default language; [CustomPlaylist] assigns the numbers. [defaultUserAgent] = the playlist's
      * own User-Agent, for entries that don't name one.
      */
-    fun parseM3u(m3uContent: String, raw: Boolean = false, defaultUserAgent: String = ""): List<ZeeChannel> {
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    fun parseM3u(m3uContent: String, raw: Boolean = false, defaultUserAgent: String = "", knownOnly: Boolean = false): List<ZeeChannel> {
         val list = mutableListOf<ZeeChannel>()
         var currentId = ""
         var currentName = ""
@@ -1092,41 +1301,43 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 val keyById = currentId.lowercase().replace(Regex("[^a-z0-9]"), "")
                 val meta = if (raw) null else CHANNEL_METADATA[keyByName] ?: CHANNEL_METADATA[keyById]
 
-                val channelIdNum = meta?.channelId
-                    ?: currentId.toIntOrNull()
-                    ?: (9000 + index)
-                val finalName = meta?.cleanName ?: currentName.ifEmpty { "Channel $index" }
-                val finalGroup = meta?.group ?: currentGroupTitle.ifEmpty { "Sports" }
-                val finalLang = meta?.language ?: currentLangTag.ifEmpty { if (raw) "Other" else "Hindi" }
-                val finalStb = meta?.stbNumber ?: 0
-                val finalLogo = if (meta?.logoUrl?.isNotEmpty() == true) {
-                    meta.logoUrl
-                } else if (currentLogo.isNotEmpty() && !currentLogo.contains("sonypicturesnetworks.com")) {
-                    currentLogo
-                } else {
-                    meta?.logoUrl ?: currentLogo
-                }
+                if (!knownOnly || meta != null) {
+                    val channelIdNum = meta?.channelId
+                        ?: currentId.toIntOrNull()
+                        ?: (9000 + index)
+                    val finalName = meta?.cleanName ?: currentName.ifEmpty { "Channel $index" }
+                    val finalGroup = meta?.group ?: currentGroupTitle.ifEmpty { "Sports" }
+                    val finalLang = meta?.language ?: currentLangTag.ifEmpty { if (raw) "Other" else "Hindi" }
+                    val finalStb = meta?.stbNumber ?: 0
+                    val finalLogo = if (meta?.logoUrl?.isNotEmpty() == true) {
+                        meta.logoUrl
+                    } else if (currentLogo.isNotEmpty() && !currentLogo.contains("sonypicturesnetworks.com")) {
+                        currentLogo
+                    } else {
+                        meta?.logoUrl ?: currentLogo
+                    }
 
-                list.add(
-                    ZeeChannel(
-                        // raw: the playlist's own tvg-id / group-title / tvg-chno, for CustomPlaylist.
-                        id = if (raw) currentId else channelIdNum.toString(),
-                        name = finalName,
-                        logoUrl = finalLogo,
-                        group = if (raw) currentGroupTitle else finalGroup,
-                        channelNumber = channelIdNum,
-                        streamUrl = cleanUrl,
-                        cookie = currentCookie,
-                        userAgent = finalUserAgent,
-                        referer = finalReferer,
-                        origin = finalOrigin,
-                        licenseKey = currentLicenseKey,
-                        isMpd = currentManifestType.equals("mpd", ignoreCase = true) || cleanUrl.contains(".mpd"),
-                        language = finalLang,
-                        stbNumber = if (raw) currentChno else finalStb,
-                        licenseType = currentLicenseType,
+                    list.add(
+                        ZeeChannel(
+                            // raw: the playlist's own tvg-id / group-title / tvg-chno, for CustomPlaylist.
+                            id = if (raw) currentId else channelIdNum.toString(),
+                            name = finalName,
+                            logoUrl = finalLogo,
+                            group = if (raw) currentGroupTitle else finalGroup,
+                            channelNumber = channelIdNum,
+                            streamUrl = cleanUrl,
+                            cookie = currentCookie,
+                            userAgent = finalUserAgent,
+                            referer = finalReferer,
+                            origin = finalOrigin,
+                            licenseKey = currentLicenseKey,
+                            isMpd = currentManifestType.equals("mpd", ignoreCase = true) || cleanUrl.contains(".mpd"),
+                            language = finalLang,
+                            stbNumber = if (raw) currentChno else finalStb,
+                            licenseType = currentLicenseType,
+                        )
                     )
-                )
+                }
 
                 // Reset for next channel
                 currentId = ""
@@ -1186,6 +1397,8 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
      * one bad third-party key can't break the channel; returns "" when no pair is valid (no license).
      */
     fun clearKeyToJwkJson(clearKeyStr: String): String {
+        val trimmed = clearKeyStr.trim()
+        if (trimmed.startsWith("{") && "\"keys\"" in trimmed) return trimmed
         val flags = android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP
         val keyEntries = validClearKeyPairs(clearKeyStr).map { (kid, key) ->
             val kidB64 = android.util.Base64.encodeToString(hexToBytes(kid), flags)
