@@ -16,4 +16,17 @@ class LiveOffsetTest {
         assertEquals(LIVE_OFFSET_MS, liveOffsetMs("https://example.com/live.m3u8?from=/HLSPartner/"))
         assertEquals(LIVE_OFFSET_MS, liveOffsetMs(""))
     }
+
+    /** A server that accepts requests and never answers. */
+    @Test
+    fun `an unanswered partner request is dropped after 7 s, not 15`() {
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            val request = okhttp3.Request.Builder().url("http://127.0.0.1:${server.localPort}/bpk-tv/9XM/HLSPartner/a.ts").build()
+            val start = System.nanoTime()
+            val error = runCatching { com.fenyx.jtv.data.Net.client.newCall(request).execute().close() }.exceptionOrNull()
+            val tookMs = (System.nanoTime() - start) / 1_000_000
+            org.junit.Assert.assertTrue("$error", error is java.net.SocketTimeoutException)
+            org.junit.Assert.assertTrue("$tookMs ms", tookMs in 6_500..10_000)
+        }
+    }
 }

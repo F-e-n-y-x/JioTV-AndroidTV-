@@ -10,5 +10,12 @@ internal const val LIVE_OFFSET_MS = 20_000L
  */
 internal const val PARTNER_LIVE_OFFSET_MS = 36_000L
 
-internal fun liveOffsetMs(streamUrl: String): Long =
-    if (streamUrl.substringBefore('?').contains("/HLSPartner/", ignoreCase = true)) PARTNER_LIVE_OFFSET_MS else LIVE_OFFSET_MS
+internal fun liveOffsetMs(streamUrl: String): Long = if (isPartnerStream(streamUrl)) PARTNER_LIVE_OFFSET_MS else LIVE_OFFSET_MS
+
+/**
+ * Now and then such a request is never answered. The slowest that was took 5 s, so after this long it is dropped and
+ * asked again; the usual 15 s would use up most of the buffer.
+ */
+internal const val PARTNER_READ_TIMEOUT_MS = 7_000
+
+internal fun isPartnerStream(url: String): Boolean = url.substringBefore('?').contains("/HLSPartner/", ignoreCase = true)
