@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -815,8 +817,13 @@ internal fun OttDetails(
         val facts = listOf(provider.orEmpty(), item.facts).filter { it.isNotBlank() }.joinToString(", ")
         Text(item.name, style = textStyle(if (wide) 30.sp else 26.sp, FontWeight.Bold).copy(lineHeight = if (wide) 34.sp else 30.sp), color = c.tx)
         if (facts.isNotEmpty()) Text(facts, style = textStyle(16.sp, FontWeight.Medium), color = c.tx.copy(alpha = 0.8f))
+        // The TV's text column is narrow: buttons that don't fit go to the next line instead of being cut (#44).
+        val buttons: @Composable (@Composable RowScope.() -> Unit) -> Unit = { content ->
+            if (wide) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+            else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+        }
         val watch: @Composable () -> Unit = {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            buttons {
                 if (item.isDirectlyPlayable) RoundButton(
                     stringResource(if (starting) R.string.ott_starting else if (left != null) R.string.ott_resume else R.string.ott_watch_now), { if (!starting) { starting = true; onWatch() } },
                     Modifier.focusRequester(first).then(if (wide) Modifier else Modifier.weight(1f)), Icons.Default.PlayArrow, main = true,
