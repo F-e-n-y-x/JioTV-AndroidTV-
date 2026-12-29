@@ -2456,7 +2456,7 @@ private fun jioMediaItemBuilder(
         // buffer instead of starving the player and causing a rebuffer (the "loading").
         .setLiveConfiguration(
             MediaItem.LiveConfiguration.Builder()
-                .setTargetOffsetMs(20000)
+                .setTargetOffsetMs(com.fenyx.jtv.player.liveOffsetMs(streamData.streamUrl))
                 .build()
         )
     if (streamData.isMpd && streamData.licenseUrl.isNotEmpty() && !streamData.licenseUrl.startsWith("jwk:")) {
