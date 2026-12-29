@@ -172,7 +172,7 @@ internal class Timeshift {
             // How far the playhead is behind where playback sits when "live" (the target offset).
             val off = p.currentLiveOffset
             val target = window.liveConfiguration?.targetOffsetMs ?: C.TIME_UNSET
-            behind = if (off != C.TIME_UNSET && target != C.TIME_UNSET) off - target
+            behind = if (off != C.TIME_UNSET && target != C.TIME_UNSET) com.fenyx.jtv.player.behindLiveMs(off, target)
                      else window.defaultPositionMs - pos
         }
         behind = behind.coerceAtLeast(0L)
