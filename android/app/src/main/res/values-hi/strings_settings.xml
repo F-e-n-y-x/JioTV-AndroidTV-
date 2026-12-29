@@ -430,4 +430,5 @@
     <string name="playlist_jiotv_desc">बंद करने पर सिर्फ़ आपकी प्लेलिस्ट दिखेंगी</string>
     <string name="settings_fast_zap_long">देखते समय ऊपर और नीचे वाले चैनल पहले से तैयार रहते हैं, ताकि चैनल जल्दी बदले। ऑटो: सिर्फ़ ज़्यादा मेमोरी वाले डिवाइस पर, मोबाइल डेटा पर नहीं।</string>
     <string name="settings_open_on_start_blocked">JTV अभी अपने आप नहीं खुल सकता: अनुमति देने के लिए इसे फिर चुनें</string>
+    <string name="settings_ott_logins_desc">ओटीटी के लिए दूसरा Jio नंबर, या हर सेवा के लिए अलग नंबर इस्तेमाल करें</string>
 </resources>

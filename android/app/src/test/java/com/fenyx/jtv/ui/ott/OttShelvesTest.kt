@@ -100,4 +100,11 @@ class OttShelvesTest {
         assertEquals(list, OttHistory.after(list, v, min, 0)) // live: no length
         assertEquals(20, (1..30).fold(emptyList<OttHistory.Entry>()) { l, i -> OttHistory.after(l, clip(i), min, 10 * min) }.size)
     }
+
+    @Test
+    fun `services take turns in a mixed row`() {
+        fun v(id: String) = OttCatalogItem(id, id, null, null, null, OttStreamType.PROVIDER, "p", id, id, null)
+        val row = OttShelves.mix(listOf(listOf(v("a1"), v("a2"), v("a3")), emptyList(), listOf(v("b1"))), max = 3)
+        assertEquals(listOf("a1", "b1", "a2"), row.map { it.id })
+    }
 }

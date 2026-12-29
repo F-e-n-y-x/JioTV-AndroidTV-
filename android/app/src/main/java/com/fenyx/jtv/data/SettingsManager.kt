@@ -673,6 +673,7 @@ class SettingsManager(private val context: Context) {
         OttRepository.clearAccountCache(context)
         context.dataStore.edit { preferences ->
             preferences.remove(AUTH_MOBILE)
+            OttLogins.clear(preferences)
             preferences.remove(AUTH_SSO_TOKEN)
             preferences.remove(AUTH_AUTH_TOKEN)
             preferences.remove(AUTH_REFRESH_TOKEN)

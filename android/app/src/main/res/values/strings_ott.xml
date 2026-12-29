@@ -62,4 +62,23 @@
     <string name="ott_err_upstream_unavailable">Catalogue service temporarily unavailable (%1$d).</string>
     <string name="ott_err_network">Network error while loading catalogue.</string>
     <string name="ott_err_invalid_response">Received an unexpected catalogue response.</string>
+
+    <string name="ott_free">Free</string>
+    <string name="ott_free_videos">Free videos</string>
+    <string name="ott_logins">OTT logins</string>
+    <string name="ott_login_title">Sign in for OTT</string>
+    <string name="ott_logins_intro">Use other Jio numbers for OTT. Live TV stays on your main login.</string>
+    <string name="ott_logins_main">Main login</string>
+    <string name="ott_logins_add">Add a Jio number</string>
+    <string name="ott_logins_add_desc">Sign in with a code sent to that number</string>
+    <string name="ott_logins_no_services">No OTT services found on its plan</string>
+    <string name="ott_logins_checking">Checking its plan…</string>
+    <string name="ott_logins_expired">Signed out by Jio. Open to sign in again</string>
+    <string name="ott_logins_each">Login for each service</string>
+    <string name="ott_logins_auto">Automatic</string>
+    <string name="ott_logins_pick">Automatic uses the login whose plan has this service.</string>
+    <string name="ott_logins_check">Check its plan again</string>
+    <string name="ott_logins_again">Sign in again</string>
+    <string name="ott_logins_remove">Remove this number</string>
+    <string name="ott_logins_note">Numbers are kept on this device only.</string>
 </resources>

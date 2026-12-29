@@ -62,4 +62,23 @@
     <string name="ott_err_upstream_unavailable">कैटलॉग सेवा अस्थायी रूप से उपलब्ध नहीं है (%1$d)।</string>
     <string name="ott_err_network">कैटलॉग लोड करते समय नेटवर्क त्रुटि हुई।</string>
     <string name="ott_err_invalid_response">कैटलॉग से अनपेक्षित उत्तर मिला।</string>
+
+    <string name="ott_free">मुफ़्त</string>
+    <string name="ott_free_videos">मुफ़्त वीडियो</string>
+    <string name="ott_logins">ओटीटी लॉगिन</string>
+    <string name="ott_login_title">ओटीटी के लिए साइन इन करें</string>
+    <string name="ott_logins_intro">ओटीटी के लिए दूसरे Jio नंबर इस्तेमाल करें। लाइव टीवी आपके मुख्य लॉगिन पर ही रहता है।</string>
+    <string name="ott_logins_main">मुख्य लॉगिन</string>
+    <string name="ott_logins_add">Jio नंबर जोड़ें</string>
+    <string name="ott_logins_add_desc">उस नंबर पर भेजे गए कोड से साइन इन करें</string>
+    <string name="ott_logins_no_services">इसके प्लान में कोई ओटीटी सेवा नहीं मिली</string>
+    <string name="ott_logins_checking">इसका प्लान देख रहे हैं…</string>
+    <string name="ott_logins_expired">Jio ने साइन आउट कर दिया। फिर से साइन इन करने के लिए खोलें</string>
+    <string name="ott_logins_each">हर सेवा का लॉगिन</string>
+    <string name="ott_logins_auto">अपने आप</string>
+    <string name="ott_logins_pick">अपने आप: वही लॉगिन जिसके प्लान में यह सेवा है।</string>
+    <string name="ott_logins_check">इसका प्लान फिर से देखें</string>
+    <string name="ott_logins_again">फिर से साइन इन करें</string>
+    <string name="ott_logins_remove">यह नंबर हटाएँ</string>
+    <string name="ott_logins_note">नंबर सिर्फ़ इसी डिवाइस पर रहते हैं।</string>
 </resources>

@@ -66,12 +66,13 @@ internal class OttShelves(private val source: OttDataSource, private val scope: 
     }
 
     /** Reads every service's newest videos, deeper step by step, so results show while the rest still loads. */
-    fun loadForSearch(providerIds: List<String>) {
+    fun loadForSearch(providerIds: List<String>, /** Of these (the free ones) only the newest. */ shallow: List<String> = emptyList()) {
         if (jobs["search"]?.isActive == true) return
         jobs["search"] = scope.launch {
             _searching.value = true
             try {
                 for (pages in BATCH_PAGES..SEARCH_PAGES step BATCH_PAGES) coroutineScope { providerIds.forEach { launch { grow(it, pages) } } }
+                coroutineScope { shallow.forEach { launch { grow(it, 1) } } }
             } finally {
                 _searching.value = false
             }
@@ -117,6 +118,10 @@ internal class OttShelves(private val source: OttDataSource, private val scope: 
             return listOf(OttSection("newest", newestTitle, emptyMap(), if (whole) items else items.take(ROW), hasMore = !whole)) +
                 groups.map { (name, list) -> OttSection("group:$name", name, emptyMap(), list) }
         }
+
+        /** The newest of several services in one row, one of each in turn. */
+        fun mix(rows: List<List<OttCatalogItem>>, max: Int = NEWEST): List<OttCatalogItem> =
+            (0 until (rows.maxOfOrNull { it.size } ?: 0)).flatMap { i -> rows.mapNotNull { it.getOrNull(i) } }.distinctBy(OttController::itemKey).take(max)
 
         /** Videos with every word of [query] in their title, tournament, keywords, genres or service; titles first. */
         fun match(items: List<OttCatalogItem>, query: String, serviceOf: (OttCatalogItem) -> String?): List<OttCatalogItem> {

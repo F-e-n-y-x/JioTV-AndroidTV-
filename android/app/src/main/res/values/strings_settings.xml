@@ -430,4 +430,5 @@
     <string name="playlist_jiotv_desc">Off shows only your own playlists</string>
     <string name="settings_fast_zap_long">Gets the channels above and below ready while you watch, so Up and Down are faster. Auto: only with enough memory, and not on mobile data.</string>
     <string name="settings_open_on_start_blocked">JTV may not open by itself yet: choose this again to allow it</string>
+    <string name="settings_ott_logins_desc">Use another Jio number for OTT, or a different one for each service</string>
 </resources>

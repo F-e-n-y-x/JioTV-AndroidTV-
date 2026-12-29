@@ -23,6 +23,8 @@ data class OttProvider(
     val additionalContentProviderIds: List<String> = emptyList(),
     val candidateContentProviderIds: List<String> = emptyList(),
     val isAmbiguous: Boolean = false,
+    /** Open to every JioTV account, no plan needed ([FreeOtt]). */
+    val isFree: Boolean = false,
 ) {
     val isResolved: Boolean
         get() = !contentProviderId.isNullOrBlank()

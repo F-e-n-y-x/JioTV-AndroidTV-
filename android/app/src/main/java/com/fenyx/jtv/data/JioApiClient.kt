@@ -497,10 +497,41 @@ object JioApiClient {
         try {
             val settingsManager = com.fenyx.jtv.data.SettingsManager(context)
             val authData = settingsManager.authDataFlow.first()
-            if (authData == null || authData.ssoToken.isEmpty()) return@withContext Result.failure(Exception("No token"))
+                ?: return@withContext Result.failure(Exception("No token"))
+            requestNewTokens(authData).map { fresh ->
+                // Jio has already rotated the tokens: a cancelled caller must not lose them.
+                withContext(NonCancellable) { settingsManager.saveAuthData(fresh) }
+                true
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception in refreshToken", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * New tokens for a login kept apart from the app's own (an OTT login), always straight from Jio: refreshed, or
+     * rebuilt when its refresh token is gone. The caller saves them, one renewal per login at a time.
+     */
+    internal suspend fun renewLogin(auth: AuthData, mobile: String): Result<AuthData> = withContext(Dispatchers.IO) {
+        val refreshed = requestNewTokens(auth)
+        if (refreshed.exceptionOrNull() !is RefreshRejectedException) return@withContext refreshed
+        recoverSession(auth, mobile)?.let { Result.success(it) } ?: Result.failure(SessionExpiredException("Sign in again"))
+    }
+
+    /** Is this access token about to run out? */
+    internal fun needsRenewal(auth: AuthData): Boolean =
+        jwtExpirySec(auth.authToken).let { it > 0 && it - JioClock.nowMs() / 1000 < ACCESS_TOKEN_REFRESH_LEAD_SEC }
+
+    /** Asks Jio's refresh service for new tokens. Blocking; saves nothing. */
+    private fun requestNewTokens(authData: AuthData): Result<AuthData> {
+        try {
+            if (authData.ssoToken.isEmpty()) return Result.failure(Exception("No token"))
             if (authData.refreshToken.isEmpty()) {
                 // Older logins never stored a refreshToken; the endpoint can't work without it.
-                return@withContext Result.failure(Exception("No refresh token — sign out and sign in again to enable auto-refresh."))
+                return Result.failure(Exception("No refresh token — sign out and sign in again to enable auto-refresh."))
             }
 
             val url = URL("https://auth.media.jio.com/tokenservice/apis/v1/refreshtoken?langId=6")
@@ -538,31 +569,25 @@ object JioApiClient {
                 val newAuthToken = json.optString("authToken", "")
                 val newRefreshToken = json.optString("refreshToken", "")
                 if (newSsoToken.isNotEmpty() || newAuthToken.isNotEmpty()) {
-                    // Jio has already rotated the tokens: a cancelled caller must not lose them.
-                    withContext(NonCancellable) {
-                        settingsManager.saveAuthData(
-                            authData.copy(
-                                ssoToken = newSsoToken.ifEmpty { authData.ssoToken },
-                                authToken = newAuthToken.ifEmpty { authData.authToken },
-                                refreshToken = newRefreshToken.ifEmpty { authData.refreshToken }
-                            )
-                        )
-                    }
                     Log.d(TAG, "Token refreshed successfully")
-                    return@withContext Result.success(true)
+                    return Result.success(
+                        authData.copy(
+                            ssoToken = newSsoToken.ifEmpty { authData.ssoToken },
+                            authToken = newAuthToken.ifEmpty { authData.authToken },
+                            refreshToken = newRefreshToken.ifEmpty { authData.refreshToken }
+                        )
+                    )
                 }
             }
             val code = connection.responseCode
             val errText = readResponseBody(connection, isError = true)
             Log.e(TAG, "Refresh failed $code: $errText")
             val jioMessage = runCatching { JSONObject(errText).optString("message") }.getOrNull().orEmpty()
-            if (code in 400..499) Result.failure(RefreshRejectedException("Refresh rejected ($code): $jioMessage"))
+            return if (code in 400..499) Result.failure(RefreshRejectedException("Refresh rejected ($code): $jioMessage"))
             else Result.failure(Exception("Refresh failed with code $code"))
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Exception in refreshToken", e)
-            Result.failure(e)
+            Log.e(TAG, "Exception in requestNewTokens", e)
+            return Result.failure(e)
         }
     }
 

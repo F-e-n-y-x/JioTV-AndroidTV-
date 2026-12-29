@@ -220,7 +220,7 @@ object OttRepository {
         }
     }
 
-    private fun androidAuthCoordinator(context: Context): AuthCoordinator {
+    internal fun androidAuthCoordinator(context: Context): AuthCoordinator {
         val appContext = context.applicationContext
         return object : AuthCoordinator {
             override suspend fun currentAuth(): JioApiClient.AuthData? {
@@ -1859,6 +1859,16 @@ object OttRepository {
         )
     }
 
+    /** Some services send "&apos;" for an apostrophe. */
+    internal fun plainText(s: String): String = if ('&' !in s) s else ENTITY.replace(s) { m ->
+        when (val e = m.groupValues[1].lowercase()) {
+            "amp" -> "&"; "apos" -> "'"; "quot" -> "\""; "lt" -> "<"; "gt" -> ">"; "nbsp" -> " "
+            else -> (if (e.startsWith("#x")) e.drop(2).toIntOrNull(16) else e.drop(1).toIntOrNull())?.takeIf { it in 1..0x10FFFF }
+                ?.let { String(Character.toChars(it)) } ?: m.value
+        }
+    }
+    private val ENTITY = Regex("&(amp|apos|quot|lt|gt|nbsp|#x[0-9a-f]{1,6}|#[0-9]{1,7});", RegexOption.IGNORE_CASE)
+
     private fun mapCatalogItem(raw: Map<String, Any?>, normalizedProviderId: String): OttCatalogItem? {
         val metadata = raw.optObject("metadata")
         val metaChannel = metadata?.optObject("channel")
@@ -1981,9 +1991,9 @@ object OttRepository {
 
         return OttCatalogItem(
             id = itemId,
-            title = title,
+            title = plainText(title),
             subtitle = subtitle,
-            description = description,
+            description = description?.let(::plainText),
             imageUrl = normalizeImageUrl(rawImage),
             streamType = streamType,
             providerId = normalizedProviderId,
@@ -2138,8 +2148,43 @@ object OttRepository {
         context: Context,
         item: OttCatalogItem,
         timeoutMs: Long = RESOLUTION_ATTEMPT_TIMEOUT_MS,
-    ): OttResult<OttPlaybackResult> =
-        resolvePlayback(androidAuthCoordinator(context), defaultTransport, item, timeoutMs = timeoutMs)
+    ): OttResult<OttPlaybackResult> {
+        val end = safeElapsedMs() + timeoutMs
+        // Some services may be on another of the user's Jio numbers: the login chosen for it, else each that has it.
+        return OttLogins.playWithLogins(OttLogins.orderFor(context, item.providerId), item.providerId) { login ->
+            val left = (end - safeElapsedMs()).coerceIn(1L, timeoutMs)
+            if (login == OttLogins.MAIN) resolvePlayback(androidAuthCoordinator(context), defaultTransport, item, timeoutMs = left)
+            else resolvePlayback(OttLogins.coordinator(context, login), defaultTransport, item, timeoutMs = left, isMain = false)
+        }
+    }
+
+    /** The services on another login's plan. Jio's directory and catalogues are the same for all: read with the main login. */
+    internal suspend fun servicesOf(context: Context, login: AuthCoordinator): OttResult<List<OttProvider>> =
+        servicesOf(login, androidAuthCoordinator(context), defaultTransport, cacheDir = diskCacheDir(context))
+
+    internal suspend fun servicesOf(
+        login: AuthCoordinator, main: AuthCoordinator, transport: HttpTransport,
+        nowMs: Long = JioClock.nowMs(), cacheDir: File? = null,
+    ): OttResult<List<OttProvider>> {
+        val found = LinkedHashMap<String, OttProvider>()
+        val active = executeGetWithAuth(login, transport, ACTIVE_PLANS_URL, ::buildActivePlansHeaders)
+        if (active is OttResult.Failure) return active
+        extractProvidersFromPlansJson((active as OttResult.Success).data.body, OttEntitlementStatus.CONFIRMED_ACTIVE).forEach { mergeDiscoveredProvider(found, it) }
+        (executeGetWithAuth(login, transport, LEGACY_PLANS_URL, ::buildLegacyPlansHeaders) as? OttResult.Success)
+            ?.let { extractProvidersFromPlansJson(it.data.body, OttEntitlementStatus.PURCHASABLE_OR_LEGACY) }?.forEach { mergeDiscoveredProvider(found, it) }
+        if (found.isEmpty()) login.currentAuth()?.let { extractProvidersFromJwtToken(it.authToken) }?.forEach { mergeDiscoveredProvider(found, it) }
+        if (found.isEmpty()) return OttResult.Success(emptyList())
+        val mainAuth = main.currentAuth() ?: return OttResult.Failure(OttError.AuthExpired("Authentication required"))
+        val key = accountKeyFor(mainAuth)
+        ensureAccountScope(key, cacheDir)
+        val directory = when (val d = fetchProviderDirectory(main, transport, key, nowMs, cacheDir)) {
+            is OttResult.Failure -> return d
+            is OttResult.Success -> d.data
+        }
+        val resolved = resolveAndDeduplicateProviders(found.values.toList(), directory)
+        val all = (disambiguateAmbiguousProviders(main, transport, resolved, directory, nowMs, cacheDir) as? OttResult.Success)?.data ?: resolved
+        return OttResult.Success(all.filter { it.isBrowsable })
+    }
 
     internal suspend fun resolvePlayback(
         authCoordinator: AuthCoordinator,
@@ -2147,6 +2192,8 @@ object OttRepository {
         item: OttCatalogItem,
         nowMillis: Long = JioClock.nowMs(),
         timeoutMs: Long = RESOLUTION_ATTEMPT_TIMEOUT_MS,
+        /** False for an extra OTT login: the caches belong to the main one and stay as they are. */
+        isMain: Boolean = true,
     ): OttResult<OttPlaybackResult> {
         val reqId = "ott-${playbackReqSeq.incrementAndGet()}"
         val startMs = safeElapsedMs()
@@ -2171,10 +2218,10 @@ object OttRepository {
 
                 logPerf(reqId, "account_scope_start", startMs)
                 val accountKey = accountKeyFor(auth)
-                val gen = ensureAccountScope(accountKey)
+                val gen = if (isMain) ensureAccountScope(accountKey) else 0L
                 logPerf(reqId, "account_scope_done", startMs, "gen=$gen")
 
-                val opKey = "playback:${item.streamType.wireValue}:${item.id}:${item.channelId}:${item.contentId}"
+                val opKey = (if (isMain) "" else "$accountKey:") + "playback:${item.streamType.wireValue}:${item.id}:${item.channelId}:${item.contentId}"
                 deduplicateInFlight(gen, opKey, reqId = reqId, startMs = startMs) {
                     val sdfTime = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss", java.util.Locale.US).apply {
                         timeZone = java.util.TimeZone.getTimeZone("UTC")
@@ -2217,7 +2264,7 @@ object OttRepository {
                             OttResult.Failure(mapped)
                         }
                         is OttResult.Success -> {
-                            if (!isGenerationCurrent(accountKey, gen)) {
+                            if (isMain && !isGenerationCurrent(accountKey, gen)) {
                                 return@deduplicateInFlight OttResult.Failure(OttError.AuthExpired("Account changed"))
                             }
                             logPerf(reqId, "http_response_received", startMs, "ok=true provider=${item.providerId} code=${res.data.code}")

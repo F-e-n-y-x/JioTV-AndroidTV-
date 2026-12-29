@@ -90,7 +90,11 @@ private const val KEY_OK = "OK"
 fun LoginScreen(
     modifier: Modifier = Modifier,
     // When set, shows a "use a different sign-in method" affordance that returns to the setup chooser.
-    onChangeMethod: (() -> Unit)? = null
+    onChangeMethod: (() -> Unit)? = null,
+    /** Another login than the app's own (OTT): its title, its way back and where the sign-in goes. */
+    title: String? = null,
+    backLabel: String? = null,
+    onSignedIn: (suspend (mobile: String, auth: JioApiClient.AuthData) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -154,9 +158,10 @@ fun LoginScreen(
                 errorMessage = null
                 scope.launch {
                     val result = JioApiClient.verifyOTP(mobileNumber, otp)
+                    val authData = result.getOrNull()
+                    if (authData != null && onSignedIn != null) { onSignedIn(mobileNumber, authData); isLoading = false; return@launch }
                     isLoading = false
                     if (result.isSuccess) {
-                        val authData = result.getOrNull()
                         if (authData != null) {
                             settingsManager.setAuthMobile(mobileNumber)
                             settingsManager.saveAuthData(authData)
@@ -197,7 +202,7 @@ fun LoginScreen(
             }
 
     StageEntry(
-        stringResource(if (step == 1) R.string.login_title_number else R.string.login_title_code),
+        if (step == 1 && title != null) title else stringResource(if (step == 1) R.string.login_title_number else R.string.login_title_code),
         if (step == 1) stringResource(R.string.login_subtitle_number) else stringResource(R.string.login_subtitle_code, mobileNumber),
         modifier.then(typed), onBack = onChangeMethod,
         side = {
@@ -220,7 +225,7 @@ fun LoginScreen(
                 onSubmit, primary = true,
             )
             if (step == 2) JtvButton(stringResource(R.string.login_change_number), { step = 1; otp = ""; errorMessage = null })
-            else if (onChangeMethod != null) JtvButton(stringResource(R.string.login_other_method), onChangeMethod)
+            else if (onChangeMethod != null) JtvButton(backLabel ?: stringResource(R.string.login_other_method), onChangeMethod)
         }
     }
 }

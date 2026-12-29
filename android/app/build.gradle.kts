@@ -128,6 +128,7 @@ dependencies {
   // Local tests: jUnit, coroutines, Android runner
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.json) // Android's own is only a stub in unit tests
   testImplementation(libs.kxml2)
 
   // Instrumented tests: jUnit rules and runners

@@ -134,7 +134,7 @@
     <string name="player_err_source_down">This channel\'s source is down right now. Jio\'s own stream for it shows a different channel, so JTV won\'t play that. It comes back when the source does.</string>
     <string name="player_err_offline">This channel is offline at Jio right now.</string>
     <string name="player_err_did_not_load">This channel didn\'t load.</string>
-    <string name="player_err_ott_subscription_denied">Active subscription required to play this title.</string>
+    <string name="player_err_ott_subscription_denied">The plan of this login doesn\'t include this title. You can add another Jio number under OTT logins.</string>
     <string name="player_err_ott_content_unavailable">This title is currently unavailable.</string>
     <string name="player_err_ott_unsupported">This title isn\'t playable with the current playback response.</string>
     <string name="player_err_ott_drm_failed">Playback license could not be verified for this title.</string>

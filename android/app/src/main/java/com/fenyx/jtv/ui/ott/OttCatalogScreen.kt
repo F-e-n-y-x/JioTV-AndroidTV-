@@ -97,6 +97,7 @@ import com.fenyx.jtv.data.OttCatalogItem
 import com.fenyx.jtv.data.OttEntitlementStatus
 import com.fenyx.jtv.data.OttFilterGroup
 import com.fenyx.jtv.data.OttHistory
+import com.fenyx.jtv.data.FreeOtt
 import com.fenyx.jtv.data.OttProvider
 import com.fenyx.jtv.data.OttRepository
 import com.fenyx.jtv.theme.Jtv
@@ -105,6 +106,7 @@ import com.fenyx.jtv.ui.components.JtvProgress
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.PhoneTab
+import com.fenyx.jtv.ui.main.languageLabel
 import com.fenyx.jtv.ui.main.TvTabs
 import com.fenyx.jtv.ui.stage.NoFocusScroll
 import com.fenyx.jtv.ui.stage.PlateColor
@@ -133,6 +135,10 @@ import kotlinx.coroutines.launch
 
 /** So many of a clip service's newest videos make its rows. */
 private const val CLIPS = 120
+
+/** So many free services share the free row on Home. */
+private const val FREE_ON_HOME = 4
+private val freeLanguages = FreeOtt.allLanguages
 
 private enum class OttZone { Tabs, Words, Content }
 
@@ -198,13 +204,21 @@ fun OttCatalogScreen(
     var focusedKey by rememberSaveable { mutableStateOf(state.lastFocusedItemKey) }
     var focusedItem by remember { mutableStateOf<OttCatalogItem?>(null) }
 
-    val services = remember(state.providers) { state.services() }
-    val many = services.size > 1
+    val all = remember(state.providers) { state.services() }
+    val services = remember(all) { all.filter { !it.isFree } }
+    val free = remember(all) { all.filter { it.isFree } }
+    val many = services.size > 1 || free.isNotEmpty()
+    // Rows of services (Home, or Free: videos that need no plan), or one service's own page.
     var onHome by rememberSaveable { mutableStateOf(true) }
+    var onFree by rememberSaveable { mutableStateOf(false) }
+    var language by rememberSaveable { mutableStateOf<String?>(null) }
     val home = many && onHome
+    val freePage = home && free.isNotEmpty() && (onFree || services.isEmpty())
+    val freeShown = remember(free, language) { free.filter { language == null || FreeOtt.languageOf(it.contentProviderId) == language } }
+    var logins by rememberSaveable { mutableStateOf(false) }
     val serviceId = state.selectedProvider?.primaryBrowsableId
     val viewAll = if (home) null else state.viewAllSection
-    LaunchedEffect(home, services) { if (home) ottViewModel.loadNewest(services) }
+    LaunchedEffect(home, freePage, services, free) { if (home && !freePage) ottViewModel.loadNewest(services + free.take(FREE_ON_HOME)) }
 
     // A row with nothing in it is left out.
     val loaded = remember(state.sections) { state.sections.filter { it.status != OttSectionStatus.EMPTY } }
@@ -223,21 +237,26 @@ fun OttCatalogScreen(
         batch?.let { all -> OttShelves.rowsOf(if (kind == null) all else all.filter { it.kind == kind }, newestTitle, whole = kind != null) }.orEmpty()
     }
     val continueTitle = stringResource(R.string.ott_continue)
-    val unfinished = remember(history, home, serviceId, kind, state.selectedFilters, viewAll, continueTitle) {
-        if (viewAll != null || (!home && (kind != null || state.selectedFilters.isNotEmpty()))) null
+    val unfinished = remember(history, home, freePage, serviceId, kind, state.selectedFilters, viewAll, continueTitle) {
+        if (viewAll != null || freePage || (!home && (kind != null || state.selectedFilters.isNotEmpty()))) null
         else history.map { it.item }.filter { home || it.providerId.equals(serviceId, ignoreCase = true) }.takeIf { it.isNotEmpty() }
             ?.let { OttSection("continue", continueTitle, emptyMap(), it) }
     }
-    val sections = remember(home, services, newest, clipRows, group, loaded, unfinished) {
+    val freeTitle = stringResource(R.string.ott_free_videos)
+    val sections = remember(home, freePage, services, free, freeShown, newest, clipRows, group, loaded, unfinished) {
         val rows = when {
-            home -> services.mapNotNull { newest[it.primaryBrowsableId] }.filter { it.status != OttSectionStatus.EMPTY }
+            freePage -> freeShown.map { newest[it.primaryBrowsableId] ?: OttSection("new:${it.primaryBrowsableId}", it.name, emptyMap(), emptyList(), status = OttSectionStatus.NOT_LOADED) }
+                .filter { it.status != OttSectionStatus.EMPTY }
+            home -> services.mapNotNull { newest[it.primaryBrowsableId] }.filter { it.status != OttSectionStatus.EMPTY } +
+                listOfNotNull(OttShelves.mix(free.take(FREE_ON_HOME).mapNotNull { newest[it.primaryBrowsableId]?.items }).takeIf { it.isNotEmpty() }
+                    ?.let { OttSection("free", freeTitle, emptyMap(), it, hasMore = true) })
             clipRows.isNotEmpty() -> clipRows
             group != null && unfinished != null -> listOf(if (group.title.isBlank()) group.copy(title = newestTitle) else group)
             else -> loaded
         }
         if (unfinished != null && rows.isNotEmpty()) listOf(unfinished) + rows else rows
     }
-    val contextKey = if (home) "home" else "$serviceId ${state.selectedCategory?.key} $kind"
+    val contextKey = if (freePage) "free $language" else if (home) "home" else "$serviceId ${state.selectedCategory?.key} $kind"
     val listState = rememberSaveable(contextKey, saver = LazyListState.Saver) { if (home) LazyListState() else LazyListState(state.scrollIndex, state.scrollOffset) }
     val gridState = rememberSaveable(contextKey, viewAll?.id, saver = LazyGridState.Saver) { LazyGridState() }
     val loading = (state.isLoadingProviders && state.providers.isEmpty()) || (!home && (state.isLoadingCatalog || (clips && batch == null)))
@@ -248,7 +267,8 @@ fun OttCatalogScreen(
     val hasWords = many || state.hasWords || kinds.isNotEmpty()
     fun openService(p: OttProvider) { onHome = false; ottViewModel.closeViewAll(); ottViewModel.selectProvider(p) }
     fun openAll(s: OttSection) {
-        val p = services.firstOrNull { "new:${it.primaryBrowsableId}" == s.id }
+        if (home && s.id == "free") { language = null; onFree = true; return }
+        val p = all.firstOrNull { "new:${it.primaryBrowsableId}" == s.id }
         if (p != null) openService(p) else ottViewModel.openViewAll(if (s.id == "newest" && group != null) group else s)
     }
 
@@ -271,6 +291,15 @@ fun OttCatalogScreen(
             val at = state.sections.indexOfFirst { it.id == last }
             if (at < 0) return@collect
             state.sections.take(at + 2).firstOrNull { it.status == OttSectionStatus.NOT_LOADED }?.let { ottViewModel.ensureSectionLoaded(it.id) }
+        }
+    }
+    if (freePage) {
+        val ids = remember(sections) { sections.map { it.id } }
+        LaunchedEffect(listState, ids) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.distinctUntilChanged().collect { last ->
+                val near = ids.take(ids.indexOf(last).coerceAtLeast(0) + 3).toSet()
+                ottViewModel.loadNewest(freeShown.filter { "new:${it.primaryBrowsableId}" in near })
+            }
         }
     }
     LaunchedEffect(gridState, state.items.size, state.hasMore, state.isLoadingMore, viewAll, single != null) {
@@ -306,11 +335,12 @@ fun OttCatalogScreen(
         LaunchedEffect(hasCards) { if (hasCards && !touched && state.selectedItem == null) focusContent() }
     }
     // Another page of the tab: its word, until its videos are there.
-    var page by remember { mutableStateOf(home to serviceId) }
-    LaunchedEffect(home, serviceId) {
-        if (page == home to serviceId) return@LaunchedEffect
-        val moved = page.first != home
-        page = home to serviceId
+    var page by remember { mutableStateOf(Triple(home, freePage, serviceId)) }
+    LaunchedEffect(home, freePage, serviceId) {
+        val now = Triple(home, freePage, serviceId)
+        if (page == now) return@LaunchedEffect
+        val moved = page.first != home || page.second != freePage
+        page = now
         focusedItem = null
         if (tv && moved) repeat(3) { withFrameNanos { }; if (runCatching { wordFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect }
     }
@@ -330,6 +360,7 @@ fun OttCatalogScreen(
             viewAll != null -> ottViewModel.closeViewAll()
             tv && zone == OttZone.Content && runCatching { wordFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false) -> {}
             many && !home -> onHome = true
+            freePage && services.isNotEmpty() -> onFree = false
             tv && zone != OttZone.Tabs && runCatching { tabFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false) -> {}
             else -> onBack()
         }
@@ -345,15 +376,17 @@ fun OttCatalogScreen(
     LaunchedEffect(shownItem) { if (featured != null && shownItem != null) delay(120); featured = shownItem }
 
     val words: @Composable (Modifier, PaddingValues) -> Unit = { m, pad ->
-        if (hasWords) OttWords(state, services.takeIf { many }.orEmpty(), home, kinds, kind, wordFocus, m.onFocusChanged { if (it.hasFocus) zone = OttZone.Words }, pad,
-            onHome = { onHome = true }, onService = ::openService, onServices = { servicePanel = true }, onKind = { kind = it }, onCategory = { ottViewModel.selectCategory(it) }, onFilter = { filterPanel = it })
+        if (hasWords) OttWords(state, services.takeIf { many }.orEmpty(), many, free.isNotEmpty(), home, freePage,
+            if (freePage) freeLanguages else kinds, if (freePage) language else kind, wordFocus, m.onFocusChanged { if (it.hasFocus) zone = OttZone.Words }, pad,
+            onHome = { onFree = false; onHome = true }, onFree = { onFree = true; onHome = true }, onLogins = { logins = true },
+            onService = ::openService, onServices = { servicePanel = true }, onKind = { if (freePage) language = it else kind = it }, onCategory = { ottViewModel.selectCategory(it) }, onFilter = { filterPanel = it })
     }
     val content: @Composable (Modifier) -> Unit = { m ->
         Box(m.onFocusChanged { if (it.hasFocus) zone = OttZone.Content }) {
             val err = state.error
             when {
                 loading -> LoadingRows(stringResource(if (state.providers.isEmpty()) R.string.ott_loading_providers else R.string.ott_loading_catalogue))
-                err != null && (!home || services.isEmpty()) && state.sections.isEmpty() && state.items.isEmpty() -> formatOttError(err).let { (t, s) -> OttMessage(t, s, firstFocus) { ottViewModel.retry() } }
+                err != null && (!home || all.isEmpty()) && state.sections.isEmpty() && state.items.isEmpty() -> formatOttError(err).let { (t, s) -> OttMessage(t, s, firstFocus) { ottViewModel.retry() } }
                 state.providers.isEmpty() -> OttMessage(stringResource(R.string.ott_no_providers_title), stringResource(R.string.ott_no_providers_subtitle), firstFocus) { ottViewModel.retry() }
                 sections.isEmpty() && (home || state.items.isEmpty()) -> OttMessage(
                     if (state.unsupportedCount > 0) pluralStringResource(R.plurals.ott_no_supported_items, state.unsupportedCount, state.unsupportedCount) else stringResource(R.string.ott_no_items_title),
@@ -378,17 +411,25 @@ fun OttCatalogScreen(
                     },
                     onOpen = { s, item -> focusedSection = s.id; open(item) },
                     onAll = ::openAll,
-                    onRetry = { s -> if (home) ottViewModel.loadNewest(services, retry = true) else ottViewModel.retrySection(s.id) },
+                    onRetry = { s -> if (home) ottViewModel.loadNewest(all.filter { "new:${it.primaryBrowsableId}" == s.id }, retry = true) else ottViewModel.retrySection(s.id) },
                 )
             }
         }
     }
 
-    Box(modifier.fillMaxSize().stageGround().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
+    // Back from the logins: to the word that opened them.
+    var hadLogins by remember { mutableStateOf(false) }
+    LaunchedEffect(logins) {
+        val back = hadLogins && !logins
+        hadLogins = logins
+        if (tv && back) repeat(3) { withFrameNanos { }; if (runCatching { wordFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect }
+    }
+    if (logins) com.fenyx.jtv.ui.settings.OttLoginsScreen(modifier, null, onClose = { logins = false })
+    else Box(modifier.fillMaxSize().stageGround().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) touched = true; false }) {
         val item = state.selectedItem
         when {
             item != null -> OttDetails(
-                item, services.nameOf(item) ?: state.selectedProvider?.name,
+                item, all.nameOf(item) ?: state.selectedProvider?.name,
                 more = if (wide) emptyList() else (viewAll?.let { state.items } ?: sections.firstOrNull { it.id == focusedSection }?.items ?: gridItems).filter { it != item }.take(8), onOpen = open,
                 onWatch = { onPlayItem(item) }, onBack = { ottViewModel.closeDetails() })
             viewAll != null && !tv -> Column(Modifier.fillMaxSize().then(if (wide) Modifier else Modifier.statusBarsPadding())) {
@@ -396,20 +437,20 @@ fun OttCatalogScreen(
                 content(Modifier.weight(1f).fillMaxWidth())
             }
             wide -> OttWide(
-                featured, featured?.let(services::nameOf), title = viewAll?.let { v -> v.title.calm().ifBlank { state.selectedProvider?.name.orEmpty() } }, infoHeight = (if (tv) 206.dp else 250.dp) + if (hasWords) 0.dp else 34.dp,
+                featured, featured?.let(all::nameOf), title = viewAll?.let { v -> v.title.calm().ifBlank { state.selectedProvider?.name.orEmpty() } }, infoHeight = (if (tv) 206.dp else 250.dp) + if (hasWords) 0.dp else 34.dp,
                 tabs = { if (tv) TvTabs(PhoneTab.Ott, onTab, Modifier.onFocusChanged { if (it.hasFocus) zone = OttZone.Tabs }, selectedFocusRequester = tabFocus) },
                 words = words, content = content,
             )
             else -> StagePhoneFrame(
                 hasFeatured = featured != null, textHeight = 92.dp, canFold = sections.size > 2 || (showGrid && gridItems.size > 8), forceFold = false, tabs = words,
                 onPicture = { featured?.let(open) },
-                picture = { h -> featured?.let { PhoneFeatured(it, services.nameOf(it), h) { onPlayItem(it) } } },
+                picture = { h -> featured?.let { PhoneFeatured(it, all.nameOf(it), h) { onPlayItem(it) } } },
                 list = content,
             )
         }
     }
 
-    if (servicePanel) PickPanel(stringResource(R.string.ott_services), services.map { it to it.name }, services.firstOrNull { it.isSame(state.selectedProvider) }, { servicePanel = false }) {
+    if (servicePanel) PickPanel(stringResource(R.string.ott_services), (if (state.selectedProvider?.isFree == true) free else services).map { it to it.name }, all.firstOrNull { it.isSame(state.selectedProvider) }, { servicePanel = false }) {
         servicePanel = false
         openService(it)
     }
@@ -532,17 +573,19 @@ private val OttUiState.hasWords get() = categoryTabs.count { it.key != null } > 
  */
 @Composable
 private fun OttWords(
-    state: OttUiState, services: List<OttProvider>, home: Boolean, kinds: List<String>, kind: String?,
+    state: OttUiState, services: List<OttProvider>, many: Boolean, hasFree: Boolean, home: Boolean, freePage: Boolean, kinds: List<String>, kind: String?,
     selectedFocus: FocusRequester, modifier: Modifier, contentPadding: PaddingValues,
-    onHome: () -> Unit, onService: (OttProvider) -> Unit, onServices: () -> Unit, onKind: (String?) -> Unit,
+    onHome: () -> Unit, onFree: () -> Unit, onLogins: () -> Unit, onService: (OttProvider) -> Unit, onServices: () -> Unit, onKind: (String?) -> Unit,
     onCategory: (OttCategoryTab) -> Unit, onFilter: (OttFilterGroup) -> Unit,
 ) {
     val categories = remember(state.categoryTabs, home) { if (home || state.categoryTabs.count { it.key != null } < 2) emptyList() else state.categoryTabs.sortedBy { it.key != null } }
     val filters = remember(state.filters, home) { if (home) emptyList() else state.filters.filter { it.values.size > 1 } }
     val all = stringResource(R.string.ott_filter_all)
-    val before = if (services.isEmpty()) 0 else 2
+    // On Free with nothing on the plan there is no Home: only the languages.
+    val showHome = many && !(freePage && services.isEmpty())
+    val before = if (showHome) 2 else 0
     val current = when {
-        home -> 0
+        home && !freePage -> 0
         categories.isNotEmpty() -> before + categories.indexOfFirst { it.key == state.selectedCategory?.key }.coerceAtLeast(0)
         kinds.isNotEmpty() -> before + kinds.indexOf(kind) + 1
         else -> (before - 1).coerceAtLeast(0)
@@ -554,17 +597,19 @@ private fun OttWords(
             .focusGroup(),
         state = rememberLazyListState(), contentPadding = contentPadding, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (services.isNotEmpty()) item(key = "home") { WordTab(stringResource(R.string.ott_home), home, onHome, Modifier.at(0)) }
-        if (home) itemsIndexed(services, key = { _, p -> "p:${p.primaryBrowsableId}" }) { _, p -> WordTab(p.name, false, { onService(p) }) }
-        else if (services.isNotEmpty()) item(key = "service") {
+        if (showHome) item(key = "home") { WordTab(stringResource(R.string.ott_home), home && !freePage, onHome, Modifier.at(0)) }
+        if (home && !freePage) itemsIndexed(services, key = { _, p -> "p:${p.primaryBrowsableId}" }) { _, p -> WordTab(p.name, false, { onService(p) }) }
+        if (home && hasFree && showHome) item(key = "free") { WordTab(stringResource(R.string.ott_free), freePage, onFree) }
+        if (!home && many) item(key = "service") {
             WordTab(state.selectedProvider?.name.orEmpty(), true, onServices, Modifier.padding(horizontal = 4.dp).at(1), outlined = true)
         }
         itemsIndexed(categories, key = { _, t -> "c:${t.filterName}:${t.key}" }) { i, t ->
             WordTab(if (t.key == null) stringResource(R.string.ott_all_content) else t.name, t.key == state.selectedCategory?.key, { onCategory(t) }, Modifier.at(before + i))
         }
         if (categories.isEmpty() && kinds.isNotEmpty()) itemsIndexed(listOf(null) + kinds, key = { _, k -> "k:$k" }) { i, k ->
-            WordTab(k ?: all, k == kind, { onKind(k) }, Modifier.at(before + i))
+            WordTab(if (k == null) all else if (freePage) languageLabel(k) else k, k == kind, { onKind(k) }, Modifier.at(before + i))
         }
+        if (home) item(key = "logins") { WordTab(stringResource(R.string.ott_logins), false, onLogins, Modifier.padding(start = 4.dp), outlined = true) }
         itemsIndexed(filters, key = { _, f -> "f:${f.filterName}" }) { i, f ->
             val picked = f.values.firstOrNull { it.key == state.selectedFilters[f.filterName] }?.label
             WordTab(stringResource(R.string.ott_filter_chip, f.label, picked ?: all), picked != null, { onFilter(f) },
@@ -636,7 +681,7 @@ private fun OttRow(
     val tv = Jtv.isTv
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = if (tv) 28.dp else 44.dp).padding(start = side, end = side - TabInset), verticalAlignment = Alignment.CenterVertically) {
-            Text(section.title.calm(), style = textStyle(17.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (section.id.startsWith("new:")) section.title else section.title.calm(), style = textStyle(17.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             // On a TV this stands at the end of the row, where the remote gets to it.
             if (!tv && section.hasMore) WordTab(stringResource(R.string.ott_view_all), false, onAll, size = 15.sp)
         }

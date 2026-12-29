@@ -125,7 +125,7 @@
     <string name="player_err_source_down">इस चैनल का स्रोत अभी बंद है। Jio की अपनी स्ट्रीम पर कोई दूसरा चैनल आता है, इसलिए JTV उसे नहीं चलाएगा। स्रोत लौटते ही यह चैनल फिर चलेगा।</string>
     <string name="player_err_offline">यह चैनल अभी Jio पर बंद है।</string>
     <string name="player_err_did_not_load">यह चैनल नहीं चला।</string>
-    <string name="player_err_ott_subscription_denied">यह टाइटल चलाने के लिए सक्रिय सब्सक्रिप्शन ज़रूरी है।</string>
+    <string name="player_err_ott_subscription_denied">इस लॉगिन के प्लान में यह टाइटल नहीं है। आप ओटीटी लॉगिन में दूसरा Jio नंबर जोड़ सकते हैं।</string>
     <string name="player_err_ott_content_unavailable">यह टाइटल अभी उपलब्ध नहीं है।</string>
     <string name="player_err_ott_unsupported">मौजूदा प्लेबैक रिस्पॉन्स के साथ यह टाइटल नहीं चल सकता।</string>
     <string name="player_err_ott_drm_failed">इस टाइटल के लिए प्लेबैक लाइसेंस सत्यापित नहीं हो सका।</string>

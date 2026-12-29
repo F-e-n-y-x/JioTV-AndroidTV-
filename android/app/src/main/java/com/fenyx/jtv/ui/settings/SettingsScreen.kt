@@ -79,8 +79,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val cncVerseEnabled by settingsManager.cncVerseEnabledFlow.collectAsState(initial = true)
     val ottWatching by com.fenyx.jtv.data.OttHistory.entries.collectAsState()
     // What the plan opened, as the OTT page last found it.
-    val ottServices by androidx.compose.runtime.produceState(emptyList<String>(), ottEnabled, jioEnabled) {
-        value = if (ottEnabled && jioEnabled) com.fenyx.jtv.data.OttRepository.peekCachedProviders(context)?.data.orEmpty().filter { it.isBrowsable }.map { it.name } else emptyList()
+    val ottLogins by remember { com.fenyx.jtv.data.OttLogins.flow(context) }.collectAsState(initial = com.fenyx.jtv.data.OttLogins.State())
+    val ottServices by androidx.compose.runtime.produceState(emptyList<String>(), ottEnabled, jioEnabled, ottLogins) {
+        value = if (ottEnabled && jioEnabled) com.fenyx.jtv.data.OttLogins.merge(com.fenyx.jtv.data.OttRepository.peekCachedProviders(context)?.data.orEmpty().filter { it.isBrowsable }, ottLogins.logins).map { it.name } else emptyList()
     }
     val signedIn = settingsManager.authDataFlow.collectAsState(initial = null).value != null
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
@@ -130,6 +131,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val showRemote = remoteButtonsAvailable()
     val remoteMap by settingsManager.remoteKeyMapFlow.collectAsState(initial = com.fenyx.jtv.data.RemoteKeys.Default)
     var remoteScreen by rememberSaveable { mutableStateOf(false) }
+    var ottLoginsScreen by rememberSaveable { mutableStateOf(false) }
     var categoriesScreen by rememberSaveable { mutableStateOf(false) }
     var languagesScreen by rememberSaveable { mutableStateOf(false) }
     val categoryGroups by mainViewModel.groups.collectAsState()
@@ -293,6 +295,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         if (jioEnabled && ottEnabled) {
             add(SRow.Item("ottServices", stringResource(R.string.settings_ott_services),
                 description = ottServices.joinToString(", ").ifEmpty { stringResource(R.string.settings_ott_services_none) }) {})
+            add(SRow.Item("ottLogin", stringResource(R.string.ott_logins), value = if (ottLogins.logins.isEmpty()) stringResource(R.string.ott_logins_main) else (ottLogins.logins.size + 1).toString(),
+                description = stringResource(R.string.settings_ott_logins_desc)) { ottLoginsScreen = true })
             if (ottWatching.isNotEmpty()) add(SRow.Item("ottClear", stringResource(R.string.settings_ott_clear),
                 description = stringResource(R.string.settings_ott_clear_desc)) { com.fenyx.jtv.data.OttHistory.clear() })
         }
@@ -450,7 +454,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // A page opened from a row (Categories, languages, remote): coming back lands on that row.
     var backTo by remember { mutableStateOf<String?>(null) }
     val rowFocus = remember { HashMap<String, FocusRequester>() }
-    val subPage = categoriesScreen || languagesScreen || remoteScreen
+    val subPage = categoriesScreen || languagesScreen || remoteScreen || ottLoginsScreen
     LaunchedEffect(backTo, subPage) {
         val key = backTo ?: return@LaunchedEffect
         if (subPage || !isTv) return@LaunchedEffect
@@ -464,6 +468,10 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     }
     if (languagesScreen) {
         ChannelLanguagesScreen(modifier, mainViewModel, onTab, onClose = { languagesScreen = false; backTo = "channelLanguages" })
+        return
+    }
+    if (ottLoginsScreen) {
+        OttLoginsScreen(modifier, onTab, onClose = { ottLoginsScreen = false; backTo = "ottLogin" })
         return
     }
     if (remoteScreen) {
@@ -718,7 +726,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "autoUpdate",
-    "jiotv", "ott", "ottServices", "ottClear", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
+    "jiotv", "ott", "ottServices", "ottLogin", "ottClear", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
 private class SRow private constructor() {
@@ -749,7 +757,7 @@ private val SECTIONS = listOf(
     SettingsSection("channels", R.string.settings_section_channels, StageIcons.LiveTv, "categories", "channelLanguages", "channelView", "variants", "notInPlan", "epg"),
     SettingsSection("watching", R.string.settings_section_watching, StageIcons.HighQuality, "quality", "language", "resize", "browser", "remote", "pip"),
     SettingsSection("playlists", R.string.playlists_section, StageIcons.PlaylistPlay, "jiotv", "cncverse", "pl_*", "plAdd", "plWeb"),
-    SettingsSection("ott", R.string.nav_ott, StageIcons.PlayCircle, "ott", "ottServices", "ottClear"),
+    SettingsSection("ott", R.string.nav_ott, StageIcons.PlayCircle, "ott", "ottServices", "ottLogin", "ottClear"),
     SettingsSection("backup", R.string.settings_section_backup, StageIcons.Sync, "devPair", "dev:*", "devAuto", "devNow", "devName", "favSave", "favRestore"),
     SettingsSection("account", R.string.settings_section_account, StageIcons.AccountCircle, "number", "method", "refresh", "signout"),
     SettingsSection("advanced", R.string.settings_section_advanced, StageIcons.Build, "fastZap", "buffer", "numberWait", "plReload", "epgUrl", "epgRefresh", "hw", "tunnel"),
@@ -761,7 +769,7 @@ private val ROW_ICONS = with(StageIcons) {
         "uiMode" to ViewList, "theme" to DarkMode, "accent" to Palette, "appLanguage" to Language, "start" to Home, "openOnStart" to PowerSettingsNew, "deviceType" to Devices,
         "categories" to Category, "channelLanguages" to Translate, "channelView" to GridView, "variants" to Layers, "notInPlan" to VisibilityOff, "epg" to CalendarToday,
         "quality" to HighQuality, "language" to RecordVoiceOver, "resize" to AspectRatio, "browser" to ViewSidebar, "remote" to SettingsRemote, "pip" to PictureInPictureAlt,
-        "jiotv" to LiveTv, "ott" to PlayCircle, "ottServices" to Category, "ottClear" to Replay, "cncverse" to PlaylistPlay, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
+        "jiotv" to LiveTv, "ott" to PlayCircle, "ottServices" to Category, "ottLogin" to Key, "ottClear" to Replay, "cncverse" to PlaylistPlay, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
         "devPair" to Devices, "devAuto" to Autorenew, "devNow" to CloudSync, "devName" to Badge, "favSave" to Save, "favRestore" to Restore,
         "number" to Phone, "method" to Key, "refresh" to Refresh, "signout" to Logout,
         "fastZap" to Bolt, "buffer" to Speed, "numberWait" to Dialpad, "plReload" to Autorenew, "epgUrl" to Link, "epgRefresh" to Refresh, "hw" to Memory, "tunnel" to SwapHoriz,

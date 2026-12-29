@@ -8,6 +8,8 @@ import com.fenyx.jtv.data.OttCatalogItem
 import com.fenyx.jtv.data.OttCatalogPage
 import com.fenyx.jtv.data.OttError
 import com.fenyx.jtv.data.OttFilterGroup
+import com.fenyx.jtv.data.FreeOtt
+import com.fenyx.jtv.data.OttLogins
 import com.fenyx.jtv.data.OttProvider
 import com.fenyx.jtv.data.OttRepository
 import com.fenyx.jtv.data.OttResult
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -1011,11 +1015,17 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     private var lastAccountKey: String? = null
     private var observedFirstAccount = false
 
+    /** The main login's services, the other OTT logins' and the free ones. */
+    private suspend fun everything(main: List<OttProvider>) = OttLogins.merge(main, OttLogins.flow(appContext).first().logins) + FreeOtt.providers
+    private suspend fun withAll(r: OttResult<List<OttProvider>>) = if (r is OttResult.Success) r.copy(data = everything(r.data)) else r
+
     private val source = object : OttDataSource {
-        override suspend fun fetchProviders() =
-            OttRepository.fetchProviders(appContext, forceRefresh = false)
-        override suspend fun fetchProvidersFresh() =
-            OttRepository.fetchProviders(appContext, forceRefresh = true)
+        override suspend fun fetchProviders() = withAll(OttRepository.fetchProviders(appContext, forceRefresh = false))
+        override suspend fun fetchProvidersFresh(): OttResult<List<OttProvider>> {
+            // What this changes comes back through the logins' flow.
+            viewModelScope.launch { OttLogins.recheckOld(appContext) }
+            return withAll(OttRepository.fetchProviders(appContext, forceRefresh = true))
+        }
         override suspend fun fetchProviderFilters(contentProviderId: String) =
             OttRepository.fetchProviderFilters(appContext, contentProviderId, forceRefresh = false)
         override suspend fun fetchProviderFiltersFresh(contentProviderId: String) =
@@ -1032,7 +1042,7 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
             limit: Int,
             selectedFilters: Map<String, String>,
         ) = OttRepository.fetchCatalogPage(appContext, contentProviderId, page, limit, selectedFilters, forceRefresh = true)
-        override suspend fun peekCachedProviders() = OttRepository.peekCachedProviders(appContext)
+        override suspend fun peekCachedProviders() = OttRepository.peekCachedProviders(appContext)?.let { it.copy(data = everything(it.data)) }
         override suspend fun peekCachedFilters(contentProviderId: String) =
             OttRepository.peekCachedProviderFilters(appContext, contentProviderId)
         override suspend fun peekCachedCatalogPage(
@@ -1053,7 +1063,9 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     internal fun loadNewest(providers: List<OttProvider>, retry: Boolean = false) =
         providers.forEach { p -> p.primaryBrowsableId?.let { shelves.loadNewest(it, p.name, retry) } }
     internal fun loadBatch(providerId: String) = shelves.loadBatch(providerId)
-    internal fun loadForSearch(providers: List<OttProvider>) = shelves.loadForSearch(providers.mapNotNull { it.primaryBrowsableId }.distinct())
+    internal fun loadForSearch(providers: List<OttProvider>) = providers.partition { it.isFree }.let { (free, plan) ->
+        shelves.loadForSearch(plan.mapNotNull { it.primaryBrowsableId }.distinct(), free.mapNotNull { it.primaryBrowsableId })
+    }
 
     /** The video opened from Search, kept while it plays so that Back returns to it. */
     internal val openedInSearch = MutableStateFlow<OttCatalogItem?>(null)
@@ -1064,6 +1076,11 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     val isAvailable: StateFlow<Boolean> = controller.isAvailableFlow
 
     init {
+        // A login added, removed or with other services: the page's list of services is put together again.
+        viewModelScope.launch {
+            OttLogins.flow(appContext).map { s -> s.logins.filter { !it.expired }.map { l -> l.id to l.services.map { it.primaryBrowsableId } } }
+                .distinctUntilChanged().drop(1).collect { controller.loadProviders() }
+        }
         OttRepository.debugLogging = (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         viewModelScope.launch {
             combine(
