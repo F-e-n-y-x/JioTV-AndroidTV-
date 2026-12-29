@@ -29,4 +29,14 @@ class LiveOffsetTest {
             org.junit.Assert.assertTrue("$tookMs ms", tookMs in 6_500..10_000)
         }
     }
+
+    @Test
+    fun aPartnerChannelsSlowStartIsNotARewind() {
+        // Seen on 9X Jalwa: 47 s behind just after it opened. Under 8 s behind shows as live.
+        assertEquals(5_000L, behindLiveMs(47_000, PARTNER_LIVE_OFFSET_MS))
+        // One press of Left (10 s) still shows as behind.
+        assertEquals(10_000L, behindLiveMs(52_000, PARTNER_LIVE_OFFSET_MS))
+        assertEquals(11_000L, behindLiveMs(31_000, LIVE_OFFSET_MS))
+        assertEquals(0L, behindLiveMs(18_000, LIVE_OFFSET_MS))
+    }
 }

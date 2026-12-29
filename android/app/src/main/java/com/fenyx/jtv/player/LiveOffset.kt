@@ -19,3 +19,10 @@ internal fun liveOffsetMs(streamUrl: String): Long = if (isPartnerStream(streamU
 internal const val PARTNER_READ_TIMEOUT_MS = 7_000
 
 internal fun isPartnerStream(url: String): Boolean = url.substringBefore('?').contains("/HLSPartner/", ignoreCase = true)
+
+/**
+ * How far playback at [offsetMs] is behind where the channel plays when live ([targetMs]). Partner channels start at
+ * the beginning of a 6 s piece and slowly, so that much is where they normally sit, not a rewind.
+ */
+internal fun behindLiveMs(offsetMs: Long, targetMs: Long): Long =
+    (offsetMs - targetMs - if (targetMs >= PARTNER_LIVE_OFFSET_MS) 6_000L else 0L).coerceAtLeast(0L)
