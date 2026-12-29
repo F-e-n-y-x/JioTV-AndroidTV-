@@ -115,11 +115,11 @@ class ZapRecoveryTest {
 
     @Test
     fun playlistChannelOutOfVideoIsOpenedAgain() {
-        assertTrue(stallNeedsReload(playlistChannel = true, bufferedMs = 0))
+        assertTrue(stallNeedsReload(quietServer = true, bufferedMs = 0))
         // Video is waiting, so the sound output is stuck: the audio kick comes first, as before.
-        assertFalse(stallNeedsReload(playlistChannel = true, bufferedMs = 8_000))
+        assertFalse(stallNeedsReload(quietServer = true, bufferedMs = 8_000))
         // Jio's channels keep their own recovery.
-        assertFalse(stallNeedsReload(playlistChannel = false, bufferedMs = 0))
+        assertFalse(stallNeedsReload(quietServer = false, bufferedMs = 0))
     }
 
     @Test
