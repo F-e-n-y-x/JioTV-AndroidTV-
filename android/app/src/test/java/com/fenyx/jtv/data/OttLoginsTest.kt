@@ -108,4 +108,10 @@ class OttLoginsTest {
         assertEquals(listOf("plans:second", "get:second", "provider:main"), asked)
         OttRepository.clearAccountCache()
     }
+
+    @Test
+    fun `Jio's stand-in picture counts as none`() {
+        assertEquals(null, OttRepository.normalizeImageUrl("metadata/119b60d39e71be3757f102ed93370edd.jpg?width=216&optimize=low&format=jpg"))
+        assertTrue(OttRepository.normalizeImageUrl("metadata/abc.jpg")!!.contains("metadata/abc.jpg"))
+    }
 }

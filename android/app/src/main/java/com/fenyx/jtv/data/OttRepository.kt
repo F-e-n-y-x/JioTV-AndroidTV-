@@ -2120,9 +2120,12 @@ object OttRepository {
         return sb.toString()
     }
 
+    /** Jio's stand-in for a missing picture, a red JioTV logo (all its free news videos). The title says more. */
+    private const val NO_PICTURE = "119b60d39e71be3757f102ed93370edd"
+
     internal fun normalizeImageUrl(raw: String?): String? {
         val trimmed = raw?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
+        if (trimmed.isEmpty() || NO_PICTURE in trimmed) return null
         val absolute = when {
             trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true) -> trimmed
