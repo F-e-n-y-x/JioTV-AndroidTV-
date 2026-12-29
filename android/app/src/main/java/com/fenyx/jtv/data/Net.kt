@@ -57,7 +57,10 @@ object Net {
                 // does not unzip by itself, so a gzipped key would reach the decrypter compressed.
                 // Drop it and let OkHttp ask for gzip and unzip the response itself.
                 if (req.header("Accept-Encoding") != null) b.removeHeader("Accept-Encoding")
-                chain.proceed(b.build())
+                val out = b.build()
+                if (com.fenyx.jtv.player.isPartnerStream(out.url.encodedPath))
+                    chain.withReadTimeout(com.fenyx.jtv.player.PARTNER_READ_TIMEOUT_MS, TimeUnit.MILLISECONDS).proceed(out)
+                else chain.proceed(out)
             }
             .build()
     }

@@ -832,7 +832,9 @@ fun TvPlayerScreen(
                 when {
                     !started && retryCount.intValue >= 1 -> {} // left to the zap deadline
                     started && kickCount.intValue < 3 && !stallNeedsReload(
-                        com.fenyx.jtv.data.CustomPlaylist.isCustom(playingChannel?.channelNumber ?: 0), exoPlayer.totalBufferedDuration,
+                        com.fenyx.jtv.data.CustomPlaylist.isCustom(playingChannel?.channelNumber ?: 0) ||
+                            com.fenyx.jtv.player.isPartnerStream(streamBase.get()),
+                        exoPlayer.totalBufferedDuration,
                     ) -> {
                         kickCount.intValue++
                         android.util.Log.d("TvPlayer", "Buffering watchdog: audio kick ${kickCount.intValue}")
@@ -2456,7 +2458,7 @@ private fun jioMediaItemBuilder(
         // buffer instead of starving the player and causing a rebuffer (the "loading").
         .setLiveConfiguration(
             MediaItem.LiveConfiguration.Builder()
-                .setTargetOffsetMs(20000)
+                .setTargetOffsetMs(com.fenyx.jtv.player.liveOffsetMs(streamData.streamUrl))
                 .build()
         )
     if (streamData.isMpd && streamData.licenseUrl.isNotEmpty() && !streamData.licenseUrl.startsWith("jwk:")) {

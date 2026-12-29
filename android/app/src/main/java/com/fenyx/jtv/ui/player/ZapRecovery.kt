@@ -67,10 +67,11 @@ internal const val JioDownTries = 4
 internal fun downAtJio(code: Int, failures: Int): Boolean = code in 500..599 && failures >= JioDownTries
 
 /**
- * #97: a playlist channel that was playing has run out of video. Its server went quiet, so the link has to
- * be opened again, as changing channel and back does. Audio kicks only help while there is video to play.
+ * #97: a channel whose server at times goes quiet ([quietServer]: playlist channels, and the 9X and B4U ones Jio
+ * passes on) was playing and has run out of video. The link has to be opened again, as changing channel and back
+ * does. Audio kicks only help while there is video to play.
  */
-internal fun stallNeedsReload(playlistChannel: Boolean, bufferedMs: Long): Boolean = playlistChannel && bufferedMs < 1_000
+internal fun stallNeedsReload(quietServer: Boolean, bufferedMs: Long): Boolean = quietServer && bufferedMs < 1_000
 
 /**
  * The player's categories, in order. A channel opened from Search plays from the "nothing hidden" list, which
