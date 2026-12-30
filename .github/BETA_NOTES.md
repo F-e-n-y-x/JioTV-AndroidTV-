@@ -17,7 +17,7 @@
 - **Guides inside playlists are found more often.** If your playlist names its guide, what's on now appears on Live TV by itself.
 - **Voice search inside JTV.** Press **Speak** and your words appear in the search field. Android asks for the microphone the first time.
 - **Settings are easier to find.** They are grouped by what you want to do, each with an icon.
-- **New dashboard for the JTV server.** If you run the full server yourself, its web page has the same new look, an OTT page, and OTT logins for more Jio numbers. The Lite server is unchanged.
+- **New dashboard for the JTV server.** The full server's web page has the same new look, an OTT page, and OTT logins for more Jio numbers. For now you have to build it from the `v3` branch: the ready-made Docker image does not have it yet. The Lite server is unchanged.
 
 It also has everything in 2.0 beta 44, and more:
 - **Choose Stable or Beta.** **Settings → About → Stable or beta.** On a 3.0 beta it starts on Beta, so you get the next betas. Choose Stable to stay on this one until a newer stable version is out.
