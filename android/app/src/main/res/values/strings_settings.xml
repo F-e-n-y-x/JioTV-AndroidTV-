@@ -383,6 +383,14 @@
     <string name="playlist_add_desc">An M3U link or an Xtream login</string>
     <string name="playlist_web">Add from phone or PC</string>
     <string name="playlist_web_desc">Type the link there instead of with the remote</string>
+    <string name="settings_beta">Stable or beta</string>
+    <string name="settings_beta_stable">Stable</string>
+    <string name="settings_beta_beta">Beta</string>
+    <string name="settings_beta_stable_option">Stable (recommended)</string>
+    <string name="settings_beta_beta_option">Beta: new features early, may have bugs</string>
+    <string name="settings_beta_off_desc">Choose Beta to get new versions early. They can have bugs</string>
+    <string name="settings_beta_on_desc">You get new versions early. They can have bugs</string>
+    <string name="settings_beta_leaving_desc">JTV stays on this beta until a newer stable version is out</string>
     <string name="settings_auto_update">Automatic updates</string>
     <string name="settings_auto_update_desc">Installs when you leave JTV. The first one asks once.</string>
     <string name="playlist_reload">Reload playlists</string>

@@ -617,6 +617,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fetchChannels()
     }
 
+    /** Settings → Stable or beta. Forgets what the other choice found, then looks again. */
+    fun setBetaUpdates(beta: Boolean) {
+        viewModelScope.launch {
+            if (settingsManager.betaUpdatesFlow.first() == beta) return@launch
+            settingsManager.setBetaUpdates(beta)
+            _updateInfo.value = null
+            _updateStatusMessage.value = null
+            _downloadedApkFile.value = null
+            com.fenyx.jtv.data.AutoUpdater.forget()
+            checkForUpdates(manual = true)
+        }
+    }
+
     fun checkForUpdates(manual: Boolean = false) {
         if (_isCheckingUpdate.value || _isDownloadingUpdate.value) return
         viewModelScope.launch {
@@ -624,11 +637,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _updateError.value = null
             if (manual) _updateStatusMessage.value = str(R.string.home_update_checking)
             val app = getApplication<Application>()
-            val result = com.fenyx.jtv.data.AppUpdateManager.checkForUpdate(app)
+            val beta = settingsManager.betaUpdatesFlow.first()
+            val result = com.fenyx.jtv.data.AppUpdateManager.checkForUpdate(app, beta)
+            // Changed between stable and beta meanwhile: this answer is for the other choice.
+            if (settingsManager.betaUpdatesFlow.first() != beta) {
+                _isCheckingUpdate.value = false
+                checkForUpdates(manual)
+                return@launch
+            }
             result.onSuccess { info ->
                 // Automatic updates (#80): the background check downloads and installs it quietly
                 // instead of showing the pop-up; the manual check still shows it.
-                if (!manual && info != null && info.isUpdateAvailable && autoUpdateQuietly(info)) {
+                if (!manual && info != null && info.isUpdateAvailable && autoUpdateQuietly(info, beta)) {
                     _isCheckingUpdate.value = false
                     return@launch
                 }
@@ -649,7 +669,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** True when Automatic updates took [info] over (downloading it in the background). */
-    private suspend fun autoUpdateQuietly(info: com.fenyx.jtv.data.AppUpdateManager.UpdateInfo): Boolean {
+    private suspend fun autoUpdateQuietly(info: com.fenyx.jtv.data.AppUpdateManager.UpdateInfo, beta: Boolean): Boolean {
         if (!com.fenyx.jtv.data.AutoUpdater.supported || !settingsManager.autoUpdateFlow.first()) return false
         val app = getApplication<Application>()
         // Android still has to ask once on this device: the usual pop-up comes first (it can be skipped), and
@@ -657,10 +677,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!com.fenyx.jtv.data.AutoUpdater.installerOfRecord(app)) return false
         viewModelScope.launch {
             _isDownloadingUpdate.value = true
-            com.fenyx.jtv.data.AppUpdateManager.downloadApk(app, info.downloadUrl) { _, _, _ -> }
-                .onSuccess { com.fenyx.jtv.data.AutoUpdater.install(app, it) }
-                .onFailure { _updateInfo.value = info } // fall back to the usual pop-up
+            val download = com.fenyx.jtv.data.AppUpdateManager.downloadApk(app, info.downloadUrl) { _, _, _ -> }
             _isDownloadingUpdate.value = false
+            if (settingsManager.betaUpdatesFlow.first() != beta) { checkForUpdates(manual = false); return@launch }
+            download.onSuccess { com.fenyx.jtv.data.AutoUpdater.install(app, it) }
+                .onFailure { _updateInfo.value = info } // fall back to the usual pop-up
         }
         return true
     }
