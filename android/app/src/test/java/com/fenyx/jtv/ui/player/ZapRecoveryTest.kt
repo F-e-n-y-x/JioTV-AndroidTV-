@@ -137,11 +137,62 @@ class ZapRecoveryTest {
 
     @Test
     fun endedPlaylistStreamIsOpenedAgainButNotForever() {
-        assertTrue(reopenEnded(0))
-        assertTrue(reopenEnded(4))
-        assertFalse(reopenEnded(5))
+        assertEquals(0L, reopenWaitMs(tries = 0, troubleMs = 0, played = true))
         // A source that drops every 30 s keeps being recovered; Jio's channels keep their minute.
         assertTrue(steadyMs(playlistChannel = true) < 30_000)
         assertEquals(60_000L, steadyMs(playlistChannel = false))
+    }
+
+    /** When each new try is made, if opening the link takes [openMs] and never works. */
+    private fun tryTimes(openMs: Long, played: Boolean = true): List<Long> {
+        val at = mutableListOf<Long>()
+        var t = 0L
+        while (at.size < 100) {
+            t += reopenWaitMs(at.size, t, played) ?: break
+            at += t
+            t += openMs
+        }
+        return at
+    }
+
+    @Test
+    fun aPlaylistServerThatRefusesForAWhileIsTriedLongEnough() {
+        val at = tryTimes(openMs = 100)
+        assertEquals(0L, at.first())
+        // The old five tries were over after about 5 s; the server needed 6 to 8 s (#97).
+        assertTrue(at.any { it in 8_000..15_000 })
+        assertTrue(at.last() >= 75_000)
+        assertTrue("hammers the server: ${at.size} tries", at.size <= 15)
+        // The waits only grow.
+        val waits = (0..20).map { reopenWaitMs(it, 0, true)!! }
+        assertEquals(waits.sorted(), waits)
+    }
+
+    @Test
+    fun slowTriesStillEndInTheError() {
+        val at = tryTimes(openMs = 12_000)
+        assertTrue(at.last() < ReopenForMs + 10_000)
+        assertEquals(null, reopenWaitMs(tries = 1, troubleMs = ReopenForMs, played = true))
+    }
+
+    @Test
+    fun aPlaylistChannelThatNeverPlayedGetsFiveTries() {
+        assertEquals(5, tryTimes(openMs = 100, played = false).size)
+    }
+
+    @Test
+    fun openingAgainGetsAsLongAsAFirstStart() {
+        assertEquals(6_000L, stuckAfterMs(started = true, opening = false))
+        assertEquals(12_000L, stuckAfterMs(started = true, opening = true))
+        assertEquals(12_000L, stuckAfterMs(started = false, opening = false))
+    }
+
+    @Test
+    fun neighboursOfTheSamePlaylistAreNotOpenedAhead() {
+        assertFalse(mayOpenNeighbour("aaaa", "aaaa"))
+        assertTrue(mayOpenNeighbour("aaaa", "bbbb"))
+        assertTrue(mayOpenNeighbour("aaaa", ""))
+        assertTrue(mayOpenNeighbour("", ""))
+        assertTrue(mayOpenNeighbour("", "aaaa"))
     }
 }

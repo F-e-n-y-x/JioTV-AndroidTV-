@@ -80,6 +80,36 @@ class PlaylistGuideTest {
         assertTrue(PlaylistGuide.linksOf("#EXTM3U").isEmpty())
     }
 
+    @Test fun findsTheGuideHoweverTheListWritesIt() {
+        val g = "https://a.example/g.xml"
+        for (head in listOf("url-tvg='$g'", "x-tvg-url=$g", "epg-url=\"$g\"", "x-tvg-urls=\"$g\"", "tvg-url = \"$g\" cache=500", "url-tvg=\"\" x-tvg-url=\"$g\""))
+            assertEquals(head, listOf(g), PlaylistGuide.linksOf("#EXTM3U $head"))
+        for (none in listOf("url-tvg=\"\"", "tvg-shift=2", "my-epg-urlx=\"$g\"")) assertTrue(none, PlaylistGuide.linksOf("#EXTM3U $none").isEmpty())
+        // On a line of its own, below the first.
+        val saved = CustomPlaylist.keepLive(sequenceOf("#EXTM3U", "#EXTM3U url-tvg=\"$g\"", "#EXTINF:-1,A", "https://cdn.example/a.m3u8"))!!
+        assertEquals(listOf(g), PlaylistGuide.linksOf(saved.substringBefore('\n')))
+        val below = CustomPlaylist.keepLive(sequenceOf("#EXTM3U", "# epg: $g", "#EXTINF:-1,A", "https://cdn.example/a.m3u8"))!!
+        assertEquals(listOf(g), PlaylistGuide.linksOf(below.substringBefore('\n')))
+    }
+
+    @Test fun matchesNamesWithCountryAndQuality() {
+        val xml = "<tv><channel id=\"SP.in\"><display-name>Star Plus</display-name></channel><channel id=\"s1\"><display-name>Star Sports 1</display-name></channel>" +
+            "<channel id=\"s2\"><display-name>Star Sports 2 HD</display-name></channel>" +
+            prog("SP.in", now, now + h, "P") + prog("s1", now, now + h, "One") + prog("s2", now, now + h, "Two") + "</tv>"
+        val plus = e("", "IN: Star Plus FHD (1080p)"); val feed = e("sp.in@SD", "Whatever"); val one = e("", "Star Sports 1 HD"); val two = e("", "Star Sports 2"); val no = e("", "Star Sports 3 HD")
+        val g = parse(xml, plus, feed, one, two, no)
+        assertEquals(listOf("P", "P", "One", "Two"), listOf(plus, feed, one, two).map { g.of(it).single().title })
+        assertTrue(g.of(no).isEmpty())
+        assertEquals("", PlaylistGuide.looseKey("HD"))
+    }
+
+    @Test fun showPicturesComeFromTheGuide() {
+        val c = e("a", "A")
+        val g = parse("<tv><programme start=\"${t(now)}\" stop=\"${t(now + h)}\" channel=\"a\"><title>x</title><icon src=\"https://p.example/x.jpg\"/></programme>" +
+            "<programme start=\"${t(now + h)}\" stop=\"${t(now + 2 * h)}\" channel=\"a\"><title>y</title><icon src=\"file:///x\"/></programme></tv>", c)
+        assertEquals(listOf("https://p.example/x.jpg", null), g.of(c).map { it.posterUrl })
+    }
+
     @Test fun xtreamHasItsOwnGuide() {
         val p = Playlist("x", "X", kind = Playlist.XTREAM, server = "iptv.example:80", user = "me", pass = "p&s")
         assertEquals("http://iptv.example:80/xmltv.php?username=me&password=p%26s", p.xtreamGuideUrl())

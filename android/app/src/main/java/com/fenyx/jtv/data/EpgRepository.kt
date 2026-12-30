@@ -42,11 +42,11 @@ data class EpgProgram(
     val director: String? = null,
     /** Episode number, null when the guide has none. */
     val episodeNum: Int? = null,
-    /** Show picture path from Jio's guide ("epgdata/….jpg"); see [posterUrl]. */
+    /** Show picture: a path in Jio's guide ("epgdata/….jpg") or a whole link (own playlists); see [posterUrl]. */
     val poster: String? = null,
 ) {
     /** The show picture (16:9, served at 1920×1080: always load it with a small decode size). */
-    val posterUrl: String? get() = poster?.let { "https://jiotvimages.cdn.jio.com/dare_images/shows/$it" }
+    val posterUrl: String? get() = poster?.let { if (it.startsWith("http", ignoreCase = true)) it else "https://jiotvimages.cdn.jio.com/dare_images/shows/$it" }
 }
 
 enum class EpgSyncStatus {

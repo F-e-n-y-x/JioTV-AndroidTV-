@@ -398,6 +398,7 @@
     <string name="playlist_jiotv">JioTV</string>
     <string name="playlist_jiotv_on_desc">Jio चैनल, गाइड और रीप्ले। सिर्फ़ अपनी प्लेलिस्ट के लिए बंद करें</string>
     <string name="playlist_jiotv_off_desc">बंद। Jio चैनल जोड़ने के लिए चालू करें और साइन इन करें; आपकी प्लेलिस्ट बनी रहेंगी</string>
+    <string name="playlist_jiotvplus">JiotvPlus</string>
     <string name="playlist_off">बंद</string>
     <string name="playlist_needs_password">पासवर्ड चाहिए</string>
     <string name="playlist_failed_short">लोड नहीं हुई</string>

@@ -116,12 +116,12 @@ fun MainScreen(
     val context = LocalContext.current
     val settingsManager = remember { SettingsManager(context) }
 
-    val displayChannels by viewModel.displayChannels.collectAsState()
+    val everyChannel by viewModel.displayChannels.collectAsState()
     val groups by viewModel.groups.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
     val selectedGroup by viewModel.selectedGroup.collectAsState()
-    val filteredChannels by viewModel.filteredChannels.collectAsState()
+    val groupChannels by viewModel.filteredChannels.collectAsState()
     val favoriteChannels by viewModel.favoriteChannels.collectAsState()
     val epgMode by settingsManager.epgModeFlow.collectAsState(initial = false)
     val epgData by viewModel.epgData.collectAsState()
@@ -141,42 +141,39 @@ fun MainScreen(
 
     LaunchedEffect(Unit) { viewModel.fetchChannels() }
     // Once channels are there, quietly resolve the likely first picks (last channel, favourites).
-    LaunchedEffect(displayChannels.isNotEmpty()) { if (displayChannels.isNotEmpty()) viewModel.warmLikelyChannels() }
+    LaunchedEffect(everyChannel.isNotEmpty()) { if (everyChannel.isNotEmpty()) viewModel.warmLikelyChannels() }
     val now = rememberMinuteClock()
 
     val group = selectedGroup ?: MainViewModel.GROUP_ALL
     val isFavoritesGroup = group == MainViewModel.GROUP_FAVORITES
 
     val recentIds by viewModel.recentIds.collectAsState()
-    val recentCount = remember(recentIds, displayChannels) { val ids = displayChannels.mapTo(HashSet()) { it.id }; recentIds.count { it in ids } }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val catPrefs by viewModel.categoryPrefs.collectAsState()
     val allChannels by viewModel.allChannels.collectAsState()
     val favoriteOrder by viewModel.favoriteOrder.collectAsState()
-    val favoritesList = remember(allChannels, displayChannels, favoriteOrder) {
-        val pool = if (allChannels.isNotEmpty()) allChannels else displayChannels
-        FavoriteOrder.sortedFavorites(pool, favoriteOrder) { it.id }
-    }
-    // ── Sources: JioTV and each own playlist. With more than one, the category column starts with them
-    // and lists only the chosen source's categories (Favourites / Recent / All still span every source).
+    // ── Sources: JioTV (with JiotvPlus) and each own playlist. With more than one, the categories start with
+    // them, and everything on the page, Favourites / Recent / All too, is about the chosen one only.
     val playlists by settingsManager.playlistsFlow.collectAsState(initial = emptyList())
     val jioOn by settingsManager.jioEnabledFlow.collectAsState(initial = true)
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistsLoading by viewModel.playlistsLoading.collectAsState()
-    val sourceIds = remember(groups, playlists, jioOn) { homeSources(jioOn, groups, playlists) }
-    var pickedSource by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val sourceIds = remember(groups, playlists) { homeSources(groups, playlists) }
+    val pickedSource by viewModel.pickedSource.collectAsState()
     val source = shownSource(pickedSource, group, sourceIds)
-    fun sourceOf(g: String) = sourceOfGroup(g)
-    // Picking a source opens its first category: Favourites / Recent / All span every source, so staying
-    // on them made the pick look like it did nothing (#40, #37).
-    fun selectSource(s: String) {
-        pickedSource = s
-        if (sourceOf(group) == s && group != MainViewModel.GROUP_ALL && group != MainViewModel.GROUP_FAVORITES && group != MainViewModel.GROUP_RECENT) return
-        firstCategoryOf(s, groups, catPrefs)?.let { viewModel.setSelectedGroup(it) }
+    // A lambda, not a local fun: a `::selectSource` counts as unchanged, so the rows kept the one from start-up with its old [source].
+    val selectSource: (String) -> Unit = { s -> if (s != source) viewModel.pickSource(s) }
+    // null = there is only one, nothing to keep apart.
+    val only = source.takeIf { sourceIds.size > 1 }
+    val displayChannels = remember(everyChannel, only) { everyChannel.ofSource(only) }
+    val filteredChannels = remember(groupChannels, only) { groupChannels.ofSource(only) }
+    val recentCount = remember(recentIds, displayChannels) { val ids = displayChannels.mapTo(HashSet()) { it.id }; recentIds.count { it in ids } }
+    val favoritesList = remember(allChannels, everyChannel, favoriteOrder, only) {
+        FavoriteOrder.sortedFavorites(allChannels.ifEmpty { everyChannel }.ofSource(only), favoriteOrder) { it.id }
     }
-    val sourceCounts = remember(displayChannels) { displayChannels.groupingBy { it.source }.eachCount() }
+    val sourceCounts = remember(everyChannel) { everyChannel.groupingBy { it.source }.eachCount() }
     // A playlist with nothing on Home yet says why: still loading, or it couldn't be loaded.
-    val jioName = stringResource(R.string.playlist_jiotv)
+    val jioName = stringResource(if (jioOn) R.string.playlist_jiotv else R.string.playlist_jiotvplus)
     val loadingLabel = stringResource(R.string.custom_playlist_loading)
     val failedLabel = stringResource(R.string.playlist_failed_short)
     val sources = remember(sourceIds, playlists, sourceCounts, playlistCounts, playlistsLoading, isLoading, jioName, loadingLabel, failedLabel) {
@@ -197,9 +194,10 @@ fun MainScreen(
             if (favoritesList.isNotEmpty()) add(Category(MainViewModel.GROUP_FAVORITES, ctx.getString(R.string.home_cat_favourites), favoritesList.size))
             if (recentCount > 0) add(Category(MainViewModel.GROUP_RECENT, ctx.getString(R.string.home_cat_recent), recentCount))
             add(Category(MainViewModel.GROUP_ALL, ctx.getString(R.string.home_cat_all_channels), displayChannels.size))
-            groups.filter { sources.size < 2 || isSharedCategory(it) || sourceOf(it) == source }
+            groupsOf(only, groups)
                 .forEach { g ->
                     val n = if (g == MainViewModel.GROUP_HD) displayChannels.count { isHdName(it.name) } else counts[g] ?: 0
+                    if (n == 0 && isSharedCategory(g)) return@forEach
                     add(Category(g, Labels.groupRes(g)?.let(ctx::getString) ?: com.fenyx.jtv.data.CustomPlaylist.displayGroup(g), n))
                 }
         }.let { list ->
@@ -212,7 +210,7 @@ fun MainScreen(
         val ok = group == MainViewModel.GROUP_ALL || (group == MainViewModel.GROUP_FAVORITES && !noFavourites)
         if (simple && !ok) viewModel.setSelectedGroup(if (noFavourites) MainViewModel.GROUP_ALL else MainViewModel.GROUP_FAVORITES)
     }
-    val indexById = remember(displayChannels) { displayChannels.withIndex().associate { (i, ch) -> ch.id to i } }
+    val indexById = remember(everyChannel) { everyChannel.withIndex().associate { (i, ch) -> ch.id to i } }
 
     // ── Favourites reorder (issue #1): arrows move the lifted channel, OK saves, Back cancels ──
     var movingId by remember { mutableStateOf<String?>(null) }
@@ -233,7 +231,8 @@ fun MainScreen(
             commitMove(); return
         }
         val targetIndex = if (isFavoritesGroup) {
-            shown.indexOfFirst { it.id == ch.id }.coerceAtLeast(0)
+            // The player counts in the whole list of favourites (see playIndex).
+            viewModel.getChannelsByGroup(group).indexOfFirst { it.id == ch.id }.coerceAtLeast(0)
         } else {
             indexById[ch.id] ?: 0
         }
@@ -293,12 +292,11 @@ fun MainScreen(
         digits = ""
         // In Favourites the numbers are positions (1, 2, 3…), so 2 is the second favourite (#7).
         val target = (if (isFavoritesGroup && n != null) shown.getOrNull(n - 1) else null)
-            // The chosen source first (a playlist's 5 is not Jio's 5; All holds both), then anything.
-            ?: shown.firstOrNull { it.shownNo == n && it.source == source } ?: shown.firstOrNull { it.shownNo == n }
-            ?: displayChannels.firstOrNull { it.shownNo == n && it.source == source } ?: displayChannels.firstOrNull { it.shownNo == n }
+            // The chosen source only: a playlist's 5 is not Jio's 5.
+            ?: shown.firstOrNull { it.shownNo == n } ?: displayChannels.firstOrNull { it.shownNo == n }
             ?: return@LaunchedEffect
         // Index inside the shown list's own contract (favourites/global index their own list); else display index, no group.
-        val inGroup = if (shown.any { it.id == target.id }) playIndex(target.id, group, shown, displayChannels) else null
+        val inGroup = if (shown.any { it.id == target.id }) playIndex(target.id, group, viewModel.getChannelsByGroup(group), everyChannel) else null
         if (inGroup != null) onChannelClick(inGroup, selectedGroup)
         else indexById[target.id]?.let { onChannelClick(it, null) }
     }
@@ -514,7 +512,7 @@ fun MainScreen(
             if (wide) {
                 WideHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
+                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null,
                     onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
                     movingName = movingId?.let { id -> shown.firstOrNull { it.id == id }?.name },
@@ -561,7 +559,7 @@ fun MainScreen(
             } else {
                 PhoneHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
+                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) },
                     onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
                     grid = grid, onViewSelect = onViewSelect,
@@ -656,7 +654,8 @@ private fun WideHome(
             }
         }
         Row(Modifier.weight(1f)) {
-          if (!simple) {
+          // The simple home has no categories, but still a choice between JioTV and own playlists.
+          if (!simple || sources.size > 1) {
             LazyColumn(
                 state = catState,
                 modifier = Modifier.width(if (tv) 190.dp else 210.dp).fillMaxHeight().focusRestorer().focusGroup(),
@@ -676,7 +675,7 @@ private fun WideHome(
                         Box(Modifier.padding(vertical = 6.dp, horizontal = 8.dp).fillMaxWidth().height(1.dp).background(c.line))
                     }
                 }
-                items(categories, key = { it.key }) { cat ->
+                if (!simple) items(categories, key = { it.key }) { cat ->
                     CategoryRow(
                         cat.label, cat.count, cat.key == selected, onClick = { onSelect(cat.key) },
                         modifier = if (selectOnFocus) Modifier.onFocusChanged { if (it.isFocused && cat.key != selected) onSelect(cat.key) } else Modifier,
@@ -753,7 +752,7 @@ private fun PhoneHome(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!simple) ViewToggle(grid, onViewSelect) else SimpleToggle(categories, selected, onSelect)
         }
-        if (!simple && sources.size > 1) LazyRow(
+        if (sources.size > 1) LazyRow(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
