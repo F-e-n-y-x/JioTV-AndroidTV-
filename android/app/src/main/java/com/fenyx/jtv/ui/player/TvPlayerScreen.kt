@@ -334,6 +334,8 @@ fun TvPlayerScreen(
         }
     }
     var ottDeadlineExpired by remember { mutableStateOf(false) }
+    var zee5NativeDeepLink by remember(ottItem?.providerId, ottItem?.id) { mutableStateOf<String?>(null) }
+    var zee5DeepLink by remember(ottItem?.providerId, ottItem?.id) { mutableStateOf<String?>(null) }
     // Manual source override for the currently playing channel ("auto", "jio", "cncverse").
     var serverChoice by remember { mutableStateOf("auto") }
     // Bumping this re-attaches the audio effect (see the buffering watchdog + AudioEnhancer) to kick a
@@ -939,6 +941,8 @@ fun TvPlayerScreen(
                             }
                             is com.fenyx.jtv.data.OttError.PartnerAppRequired -> {
                                 ottSession.retryJob?.cancel()
+                                zee5NativeDeepLink = ottErr.nativeDeepLinkUrl
+                                zee5DeepLink = ottErr.deepLinkUrl
                                 isBuffering = false
                                 playbackError = PlayerError(R.string.player_err_ott_partner_app, ErrorAction.Back)
                             }
@@ -2668,25 +2672,37 @@ fun TvPlayerScreen(
 
             val err = playbackError
             if (err != null && !isBuffering && !mini && !inPip) {
-                // Page players: over the picture, not the middle of the page (it used to cover the
-                // channel list on phones). Full screen: small, in the middle, clear of the channel card.
-                val errBox = if (pagePlayer) Modifier.videoBox(videoMode) else Modifier.matchParentSize()
-                Box(errBox, contentAlignment = Alignment.Center) { ErrorPanel(
-                    error = err,
-                    channel = currentChannel,
-                    firstFocus = errorFocus,
-                    touch = !isTv,
-                    onAction = { a ->
-                        when (a) {
-                            ErrorAction.Retry -> doRetry()
-                            ErrorAction.NextChannel -> doZap(1)
-                            ErrorAction.Settings -> onSettings()
-                            ErrorAction.GoLive -> exitReplay()
-                            ErrorAction.Back -> onBack()
-                        }
-                    },
-                    modifier = Modifier.padding(8.dp),
-                ) }
+                if (err.message == R.string.player_err_ott_partner_app && ottItem != null &&
+                    (zee5NativeDeepLink != null || zee5DeepLink != null)
+                ) {
+                    Zee5Dialog(
+                        title = ottItem.title,
+                        links = listOfNotNull(zee5NativeDeepLink, zee5DeepLink).distinct(),
+                        firstFocus = errorFocus,
+                        isTv = isTv,
+                        onBack = onBack,
+                    )
+                } else {
+                    // Page players: over the picture, not the middle of the page (it used to cover the
+                    // channel list on phones). Full screen: small, in the middle, clear of the channel card.
+                    val errBox = if (pagePlayer) Modifier.videoBox(videoMode) else Modifier.matchParentSize()
+                    Box(errBox, contentAlignment = Alignment.Center) { ErrorPanel(
+                        error = err,
+                        channel = currentChannel,
+                        firstFocus = errorFocus,
+                        touch = !isTv,
+                        onAction = { a ->
+                            when (a) {
+                                ErrorAction.Retry -> doRetry()
+                                ErrorAction.NextChannel -> doZap(1)
+                                ErrorAction.Settings -> onSettings()
+                                ErrorAction.GoLive -> exitReplay()
+                                ErrorAction.Back -> onBack()
+                            }
+                        },
+                        modifier = Modifier.padding(8.dp),
+                    ) }
+                }
             }
 
             if (ottEndShown) {

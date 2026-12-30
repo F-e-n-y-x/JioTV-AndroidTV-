@@ -134,7 +134,13 @@ sealed class OttPlaybackResolution {
         val host: String?,
         val hasNativeDeepLink: Boolean,
         val message: String,
-    ) : OttPlaybackResolution()
+        val nativeDeepLinkUrl: String? = null,
+        val deepLinkUrl: String? = null,
+    ) : OttPlaybackResolution() {
+        override fun toString(): String =
+            "PartnerDeepLink(scheme=$scheme, host=$host, hasNativeDeepLink=$hasNativeDeepLink, " +
+                "hasNativeUrl=${nativeDeepLinkUrl != null}, hasDeepUrl=${deepLinkUrl != null}, message=$message)"
+    }
     data class EntitlementDenied(val message: String, val httpCode: Int) : OttPlaybackResolution()
     data class ContentUnavailable(val message: String, val httpCode: Int? = null) : OttPlaybackResolution()
     data class UnsupportedFormat(val message: String) : OttPlaybackResolution()
@@ -173,7 +179,13 @@ sealed class OttError {
         val host: String?,
         val hasNativeDeepLink: Boolean,
         val message: String,
-    ) : OttError()
+        val nativeDeepLinkUrl: String? = null,
+        val deepLinkUrl: String? = null,
+    ) : OttError() {
+        override fun toString(): String =
+            "PartnerAppRequired(scheme=$scheme, host=$host, hasNativeDeepLink=$hasNativeDeepLink, " +
+                "hasNativeUrl=${nativeDeepLinkUrl != null}, hasDeepUrl=${deepLinkUrl != null}, message=$message)"
+    }
     data class ContentUnavailable(
         val message: String,
         val httpCode: Int? = null,

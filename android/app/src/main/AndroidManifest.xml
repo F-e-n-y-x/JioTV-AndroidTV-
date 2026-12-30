@@ -33,6 +33,7 @@
 
     <!-- Android 11+: lets Search see whether a speech recogniser is installed (hides "Speak" if not). -->
     <queries>
+        <package android:name="com.graymatrix.did" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
