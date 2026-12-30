@@ -46,13 +46,13 @@ JTV is built for whoever in the house just wants to watch TV: the remote does th
 
 ## 📥 Get started
 
-1. **Download** `JTV-v2.0-beta.44.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+1. **Download** `JTV-v2.0-beta.45.apk` from [Releases → Latest](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
 2. **Install it on your TV.**
    - Easiest: copy it to a USB stick and open it with a file manager such as **X-plore** or **File Commander** (allow "install unknown apps" for it when asked).
    - Or with ADB from a computer:
      ```bash
      adb connect <YOUR_TV_IP>:5555
-     adb install -r JTV-v2.0-beta.44.apk
+     adb install -r JTV-v2.0-beta.45.apk
      ```
 3. **Sign in** with your Jio number and the OTP, or with an access code from your own [JTV server](#%EF%B8%8F-your-own-server-optional).
 
