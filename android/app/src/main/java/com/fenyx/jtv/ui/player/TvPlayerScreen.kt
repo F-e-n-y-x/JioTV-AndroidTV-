@@ -983,6 +983,7 @@ fun TvPlayerScreen(
         // (list index, channel number the zap would ask for)
         val targets = com.fenyx.jtv.data.zapNeighbourIndices(currentIndex, list.size)
             .mapNotNull { i -> list.getOrNull(i)?.let { i to it } }
+            .filter { (_, ch) -> mayOpenNeighbour(playing.source, ch.source) }
             .map { (i, ch) -> i to (variantsFor(ch.id).firstOrNull { it.langCode == language }?.channel ?: ch) }
             .map { (i, ch) -> Triple(i, ch.channelNumber.toString(), ch.name) }
             .filter { it.second != playing.channelNumber.toString() }
