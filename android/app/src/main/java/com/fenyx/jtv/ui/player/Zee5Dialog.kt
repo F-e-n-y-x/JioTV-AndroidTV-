@@ -6,38 +6,22 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Text
 import com.fenyx.jtv.R
-import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.ui.components.JtvButton
+import com.fenyx.jtv.ui.stage.FocusOnShow
+import com.fenyx.jtv.ui.stage.PanelButtons
+import com.fenyx.jtv.ui.stage.StagePanel
 
 private const val ZEE5_PACKAGE = "com.graymatrix.did"
 
-// A separate window keeps the actions outside the constrained portrait video box.
+// A panel, not the error box: that one is only as big as the picture on a phone.
 @Composable
 internal fun Zee5Dialog(
     title: String,
@@ -47,34 +31,11 @@ internal fun Zee5Dialog(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val colors = Jtv.colors
-    Dialog(onDismissRequest = onBack) {
-        Column(
-            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                .background(colors.s1, RoundedCornerShape(20.dp))
-                .verticalScroll(rememberScrollState()).padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                title, color = colors.tx, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                stringResource(R.string.ott_zee5_intro), color = colors.t2,
-                fontSize = 16.sp, textAlign = TextAlign.Center,
-            )
-            JtvButton(
-                stringResource(R.string.ott_zee5_play), { openZee5(context, links) },
-                modifier = Modifier.focusRequester(firstFocus), primary = true,
-            )
-            JtvButton(stringResource(R.string.common_back), onBack)
-        }
-        LaunchedEffect(isTv) {
-            if (isTv) {
-                withFrameNanos { }
-                firstFocus.requestFocus()
-            }
+    if (isTv) FocusOnShow(firstFocus)
+    StagePanel(onBack, title, stringResource(R.string.ott_zee5_intro)) {
+        PanelButtons {
+            JtvButton(stringResource(R.string.ott_zee5_play), { openZee5(context, links) }, Modifier.fillMaxWidth().focusRequester(firstFocus), primary = true)
+            JtvButton(stringResource(R.string.common_back), onBack, Modifier.fillMaxWidth())
         }
     }
 }

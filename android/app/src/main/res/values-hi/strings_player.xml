@@ -32,7 +32,7 @@
     <string name="player_server">सर्वर</string>
     <string name="player_quality">पिक्चर क्वालिटी</string>
     <string name="player_quality_short">क्वालिटी</string>
-    <string name="player_aspect">पिक्चर साइज़</string>
+    <string name="player_aspect">पिक्चर का साइज़</string>
     <string name="player_voice_boost">आवाज़ साफ़ करें</string>
     <string name="player_voice_boost_hint">गाने और शोर के बीच बातें साफ़ सुनाई देती हैं</string>
     <string name="player_auto_volume">ऑटो आवाज़</string>
