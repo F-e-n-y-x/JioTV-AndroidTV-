@@ -76,7 +76,7 @@ export async function registerPlayRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: requireAdmin },
     async (req, reply) => {
       try {
-        return await getPlaybackInfo(req.params.id);
+        return await getPlaybackInfo(req.params.id, { allowOtt: true });
       } catch (err) {
         return reply.code(502).send({ error: (err as Error).message });
       }
@@ -96,7 +96,7 @@ export async function registerPlayRoutes(app: FastifyInstance): Promise<void> {
         // Don't forward Range for manifests: we buffer + rewrite the whole document, and a partial
         // (206) response would truncate it. Segments still honour Range for seeking.
         const isManifestUrl = /\.(mpd|m3u8)(\?|$)/i.test(target);
-        const upstream = await proxyUpstream(cid, target, isManifestUrl ? undefined : (req.headers["range"] as string | undefined));
+        const upstream = await proxyUpstream(cid, target, isManifestUrl ? undefined : (req.headers["range"] as string | undefined), { allowOtt: true });
         // Upstream bytes are served from our origin: never let a text/html answer run script here.
         reply.header("x-content-type-options", "nosniff");
         reply.header("content-security-policy", "sandbox");
@@ -137,7 +137,7 @@ export async function registerPlayRoutes(app: FastifyInstance): Promise<void> {
     async (req, reply) => {
       try {
         const challenge = req.body as Buffer;
-        const license = await proxyLicense(req.params.id, challenge);
+        const license = await proxyLicense(req.params.id, challenge, { allowOtt: true });
         reply.header("content-type", "application/octet-stream");
         return reply.send(license);
       } catch (err) {

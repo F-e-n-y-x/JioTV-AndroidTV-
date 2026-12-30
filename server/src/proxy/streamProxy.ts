@@ -6,6 +6,19 @@ import { getStoredCredentials, saveStreamMode } from "../store/db";
 import { isExtraChannel, getExtraChannel } from "../jio/extraChannels";
 import { isOttKey, licenseOtt, ottPlaybackInfo, proxyOtt } from "../ott/play";
 
+/** OTT videos are for the dashboard only: every caller that doesn't say `allowOtt` is refused, as the access-code routes must be. */
+export interface KeyOptions { allowOtt?: boolean }
+export class KeyRefused extends Error {
+  readonly statusCode = 404;
+  constructor() { super("No such channel"); }
+}
+/** True for an OTT key the caller may use; throws for one it may not. */
+function ottAllowed(key: string, opts: KeyOptions): boolean {
+  if (!isOttKey(key)) return false;
+  if (opts.allowOtt !== true) throw new KeyRefused();
+  return true;
+}
+
 interface CachedStream {
   key: string;
   data: StreamData;
@@ -269,9 +282,10 @@ export async function fetchJio(url: string, init: RequestInit, jioOnly: boolean,
 export async function proxyUpstream(
   channelId: string,
   targetUrl: string,
-  rangeHeader?: string
+  rangeHeader?: string,
+  opts: KeyOptions = {}
 ): Promise<Response> {
-  if (isOttKey(channelId)) return proxyOtt(channelId, targetUrl, rangeHeader);
+  if (ottAllowed(channelId, opts)) return proxyOtt(channelId, targetUrl, rangeHeader);
   if (!isValidStreamKey(channelId)) throw new Error("Invalid channel id");
   const extra = isExtraChannel(channelId);
   // Third-party hosts are only for extra channels; a Jio channel's request carries the account's tokens.
@@ -302,8 +316,8 @@ export async function proxyUpstream(
 }
 
 /** Forwards a Widevine license challenge to Jio's license server with the correct headers. */
-export async function proxyLicense(channelId: string, challenge: Buffer): Promise<Buffer> {
-  if (isOttKey(channelId)) return licenseOtt(channelId, challenge);
+export async function proxyLicense(channelId: string, challenge: Buffer, opts: KeyOptions = {}): Promise<Buffer> {
+  if (ottAllowed(channelId, opts)) return licenseOtt(channelId, challenge);
   const c = await getStream(channelId);
   if (!c.data.licenseUrl) throw new Error("Channel has no DRM license URL");
   // The license headers carry ssoToken/Accesstoken: only ever to a Jio host, every redirect checked.
@@ -444,8 +458,8 @@ export function rewriteMpdForPlayer(body: string, manifestUrl: string, proxyDir:
 }
 
 /** The real manifest URL + DRM flags the web player needs to configure Shaka. `key` is the cid. */
-export async function getPlaybackInfo(key: string) {
-  if (isOttKey(key)) return ottPlaybackInfo(key);
+export async function getPlaybackInfo(key: string, opts: KeyOptions = {}) {
+  if (ottAllowed(key, opts)) return ottPlaybackInfo(key);
   if (isExtraChannel(key)) {
     const ch = await getExtraChannel(key);
     if (ch) {

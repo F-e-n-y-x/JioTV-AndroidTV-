@@ -61,6 +61,7 @@ before(async () => {
   await app.register(rateLimit, { global: false, keyGenerator: (r) => String(r.headers["x-ip"] ?? "1") });
   await (await import("../src/api/ott")).registerOttRoutes(app);
   await (await import("../src/api/play")).registerPlayRoutes(app);
+  await (await import("../src/api/playlist")).registerPlaylistRoutes(app);
 });
 after(() => app.close());
 
@@ -255,6 +256,35 @@ test("a key plays through the player's routes, each host with its own headers", 
     assert.equal(lic.body, "bytes");
     assert.deepEqual([calls.at(-1)!.url, calls.at(-1)!.headers.crmid], ["https://tv.media.jio.com/wv?hdnea=exp=1900000000~hmac=TOKEN", "CRM-extra"], "the licence with the login that plays it");
   } finally { globalThis.fetch = real; }
+});
+
+test("an access code doesn't open OTT videos; the dashboard's player gets its own links", async () => {
+  const s = await import("../src/store/settings");
+  const it = await firstItem("101");
+  const { key } = (await req("POST", "/api/ott/services/101/play", { item: it })).body;
+  const real = globalThis.fetch;
+  let fetched = 0;
+  globalThis.fetch = (async () => { fetched++; return new Response("#EXTM3U\n#EXTINF:4,\n1.ts\n", { headers: { "content-type": "application/vnd.apple.mpegurl" } }); }) as typeof fetch;
+  s.setAdminPassword("made-up-password");
+  db.addCode("TV", "TESTCODE", Date.now());
+  const u = encodeURIComponent("https://cdn.partner.example/v/1.ts");
+  try {
+    sent = [];
+    for (const url of [`/live/${key}?code=TESTCODE`, `/live/${key}.m3u8?code=TESTCODE`, `/live/${key}.mpd?code=TESTCODE`, `/seg?cid=${key}&u=${u}&code=TESTCODE`, `/dash/TESTCODE/${key}/1.m4s`]) {
+      const r = await app.inject({ url });
+      assert.deepEqual([r.statusCode, /partner|TOKEN/.test(r.body)], [404, false], url);
+    }
+    const lic = await app.inject({ method: "POST", url: `/license/${key}?code=TESTCODE`, payload: Buffer.from("c"), headers: { "content-type": "application/octet-stream" } });
+    assert.equal(lic.statusCode, 404, lic.body);
+    for (const url of [`/api/play/${key}?code=TESTCODE`, `/api/proxy?cid=${key}&u=${u}&code=TESTCODE`]) assert.equal((await app.inject({ url })).statusCode, 401, url);
+    assert.deepEqual([fetched, sent.length], [0, 0], "nobody was asked");
+    const shared = await import("../src/proxy/streamProxy");
+    for (const p of [shared.getPlaybackInfo(key), shared.proxyUpstream(key, "https://cdn.partner.example/v/1.ts"), shared.proxyLicense(key, Buffer.from("c"))]) await assert.rejects(p, { statusCode: 404 });
+
+    s.disableAuth();
+    const m = await app.inject({ url: `/api/proxy?cid=${key}&u=${encodeURIComponent("https://cdn.partner.example/v/a.m3u8")}` });
+    assert.ok(m.body.includes(`\n/api/proxy?cid=${encodeURIComponent(key)}&u=${u}\n`), m.body);
+  } finally { globalThis.fetch = real; s.disableAuth(); }
 });
 
 test("a video's link is asked for again before it ends", async () => {
