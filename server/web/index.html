@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-accent="amber">
+<html lang="en" data-theme="dark" data-accent="white">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>JTV Server</title>
+    <title>JTV</title>
     <script>
       // Apply the saved/system theme before paint to avoid a flash.
       (function () {
@@ -12,7 +12,7 @@
           var t = localStorage.getItem("theme");
           if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
           document.documentElement.setAttribute("data-theme", t);
-          document.documentElement.setAttribute("data-accent", localStorage.getItem("accent") || "amber");
+          document.documentElement.setAttribute("data-accent", localStorage.getItem("accent") || "white");
         } catch (e) {}
       })();
     </script>

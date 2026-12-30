@@ -1,138 +1,107 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { api, type Channel, type EpgProgram } from "./api";
-import { useLangFilter, LanguageMenu, CategoryMenu } from "./lang";
-import { IconSearch } from "./Icons";
-import { loadChannels, cardLanguages, feedFor, type Card } from "./channels";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { type EpgProgram } from "./api";
+import { cardLanguages, feedFor, loadChannels, type Card } from "./channels";
+import { time, useNow, useProgrammes, useSeen } from "./epg";
+import { useFavourites } from "./Live";
+import { useLangs } from "./prefs";
+import { Loading, Pic, Problem, Words } from "./ui";
 
-const fmt = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const FAV = "Favourites", ALL = "All channels";
+const DAY = 86_400_000, STEP = 40;
+const midnight = (off: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + off); return d.getTime(); };
+const DAYS = [-2, -1, 0, 1].map((off) => ({ id: String(off), name: off === 0 ? "Today" : off === -1 ? "Yesterday" : off === 1 ? "Tomorrow" : new Date(midnight(off)).toLocaleDateString([], { weekday: "long" }) }));
 
-/** TV guide: per-channel Now / Next across a category. Click a row to watch. */
+/** Channels down, time across. A show that is over plays as a replay. */
 export function GuidePage() {
-  const nav = useNavigate();
-  const [channels, setChannels] = useState<Card[] | null>(null);
+  const [cards, setCards] = useState<Card[] | null>(null);
+  const [err, setErr] = useState("");
+  const [favs] = useFavourites();
+  const [langs] = useLangs();
   const [group, setGroup] = useState("");
-  const [favs, setFavs] = useState<Set<string>>(new Set());
-  const [langs, toggleLang, clearLangs] = useLangFilter();
-  const [page, setPage] = useState(0);
-  const [q, setQ] = useState("");
-  const FAV = "Favorites";
-  const PAGE_SIZE = 15;
+  const [day, setDay] = useState("0");
+  const [count, setCount] = useState(STEP);
+  const box = useRef<HTMLDivElement>(null);
+  const now = useNow();
+  const wide = useWide();
+  const perMin = wide ? 5 : 4;
 
+  const load = () => { setErr(""); loadChannels().then((r) => setCards(r.cards)).catch((e) => setErr(e.message)); };
+  useEffect(load, []);
+  const groups = useMemo(() => [FAV, ALL, ...Array.from(new Set((cards ?? []).map((c) => c.group))).sort()], [cards]);
+  const chosen = group || (favs?.size ? FAV : ALL);
+  const list = useMemo(() => (cards ?? []).filter((c) => (chosen === FAV ? favs?.has(c.id) : (chosen === ALL || c.group === chosen) && (langs.size === 0 || cardLanguages(c).some((l) => langs.has(l))))), [cards, chosen, favs, langs]);
+  useEffect(() => { setCount(STEP); box.current?.scrollTo({ top: 0 }); }, [chosen, langs]);
+
+  const from = midnight(Number(day));
+  const ready = !!cards && !!favs;
   useEffect(() => {
-    loadChannels().then((r) => setChannels(r.cards)).catch(() => setChannels([]));
-    api.favorites().then((r) => setFavs(new Set(r.ids))).catch(() => {});
-  }, []);
+    if (ready) box.current?.scrollTo({ left: day === "0" ? Math.max(0, ((Date.now() - from) / 60_000 - 20) * perMin) : 18 * 60 * perMin });
+  }, [ready, day, from, perMin]);
 
-  const groups = useMemo(() => [FAV, "All", ...Array.from(new Set((channels ?? []).map((c) => c.group))).sort()], [channels]);
-  const languages = useMemo(() => Array.from(new Set((channels ?? []).map((c) => c.language))).sort(), [channels]);
-  useEffect(() => { if (!group) setGroup("All"); }, [group]);
-  // Reset to the first page whenever the filters change.
-  useEffect(() => { setPage(0); }, [group, langs, q]);
-
-  const filtered = useMemo(
-    () => (channels ?? [])
-      .filter((c) => langs.size === 0 || cardLanguages(c).some((l) => langs.has(l)))
-      .filter((c) => group === FAV ? favs.has(c.id) : group === "All" ? true : c.group === group)
-      .filter((c) => c.name.toLowerCase().includes(q.toLowerCase())),
-    [channels, group, favs, langs, q]
-  );
-  // Paginate so we only fetch EPG for the ~15 channels currently on screen.
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const curPage = Math.min(page, pageCount - 1);
-  const rows = filtered.slice(curPage * PAGE_SIZE, curPage * PAGE_SIZE + PAGE_SIZE);
-
-  if (!channels) return <div className="empty-state">Loading guide…</div>;
-
+  if (err) return <Problem text={`The channels didn't load. ${err}`} action="Try again" onAction={load} />;
+  if (!ready) return <Loading what="Loading the guide" />;
+  const line = (now - from) / 60_000 * perMin;
   return (
-    <div className="p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-4">
-        <h2 className="shrink-0">TV guide {filtered.length > 0 && <span className="text-subtle text-base font-normal">· {filtered.length}</span>}</h2>
-        {/* flex-wrap + justify-end so the controls reflow onto a new line instead of clipping off the edge. */}
-        <div className="flex flex-wrap items-center justify-end gap-2 min-w-0">
-          <div className="relative flex-1 min-w-[110px] sm:flex-none sm:w-60">
-            <IconSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" size={16} />
-            <input className="input pl-9" placeholder="Search channels…" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-          {/* Category is a dropdown on phones (matches Channels); the full tab strip returns at md. */}
-          <div className="md:hidden"><CategoryMenu groups={groups} value={group} onChange={setGroup} favKey={FAV} /></div>
-          <LanguageMenu available={languages} langs={langs} onToggle={toggleLang} onClear={clearLangs} />
-        </div>
+    <div className="flex flex-col h-[calc(100dvh-72px)]">
+      <div className="gutter flex flex-col lg:flex-row lg:items-center lg:justify-between lg:gap-10 pb-2">
+        <div className="min-w-0"><Words items={groups.map((g) => ({ id: g, name: g }))} value={chosen} onPick={setGroup} /></div>
+        <div className="shrink-0"><Words items={DAYS} value={day} onPick={setDay} /></div>
       </div>
-      <div className="mb-3 overflow-x-auto no-scrollbar hidden md:block">
-        <div className="tabs w-max">
-          {groups.map((g) => (
-            <button key={g} className={`tab whitespace-nowrap ${group === g ? "active" : ""}`} onClick={() => setGroup(g)}>{g}</button>
-          ))}
-        </div>
-      </div>
-      {rows.length === 0 ? (
-        <div className="empty-state">{group === FAV ? "No favourites yet." : "No channels here."}</div>
-      ) : (
-        <>
-          <div className="grid gap-2">
-            {rows.map((c) => <GuideRow key={c.id} channel={c} onPlay={() => nav(`/watch/${feedFor(c)}`)} />)}
-          </div>
-          {pageCount > 1 && (
-            <div className="flex items-center justify-center gap-4 mt-5">
-              <button className="btn-secondary btn-sm" disabled={curPage === 0} onClick={() => setPage(curPage - 1)}>← Previous</button>
-              <span className="text-muted text-sm tabular-nums">Page {curPage + 1} of {pageCount}</span>
-              <button className="btn-secondary btn-sm" disabled={curPage >= pageCount - 1} onClick={() => setPage(curPage + 1)}>Next →</button>
+      {list.length === 0 ? <Problem text={chosen === FAV ? "No favourites yet." : "No channels in these languages."} action="All channels" onAction={() => setGroup(ALL)} /> : (
+        <div ref={box} tabIndex={0} aria-label="Programme guide" className="flex-1 min-h-0 overflow-auto overscroll-contain border-t border-line" onScroll={(e) => { const t = e.currentTarget; if (t.scrollTop + t.clientHeight > t.scrollHeight - 600 && count < list.length) setCount(count + STEP); }}>
+          <div className="relative" style={{ width: 1440 * perMin + (wide ? 248 : 84) }}>
+            <div className="sticky top-0 z-20 bg-bg h-10 flex text-sm text-muted">
+              <span className="sticky left-0 z-10 bg-bg shrink-0 w-[84px] lg:w-[248px]" />
+              {Array.from({ length: 48 }, (_, i) => <time key={i} className="shrink-0 pt-2.5 pl-2.5" style={{ width: 30 * perMin }}>{time(from + i * 1_800_000)}</time>)}
             </div>
-          )}
-        </>
+            {list.slice(0, count).map((c) => <Row key={c.id} card={c} from={from} now={now} perMin={perMin} />)}
+            {line > 0 && line < 1440 * perMin && <i className="absolute top-10 bottom-0 w-0.5 bg-fg pointer-events-none" style={{ left: line + (wide ? 248 : 84) }} />}
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-function GuideRow({ channel, onPlay }: { channel: Channel; onPlay: () => void }) {
-  const [programs, setPrograms] = useState<EpgProgram[]>([]);
-  useEffect(() => {
-    let live = true;
-    api.epg(channel.id).then((r) => { if (live) setPrograms(r.programs); }).catch(() => {});
-    return () => { live = false; };
-  }, [channel.id]);
-
-  const t = Date.now();
-  const now = programs.find((p) => p.startMs <= t && p.stopMs > t) ?? null;
-  const next = programs.find((p) => p.startMs > t) ?? null;
-  const prog = now ? Math.min(1, (t - now.startMs) / (now.stopMs - now.startMs)) : 0;
-
+const Row = memo(function Row({ card: c, from, now, perMin }: { card: Card; from: number; now: number; perMin: number }) {
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  const all = useProgrammes(c.id, seen);
+  const list = useMemo(() => (all ?? []).filter((p) => p.stopMs > from && p.startMs < from + DAY), [all, from]);
+  const watch = `/watch/${feedFor(c)}`;
   return (
-    <button onClick={onPlay} className="card card-hover w-full min-w-0 !p-3 flex items-center gap-3 text-left">
-      <img src={channel.logoUrl} alt="" className="h-10 w-10 rounded-full bg-surface-2 object-cover shrink-0"
-        onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")} />
-      <div className="w-28 sm:w-40 shrink-0 min-w-0">
-        <div className="text-sm font-medium truncate">{channel.name}</div>
-        <div className="text-subtle text-xs truncate">{channel.group}</div>
+    <div ref={ref} className="flex h-[68px] border-b border-line">
+      <Link to={watch} className="sticky left-0 z-10 bg-bg shrink-0 w-[84px] lg:w-[248px] flex items-center gap-3 pl-4 lg:pl-12 pr-3 hover:underline">
+        <Pic src={c.logoUrl} className="w-12 h-12 object-contain shrink-0 rounded-md [html[data-theme=light]_&]:bg-plate [html[data-theme=light]_&]:p-1" fallback={<span className="text-xs line-clamp-3 lg:hidden">{c.name}</span>} />
+        <span className="hidden lg:block min-w-0 leading-tight"><b className="font-semibold ltr-nums">{c.channelNumber || ""}</b><span className="block text-sm text-muted truncate">{c.name}</span></span>
+      </Link>
+      <div className="relative flex-1">
+        {list.map((p) => <Show key={p.startMs} p={p} from={from} now={now} perMin={perMin} to={watch} />)}
+        {seen && all && !list.length && <span className="sticky left-[96px] lg:left-[260px] inline-block pt-6 text-sm text-subtle">No programme info</span>}
       </div>
-      <div className="flex-1 min-w-0">
-        {now ? (
-          <>
-            {/* min-w-0 on this row is essential: without it the non-shrinking title forces the whole
-                guide row past the viewport (flex min-width blowout) and the text gets clipped.
-                The title owns line 1 so it always has room to read; the time moves onto the
-                progress line so a cramped phone width never squeezes the title down to nothing. */}
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="badge badge-accent shrink-0">NOW</span>
-              <span className="text-sm truncate">{now.title}</span>
-            </div>
-            <div className="flex items-center gap-2 mt-1.5">
-              <div className="progress flex-1"><div className="bar" style={{ width: `${prog * 100}%` }} /></div>
-              <span className="text-subtle text-xs shrink-0 tabular-nums">{fmt(now.startMs)}–{fmt(now.stopMs)}</span>
-            </div>
-          </>
-        ) : <span className="text-subtle text-sm">No programme info</span>}
-      </div>
-      <div className="w-44 shrink-0 min-w-0 hidden md:block">
-        {next && (
-          <>
-            <div className="text-subtle text-xs tabular-nums">Next · {fmt(next.startMs)}</div>
-            <div className="text-sm truncate">{next.title}</div>
-          </>
-        )}
-      </div>
+    </div>
+  );
+});
+
+function Show({ p, from, now, perMin, to }: { p: EpgProgram; from: number; now: number; perMin: number; to: string }) {
+  const nav = useNavigate();
+  const a = Math.max(p.startMs, from), b = Math.min(p.stopMs, from + DAY);
+  const over = p.stopMs <= now, live = !over && p.startMs <= now;
+  const style = { left: (a - from) / 60_000 * perMin, width: Math.max(4, (b - a) / 60_000 * perMin - 3) };
+  return (
+    <button style={style} disabled={!over && !live} title={`${p.title}, ${time(p.startMs)} – ${time(p.stopMs)}${over ? " (replay)" : ""}`} onClick={() => nav(over ? `${to}?at=${p.startMs}` : to)}
+      className={`absolute top-1 bottom-1 rounded-pic text-left [overflow:clip] focus-visible:z-10 focus-visible:outline-offset-[-3px] ${live ? "bg-s2 text-fg" : over ? "bg-s1 text-muted hover:text-fg" : "bg-s1 text-fg cursor-default"} ${over || live ? "hover:bg-inv hover:text-inv-fg" : ""}`}>
+      <span className="sticky left-[84px] lg:left-[248px] inline-block max-w-full px-2.5 align-top">
+        <span className="block truncate font-medium text-[15px]">{p.title}</span>
+        <time className="block truncate text-[13px] opacity-75">{time(p.startMs)}</time>
+      </span>
     </button>
   );
+}
+
+function useWide() {
+  const q = "(min-width: 1024px)";
+  const [on, setOn] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q), f = () => setOn(m.matches); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, []);
+  return on;
 }

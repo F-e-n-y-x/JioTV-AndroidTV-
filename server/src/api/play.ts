@@ -17,7 +17,7 @@ export async function registerPlayRoutes(app: FastifyInstance): Promise<void> {
     channels: await getChannels(),
   }));
 
-  app.get<{ Params: { id: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { today?: string } }>(
     "/api/epg/:id",
     { preHandler: requireAdmin },
     async (req) => {
@@ -26,7 +26,7 @@ export async function registerPlayRoutes(app: FastifyInstance): Promise<void> {
         const x = getXmltvEpg(req.params.id);
         if (x.length) return { programs: x };
       }
-      return { programs: await getNativeEpg(req.params.id) };
+      return { programs: await getNativeEpg(req.params.id, { today: req.query.today === "1" }) };
     }
   );
 

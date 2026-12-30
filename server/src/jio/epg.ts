@@ -59,12 +59,12 @@ export async function fetchOffset(channelId: string, offset: number): Promise<Ep
 }
 
 /** Native Jio EPG for one channel — merges day-offsets (yesterday…+1d or full 7d catch-up), de-duped, cached 30 min. */
-export async function getNativeEpg(channelId: string, opts: { fullCatchup?: boolean } = {}): Promise<EpgProgram[]> {
-  const cacheKey = `${channelId}:${opts.fullCatchup ? "full" : "def"}`;
+export async function getNativeEpg(channelId: string, opts: { fullCatchup?: boolean; today?: boolean } = {}): Promise<EpgProgram[]> {
+  const cacheKey = `${channelId}:${opts.fullCatchup ? "full" : opts.today ? "today" : "def"}`;
   const c = cache.get(cacheKey);
   if (c && Date.now() - c.at < TTL_MS) return c.programs;
 
-  const offsets = opts.fullCatchup ? FULL_CATCHUP_OFFSETS : DEFAULT_OFFSETS;
+  const offsets = opts.fullCatchup ? FULL_CATCHUP_OFFSETS : opts.today ? [0] : DEFAULT_OFFSETS;
   const parts = await Promise.all(offsets.map((o) => fetchOffset(channelId, o)));
   const now = Date.now();
   const past = opts.fullCatchup ? now - 8 * 24 * 3600_000 : now - 52 * 3600_000;
