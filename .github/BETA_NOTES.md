@@ -1,10 +1,10 @@
 # JTV 3.0 beta 1
 
-> **This is a beta.** It is new and can have bugs. Install `JTV-beta-v3.0-beta.1.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (Settings → **Save favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+> **This is a beta.** It is new and can have bugs. Install `JTV-v3.0-beta.1.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (Settings → **Save favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
 
 ## New in 3.0
 - **A new look.** A plain black page, or a light one, where the show's own picture leads. Live TV, Guide, Search, Settings and the player now share one design on TV, phone and tablet.
-- **OTT in JTV (#44).** Watch the OTT services in your Jio plan that play through JioTV, with search and Continue watching. Turn it on in **Settings → OTT**. Services that only open in their own app can't play here. Thanks to @kartikpro9599-hash for building the first version.
+- **OTT in JTV (#44).** Watch the OTT services in your Jio plan that play through JioTV, with search and Continue watching. Turn it on in **Settings → OTT**. Services that only open in their own app can't play here. Thanks to kartikpro9599-hash for building the first version.
 - **Free videos.** The OTT page also has free videos from Jio, sorted by language.
 - **A different Jio number for OTT (#108).** **Settings → OTT → OTT logins** adds more Jio numbers, and you can pick one for each service. Live TV stays on your main number.
 - **Voice search inside JTV.** Press **Speak** and your words appear in the search field. Android asks for the microphone the first time.
