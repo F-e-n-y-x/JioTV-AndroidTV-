@@ -5,10 +5,13 @@
 ## New in beta 45
 - **Playlist channels come back (#97).** When a playlist's server cuts the stream, JTV keeps trying for about 90 seconds with the last picture on screen. Before, it gave up after about 13 seconds.
 - **One stream per playlist (#97).** JTV no longer opens the next channel of the same playlist ahead. Some providers allow only one stream and cut the one you were watching.
+- **No more endless loading (playlists).** A channel whose link is dead now says so after a few seconds. Links without a file ending (.m3u8, .ts) are opened once instead of twice, which logins for one viewer refused.
+- **No more silent black screens (playlists).** Radio stations, locked channels and pictures your device can't show now say so on screen.
+- **More locked channels play (playlists).** Some streams don't say which key they need. If your playlist gives the key, they now play.
 - **Playlists stay separate.** When you choose one of your playlists, All channels, Favourites, Recent, HD, the player's list and the guide show only that playlist. Jio channels stay under JioTV.
 - **Guides inside playlists are found more often.** If your playlist names its guide, what's on now appears on Live TV, and the guide turns on by itself. If you had turned it off yourself, it stays off.
 
-These were tested on an Android TV emulator with a test playlist. If your playlist still stops, please write in #97.
+These were tested on an Android TV emulator, with a test playlist and part of a real one with about 1,500 channels. If a playlist channel still stops, please write in #97.
 
 ---
 
