@@ -5,6 +5,7 @@
 ## New in beta 46
 - **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
 - **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it already did for Jio channels. In our test History TV18 HD opened in about half a second. Links that carry a login are never opened early, because many providers allow only one viewer.
+- **More kinds of playlist links play.** SmoothStreaming (`.ism`) and RTSP links now work. If a link turns out to be a different format than its name says, JTV opens it again the right way.
 - **Less loading on screen.** The loading circle appears only when a channel needs longer than 0.7 seconds.
 
 These were tested on an Android TV emulator with a real playlist of about 1,500 channels. Some channels in public playlists have dead links or wrong keys, and those can't play.
