@@ -182,6 +182,103 @@ export function getDrmOnlyChannelIds(): Set<string> {
   return new Set((modeDrmIds.all() as Array<{ channel_id: string }>).map((r) => r.channel_id));
 }
 
+// ── OTT: more Jio logins, and which login each service uses (absent = automatic) ──
+db.exec(`
+  CREATE TABLE IF NOT EXISTS ott_logins (
+    id           TEXT PRIMARY KEY,
+    mobile       TEXT NOT NULL,
+    ssoToken     TEXT NOT NULL,
+    authToken    TEXT NOT NULL,
+    refreshToken TEXT NOT NULL,
+    crmid        TEXT NOT NULL,
+    uniqueId     TEXT NOT NULL,
+    deviceId     TEXT NOT NULL,
+    userId       TEXT NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    expired      INTEGER NOT NULL DEFAULT 0,
+    services     TEXT NOT NULL DEFAULT '[]',
+    checked_at   INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE IF NOT EXISTS ott_choices (
+    service  TEXT PRIMARY KEY,
+    login_id TEXT NOT NULL
+  );
+`);
+
+/** A service a login's plan has. `ids`: its catalogues, the first one is the service's id. */
+export interface OttService { ids: string[]; name: string; image: string | null }
+export interface StoredOttLogin extends StoredCredentials {
+  id: string;
+  /** Jio ended this sign-in: only a new code helps. */
+  expired: boolean;
+  services: OttService[];
+  /** When `services` was last read. */
+  checkedAt: number;
+}
+
+const ottAll = db.prepare("SELECT * FROM ott_logins ORDER BY rowid");
+const ottGet = db.prepare("SELECT * FROM ott_logins WHERE id = ?");
+const ottSave = db.prepare(`
+  INSERT INTO ott_logins (id, mobile, ssoToken, authToken, refreshToken, crmid, uniqueId, deviceId, userId, updated_at)
+  VALUES (@id, @mobile, @ssoToken, @authToken, @refreshToken, @crmid, @uniqueId, @deviceId, @userId, @now)
+  ON CONFLICT(id) DO UPDATE SET
+    mobile=excluded.mobile, ssoToken=excluded.ssoToken, authToken=excluded.authToken, refreshToken=excluded.refreshToken,
+    crmid=excluded.crmid, uniqueId=excluded.uniqueId, deviceId=excluded.deviceId, userId=excluded.userId,
+    updated_at=excluded.updated_at, expired=0
+`);
+const ottTokens = db.prepare(`
+  UPDATE ott_logins SET ssoToken=@ssoToken, authToken=@authToken, refreshToken=@refreshToken, crmid=@crmid, uniqueId=@uniqueId,
+    deviceId=@deviceId, userId=@userId, updated_at=@now, expired=0
+  WHERE id=@id AND authToken=@old
+`);
+const ottExpired = db.prepare("UPDATE ott_logins SET expired = 1 WHERE id = ? AND authToken = ?");
+const ottRetry = db.prepare("UPDATE ott_logins SET expired = 0 WHERE id = ?");
+const ottServices = db.prepare("UPDATE ott_logins SET services = ?, checked_at = ? WHERE id = ?");
+const ottDelete = db.prepare("DELETE FROM ott_logins WHERE id = ?");
+const ottChoiceAll = db.prepare("SELECT service, login_id FROM ott_choices");
+const ottChoiceSet = db.prepare("INSERT INTO ott_choices (service, login_id) VALUES (?, ?) ON CONFLICT(service) DO UPDATE SET login_id = excluded.login_id");
+const ottChoiceDel = db.prepare("DELETE FROM ott_choices WHERE service = ?");
+const ottChoiceDelLogin = db.prepare("DELETE FROM ott_choices WHERE login_id = ?");
+
+function ottRow(r: any): StoredOttLogin {
+  let services: OttService[] = [];
+  try { services = JSON.parse(r.services); } catch { /* read again from Jio */ }
+  return {
+    id: r.id, mobile: r.mobile, ssoToken: r.ssoToken, authToken: r.authToken, refreshToken: r.refreshToken, crmid: r.crmid, uniqueId: r.uniqueId,
+    deviceId: r.deviceId, userId: r.userId, updatedAt: r.updated_at, expired: !!r.expired, services, checkedAt: r.checked_at,
+  };
+}
+export const listOttLogins = (): StoredOttLogin[] => ottAll.all().map(ottRow);
+export function getOttLogin(id: string): StoredOttLogin | null {
+  const r = ottGet.get(id);
+  return r ? ottRow(r) : null;
+}
+const tokensOf = (a: AuthData) => ({
+  ssoToken: a.ssoToken, authToken: a.authToken, refreshToken: a.refreshToken, crmid: a.crmid, uniqueId: a.uniqueId, deviceId: a.deviceId, userId: a.userId,
+});
+/** Keeps a new sign-in; the same number again replaces the old one. */
+export function saveOttLogin(id: string, mobile: string, auth: AuthData, now: number): void {
+  ottSave.run({ ...tokensOf(auth), id, mobile, now });
+}
+/** False when the login is gone or has other tokens than `old` by now. */
+export function replaceOttTokens(id: string, old: string, auth: AuthData, now: number): boolean {
+  return ottTokens.run({ ...tokensOf(auth), id, old, now }).changes > 0;
+}
+export const markOttLoginExpired = (id: string, authToken: string): void => void ottExpired.run(id, authToken);
+export const retryOttLogin = (id: string): void => void ottRetry.run(id);
+export const saveOttServices = (id: string, services: OttService[], now: number): void => void ottServices.run(JSON.stringify(services), now, id);
+export const deleteOttLogin = (id: string): boolean => ottDelete.run(id).changes > 0;
+
+export function getOttChoices(): Record<string, string> {
+  return Object.fromEntries((ottChoiceAll.all() as { service: string; login_id: string }[]).map((r) => [r.service, r.login_id]));
+}
+/** null = automatic. */
+export function setOttChoice(service: string, loginId: string | null): void {
+  if (loginId) ottChoiceSet.run(service.toLowerCase(), loginId);
+  else ottChoiceDel.run(service.toLowerCase());
+}
+export const clearOttChoicesOf = (loginId: string): void => void ottChoiceDelLogin.run(loginId);
+
 /** Checkpoints the WAL and closes the database (graceful shutdown). */
 export function closeDb(): void {
   try { db.close(); } catch { /* already closed */ }
