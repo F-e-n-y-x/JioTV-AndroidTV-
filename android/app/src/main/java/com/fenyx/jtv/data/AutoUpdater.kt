@@ -62,6 +62,9 @@ object AutoUpdater {
         ready = apk
     }
 
+    /** Drops a downloaded update that is still waiting: the user changed between stable and beta. */
+    fun forget() { ready = null; confirm = null }
+
     /** Installs [apk] now, after Android's question. This makes JTV the installer of record. False when it couldn't start. */
     fun installNow(context: Context, apk: File): Boolean {
         init(context)

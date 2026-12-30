@@ -638,6 +638,14 @@ class SettingsManager(private val context: Context) {
         context.dataStore.edit { it[autoUpdateKey] = enabled }
     }
 
+    /** Settings → Stable or beta: whether updates may be betas. Not in backups either. */
+    private val betaUpdatesKey = booleanPreferencesKey("beta_updates")
+    val betaUpdatesFlow: Flow<Boolean> = context.dataStore.data
+        .map { it[betaUpdatesKey] ?: AppUpdateManager.betaByDefault(AppUpdateManager.getCurrentVersionName(context)) }.distinctUntilChanged()
+    suspend fun setBetaUpdates(beta: Boolean) {
+        context.dataStore.edit { it[betaUpdatesKey] = beta }
+    }
+
     /** The custom remote-button map; absent (or unreadable) = the Standard profile = today's keys. */
     val remoteKeyMapFlow: Flow<RemoteKeyMap> = context.dataStore.data.map { p ->
         RemoteKeyMap.fromJson(p[remoteKeysKey]) ?: RemoteKeys.Default
