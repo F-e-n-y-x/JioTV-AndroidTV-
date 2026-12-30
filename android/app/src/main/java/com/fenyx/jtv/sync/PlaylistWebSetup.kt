@@ -101,7 +101,8 @@ object PlaylistWebSetup {
             format = if (o.optString("format") == "m3u8") "m3u8" else "ts",
             block = block,
             userAgent = Playlist.cleanHeader(o.optString("ua")),
-        )
+            guide = Playlist.splitLinks(o.optString("guide")).joinToString("\n"),
+        ).named()
         Playlist.problem(p)?.let { return err(400, it.name.lowercase()) }
         settings.setPlaylists(current + p)
         _state.value = _state.value.copy(added = p.name)
@@ -139,7 +140,7 @@ input,select{width:100%;box-sizing:border-box;padding:11px;font:inherit;border:1
 <h1>Add a playlist to JTV</h1>
 <p>It shows up on your TV in its own section.</p>
 <form id="f" autocomplete="off">
-<label for="name">Name</label><input id="name" maxlength="40" placeholder="My IPTV" required>
+<label for="name">Name</label><input id="name" maxlength="40" placeholder="My IPTV (optional)">
 <div class="tabs"><button type="button" id="tm" class="on">M3U link</button><button type="button" id="tx">Xtream login</button></div>
 <div id="m3u"><label for="url">M3U link</label><input id="url" type="url" placeholder="https://example.com/playlist.m3u"></div>
 <div id="xt" class="hide">
@@ -148,6 +149,7 @@ input,select{width:100%;box-sizing:border-box;padding:11px;font:inherit;border:1
 <label for="pass">Password</label><input id="pass" type="password">
 <label for="format">Stream format</label><select id="format"><option value="ts">MPEG-TS (most servers)</option><option value="m3u8">HLS (m3u8)</option></select>
 </div>
+<label for="guide">Programme guide link (optional)</label><input id="guide" type="url" placeholder="XMLTV link, like https://example.com/guide.xml.gz">
 <label for="ua">User-Agent (optional)</label><input id="ua" maxlength="300" autocapitalize="off" placeholder="Only if your provider asks for one">
 <label for="code">Code shown on the TV</label><input id="code" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required>
 <button class="go" type="submit">Add playlist</button>
@@ -158,9 +160,9 @@ input,select{width:100%;box-sizing:border-box;padding:11px;font:inherit;border:1
 var kind='m3u',$=function(i){return document.getElementById(i)};
 function pick(k){kind=k;$('tm').className=k=='m3u'?'on':'';$('tx').className=k=='xtream'?'on':'';$('m3u').className=k=='m3u'?'':'hide';$('xt').className=k=='xtream'?'':'hide'}
 $('tm').onclick=function(){pick('m3u')};$('tx').onclick=function(){pick('xtream')};
-var T={code:'Wrong code. Check the code on the TV.',name:'Enter a name.',link:'Enter a full link starting with http:// or https://.',server:'Enter the server address, like http://server.example:8080.',login:'Enter the username and password.',full:'The TV already has 10 playlists. Remove one first.'};
+var T={code:'Wrong code. Check the code on the TV.',name:'Enter a name.',guide:'The guide link must start with http:// or https://.',link:'Enter a full link starting with http:// or https://.',server:'Enter the server address, like http://server.example:8080.',login:'Enter the username and password.',full:'The TV already has 10 playlists. Remove one first.'};
 $('f').onsubmit=function(e){e.preventDefault();var m=$('msg');m.textContent='Adding…';
-var b={code:$('code').value.trim(),name:$('name').value,kind:kind,url:$('url').value,server:$('server').value,user:$('user').value,pass:$('pass').value,format:$('format').value,ua:$('ua').value};
+var b={code:$('code').value.trim(),name:$('name').value,kind:kind,url:$('url').value,server:$('server').value,user:$('user').value,pass:$('pass').value,format:$('format').value,ua:$('ua').value,guide:$('guide').value};
 fetch('/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){return[r.ok,j]})})
 .then(function(x){if(x[0]){m.textContent='Added. Look at your TV: the channels load in a moment.';$('f').reset();pick('m3u')}else m.textContent=T[x[1].error]||'Could not add it. Try again.'})
 .catch(function(){m.textContent='The TV is not answering. Is the screen still open on the TV?'})};

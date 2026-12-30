@@ -481,7 +481,7 @@ fun MainScreen(
         1 -> com.fenyx.jtv.ui.settings.PlaylistDialog(
             initial = null, block = com.fenyx.jtv.data.Playlist.freeBlock(playlists) ?: 0,
             onSave = { p -> scope.launch { settingsManager.setPlaylists(settingsManager.playlistsFlow.first() + p) }; addSource = 0 },
-            onRemove = null, onDismiss = { addSource = 0 },
+            onDismiss = { addSource = 0 },
         )
         2 -> com.fenyx.jtv.ui.settings.WebSetupDialog(onDismiss = { addSource = 0 })
     }

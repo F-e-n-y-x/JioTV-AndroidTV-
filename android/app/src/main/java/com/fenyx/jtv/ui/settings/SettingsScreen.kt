@@ -87,7 +87,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val playlistCounts by com.fenyx.jtv.data.CustomPlaylist.counts.collectAsState()
     val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
     val playlistsLoading by mainViewModel.playlistsLoading.collectAsState()
-    var editingPlaylist by remember { mutableStateOf<com.fenyx.jtv.data.Playlist?>(null) }
+    var playlistPage by rememberSaveable { mutableStateOf<String?>(null) } // the id of the playlist whose page is open
     fun savePlaylist(p: com.fenyx.jtv.data.Playlist) = scope.launch {
         val list = settingsManager.playlistsFlow.first()
         settingsManager.setPlaylists(if (list.any { it.id == p.id }) list.map { if (it.id == p.id) p else it } else list + p)
@@ -311,7 +311,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         playlists.forEach { p ->
             add(SRow.Item("pl_${p.id}", p.name, value = playlistStatus(p, playlistCounts[p.id], playlistsLoading),
                 description = stringResource(if (p.isXtream) R.string.playlist_kind_xtream else R.string.playlist_kind_m3u) +
-                    p.hostLabel().takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()) { editingPlaylist = p })
+                    p.hostLabel().takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()) { playlistPage = p.id })
         }
         if (playlists.isNotEmpty()) {
             add(SRow.Item("plReload", stringResource(R.string.playlist_reload),
@@ -463,7 +463,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     // A page opened from a row (Categories, languages, remote): coming back lands on that row.
     var backTo by remember { mutableStateOf<String?>(null) }
     val rowFocus = remember { HashMap<String, FocusRequester>() }
-    val subPage = categoriesScreen || languagesScreen || remoteScreen || ottLoginsScreen
+    val subPage = categoriesScreen || languagesScreen || remoteScreen || ottLoginsScreen || playlistPage != null
     LaunchedEffect(backTo, subPage) {
         val key = backTo ?: return@LaunchedEffect
         if (subPage || !isTv) return@LaunchedEffect
@@ -477,6 +477,15 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     }
     if (languagesScreen) {
         ChannelLanguagesScreen(modifier, mainViewModel, onTab, onClose = { languagesScreen = false; backTo = "channelLanguages" })
+        return
+    }
+    playlistPage?.let { id ->
+        val p = playlists.firstOrNull { it.id == id }
+        val close = { playlistPage = null; backTo = if (p == null) "plAdd" else "pl_$id" }
+        if (p != null) PlaylistScreen(modifier, p, mainViewModel, epgMode, onTab,
+            onRemove = { scope.launch { settingsManager.removePlaylist(p) }; playlistPage = null; backTo = "plAdd" }, onClose = close)
+        // Not read yet, or removed from another device.
+        else LaunchedEffect(id) { kotlinx.coroutines.delay(1_000); close() }
         return
     }
     if (ottLoginsScreen) {
@@ -567,17 +576,6 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         }
 
         // ─── Second level ───
-        editingPlaylist?.let { p ->
-            PlaylistDialog(
-                initial = p, block = p.block,
-                onSave = { savePlaylist(it); editingPlaylist = null },
-                onRemove = {
-                    scope.launch { settingsManager.removePlaylist(p) }
-                    editingPlaylist = null
-                },
-                onDismiss = { editingPlaylist = null },
-            )
-        }
         when (sheet) {
             Sheet.DeviceType -> PickerDialog(stringResource(R.string.settings_device_type), deviceTypes, deviceTypeValue,
                 onSelect = { v ->
@@ -652,8 +650,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             Sheet.PlaylistAdd -> PlaylistDialog(
                 initial = null,
                 block = com.fenyx.jtv.data.Playlist.freeBlock(playlists) ?: 0,
-                onSave = { p -> savePlaylist(p); sheet = Sheet.None },
-                onRemove = null,
+                // Its page opens next: that is where it says whether it loaded.
+                onSave = { p -> savePlaylist(p).invokeOnCompletion { playlistPage = p.id }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
             Sheet.PlaylistWeb -> WebSetupDialog(onDismiss = { sheet = Sheet.None })
             Sheet.EpgUrl -> EpgUrlDialog(

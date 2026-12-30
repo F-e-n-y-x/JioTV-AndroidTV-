@@ -46,14 +46,13 @@ internal fun playlistStatus(p: Playlist, count: Int?, loading: Boolean): String 
 
 /**
  * Add ([initial] = null) or edit a playlist on the TV: name, M3U link or Xtream login. [block] is the
- * number block a new playlist gets. Edit also offers turning it off/on and removing it.
+ * number block a new playlist gets. The rest of its options are on its page ([PlaylistScreen]).
  */
 @Composable
 internal fun PlaylistDialog(
     initial: Playlist?,
     block: Int,
     onSave: (Playlist) -> Unit,
-    onRemove: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val c = Jtv.colors
@@ -65,36 +64,25 @@ internal fun PlaylistDialog(
     var pass by remember { mutableStateOf(initial?.pass.orEmpty()) }
     var format by remember { mutableStateOf(initial?.format ?: "ts") }
     var userAgent by remember { mutableStateOf(initial?.userAgent.orEmpty()) }
+    var guide by remember { mutableStateOf(initial?.guideLinks.orEmpty().joinToString(" ")) }
     var problem by remember { mutableStateOf<Playlist.Problem?>(null) }
-    var confirmRemove by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
     val next = KeyboardOptions(imeAction = ImeAction.Next)
     val web = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
 
-    fun build(enabled: Boolean = initial?.enabled ?: true) = (initial ?: Playlist(id = Playlist.newId(), name = "", block = block)).copy(
+    fun build() = (initial ?: Playlist(id = Playlist.newId(), name = "", block = block)).copy(
         name = name.trim().take(40), kind = kind,
         url = if (kind == Playlist.M3U) url.trim() else "",
         server = if (kind == Playlist.XTREAM) server.trim() else "",
         user = if (kind == Playlist.XTREAM) user.trim() else "",
         pass = if (kind == Playlist.XTREAM) pass else "",
-        format = format, enabled = enabled, userAgent = Playlist.cleanHeader(userAgent),
-    )
-
-    if (confirmRemove && onRemove != null) {
-        ConfirmDialog(
-            title = stringResource(R.string.playlist_remove_title, initial?.name.orEmpty()),
-            message = stringResource(R.string.playlist_remove_message),
-            confirm = stringResource(R.string.playlist_remove),
-            onConfirm = onRemove,
-            onDismiss = { confirmRemove = false },
-        )
-        return
-    }
+        format = format, userAgent = Playlist.cleanHeader(userAgent), guide = Playlist.splitLinks(guide).joinToString("\n"),
+    ).named()
 
     StagePanel(onDismiss, stringResource(if (initial == null) R.string.playlist_add_title else R.string.playlist_edit_title)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            StageField(name, { name = it }, Modifier.focusRequester(first), label = stringResource(R.string.playlist_name), openKeyboard = initial == null, keyboard = next)
+            StageField(name, { name = it }, Modifier.focusRequester(first), label = stringResource(if (initial == null) R.string.playlist_name_optional else R.string.playlist_name), openKeyboard = initial == null, keyboard = next)
             StageChoice(
                 listOf(Playlist.M3U to stringResource(R.string.playlist_kind_m3u), Playlist.XTREAM to stringResource(R.string.playlist_kind_xtream)),
                 kind, { kind = it },
@@ -110,6 +98,7 @@ internal fun PlaylistDialog(
                     format, { format = it },
                 )
             }
+            StageField(guide, { guide = it }, label = stringResource(R.string.playlist_guide_optional), keyboard = web)
             StageField(userAgent, { userAgent = it }, label = stringResource(R.string.playlist_user_agent), keyboard = next)
             problem?.let { Text(stringResource(problemText(it)), style = textStyle(15.sp, FontWeight.Medium), color = c.error) }
         }
@@ -119,15 +108,6 @@ internal fun PlaylistDialog(
                 problem = Playlist.problem(p)
                 if (problem == null) onSave(p)
             }, Modifier.fillMaxWidth(), primary = true)
-            if (initial != null) {
-                JtvButton(stringResource(if (initial.enabled) R.string.playlist_turn_off else R.string.playlist_turn_on), {
-                    val p = build(enabled = !initial.enabled)
-                    // Turning off never needs valid fields; turning on does.
-                    problem = if (p.enabled) Playlist.problem(p) else null
-                    if (problem == null) onSave(p)
-                }, Modifier.fillMaxWidth())
-                if (onRemove != null) JtvButton(stringResource(R.string.playlist_remove), { confirmRemove = true }, Modifier.fillMaxWidth())
-            }
             JtvButton(stringResource(R.string.common_cancel), onDismiss, Modifier.fillMaxWidth())
         }
     }
@@ -138,6 +118,7 @@ private fun problemText(p: Playlist.Problem) = when (p) {
     Playlist.Problem.LINK -> R.string.playlist_problem_link
     Playlist.Problem.SERVER -> R.string.playlist_problem_server
     Playlist.Problem.LOGIN -> R.string.playlist_problem_login
+    Playlist.Problem.GUIDE -> R.string.playlist_problem_guide
 }
 
 /**

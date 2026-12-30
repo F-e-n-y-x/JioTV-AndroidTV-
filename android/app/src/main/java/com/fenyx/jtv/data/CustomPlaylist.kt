@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
@@ -74,6 +75,28 @@ object CustomPlaylist {
     private val _counts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val counts: StateFlow<Map<String, Int>> = _counts.asStateFlow()
 
+    /** Why a playlist's last download failed. */
+    enum class LoadProblem { UNREACHABLE, REFUSED, NOT_FOUND, SERVER_ERROR, NOT_A_PLAYLIST, LOGIN }
+
+    private val _problems = MutableStateFlow<Map<String, LoadProblem>>(emptyMap())
+    /** Per playlist id: why its last download failed; its saved copy may still be in use. */
+    val problems: StateFlow<Map<String, LoadProblem>> = _problems.asStateFlow()
+    private fun setProblem(id: String, p: LoadProblem?) = _problems.update { if (p == null) it - id else it + (id to p) }
+
+    /** What an HTTP status means for the person who added the link. */
+    internal fun problemOf(status: Int): LoadProblem = when (status) {
+        401, 403 -> LoadProblem.REFUSED
+        404, 410 -> LoadProblem.NOT_FOUND
+        else -> LoadProblem.SERVER_ERROR
+    }
+
+    /** When [p]'s saved copy was downloaded, or null when there is none. */
+    fun updatedAt(context: Context, p: Playlist): Long? = File(context.filesDir, fileName(p)).lastModified().takeIf { it > 0 }
+
+    /** Playlist [id]'s group-titles in its own order, each with its number of channels. */
+    fun groups(id: String): List<Pair<String, Int>> = byNumber.values.filter { playlistOfGroup(it.group) == id }
+        .groupBy { displayGroup(it.group) }.entries.sortedBy { (_, l) -> l.minOf { it.stbNumber } }.map { (g, l) -> g to l.size }
+
     fun isCustom(number: Int): Boolean = number in FIRST..LAST || number in LEGACY_FIRST..LEGACY_LAST
     fun isCustom(channelId: String): Boolean = channelId.toIntOrNull()?.let(::isCustom) == true
 
@@ -114,11 +137,12 @@ object CustomPlaylist {
         byNumber.clear()
         kinds.clear()
         _guides.value = loaded.mapNotNull { (p, l) ->
-            l?.guide?.takeIf { it.isNotEmpty() }?.let { p.id to PlaylistGuide.Source(p.id, it, p.userAgent) }
+            l?.guide?.takeIf { it.isNotEmpty() }?.let { p.id to PlaylistGuide.Source(p.id, it, p.userAgent, p.guideShiftMin * 60_000L) }
         }.toMap()
         _counts.value = results.associate { (p, list) -> p.id to (list?.size ?: -1) }
         results.flatMap { (p, list) ->
-            list.orEmpty().also { l -> l.forEach { byNumber[it.channelNumber] = it } }.map { toChannel(p, it) }
+            list.orEmpty().also { l -> l.forEach { byNumber[it.channelNumber] = it } }
+                .filter { p.hiddenGroups.isEmpty() || displayGroup(it.group) !in p.hiddenGroups }.map { toChannel(p, it) }
         }
     }
 
@@ -136,26 +160,29 @@ object CustomPlaylist {
         val url = p.sourceUrl()
         val file = File(context.filesDir, fileName(p))
         if (url.isBlank()) null else {
-            val stale = !file.exists() || System.currentTimeMillis() - file.lastModified() > freshMs
+            val stale = !file.exists() || due(System.currentTimeMillis() - file.lastModified(), p.freshMs(freshMs))
             // [quick]: a player retry waits on it, so no 2-minute Settings wait.
             val timeout = if (force && !quick) SAVE_MS else RETRY_MS.takeIf { quick } ?: QUICK_MS
             // Xtream: the panel's API first (what other players use; many panels switch get.php off), get.php as the fallback.
             // An unreachable Xtream host isn't asked twice (get.php would wait out a second timeout).
             val fetched = if (network && (force || stale)) {
-                try { (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(url, timeout, p.userAgent) } catch (e: java.io.IOException) { null }
+                try { (if (p.isXtream) xtreamLive(p, timeout) else null) ?: download(p, url, timeout) } catch (e: java.io.IOException) { setProblem(p.id, LoadProblem.UNREACHABLE); null }
             } else null
-            val text = (fetched?.also { file.writeTextAtomically(it) })
+            val text = (fetched?.also { file.writeTextAtomically(it); setProblem(p.id, null) })
                 ?: file.takeIf { it.exists() }?.readText()
             text?.let { t ->
                 val entries = ZeeRepository.parseM3u(t, raw = true, defaultUserAgent = p.userAgent)
                 Loaded(numbered(p, entries), if (p.ids < Playlist.IDS_CURRENT) legacyIds(p, entries) else null,
-                    PlaylistGuide.linksOf(t.substringBefore('\n')).ifEmpty { listOfNotNull(p.xtreamGuideUrl().ifEmpty { null }) })
+                    PlaylistGuide.linksFor(p.guideLinks, PlaylistGuide.linksOf(t.substringBefore('\n')).ifEmpty { listOfNotNull(p.xtreamGuideUrl().ifEmpty { null }) }))
             }
         }
     } catch (e: Exception) {
         Log.w(TAG, "Playlist ${p.id} failed: ${e.javaClass.simpleName}")
         null
     }
+
+    /** The reload timer runs every [freshMs]; a copy that was a little late last time is due with it, not a round later. */
+    internal fun due(ageMs: Long, freshMs: Long): Boolean = freshMs != Long.MAX_VALUE && ageMs > freshMs - minOf(freshMs / 4, 5 * 60_000L)
 
     private fun fileName(p: Playlist) = "$FILE_PREFIX${p.id}.m3u"
 
@@ -385,16 +412,50 @@ object CustomPlaylist {
      * and reading stops after [MAX_CHANNELS] live entries. The link is never logged (Xtream links hold
      * a password).
      */
-    private fun download(url: String, timeoutMs: Long, userAgent: String): String? = try {
+    private fun download(p: Playlist, url: String, timeoutMs: Long): String? = try {
         val client = Net.client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
-        client.newCall(Request.Builder().url(url).header("User-Agent", userAgent.ifEmpty { "Mozilla/5.0" }).build()).execute().use { res ->
-            if (!res.isSuccessful) { Log.w(TAG, "Playlist download failed: HTTP ${res.code}"); return null }
+        client.newCall(Request.Builder().url(url).header("User-Agent", p.userAgent.ifEmpty { "Mozilla/5.0" }).build()).execute().use { res ->
+            // A refused Xtream login already said so: get.php only repeats it in its own way.
+            fun failed(why: LoadProblem) { if (_problems.value[p.id] != LoadProblem.LOGIN) setProblem(p.id, why) }
+            if (!res.isSuccessful) { Log.w(TAG, "Playlist download failed: HTTP ${res.code}"); failed(problemOf(res.code)); return null }
             val reader = res.body?.charStream()?.buffered() ?: return null
-            keepLive(reader.lineSequence())
+            keepLive(reader.lineSequence()) ?: run { failed(LoadProblem.NOT_A_PLAYLIST); null }
         }
     } catch (e: Exception) {
         Log.w(TAG, "Playlist download failed: ${e.javaClass.simpleName}")
+        setProblem(p.id, LoadProblem.UNREACHABLE)
         null
+    }
+
+    /** An Xtream login's own details; [expiresAt] in ms, 0 = it doesn't end; a count is -1 when the server doesn't say. */
+    data class Account(val active: Boolean, val expiresAt: Long, val connections: Int, val maxConnections: Int)
+
+    /** Asks [p]'s server about the login; null when it isn't an Xtream login or the server doesn't say. */
+    suspend fun account(p: Playlist): Account? = withContext(Dispatchers.IO) {
+        if (!p.isXtream || p.needsPassword) return@withContext null
+        try {
+            val url = "${Playlist.normalizeServer(p.server)}/player_api.php?username=${java.net.URLEncoder.encode(p.user, "UTF-8")}&password=${java.net.URLEncoder.encode(p.pass, "UTF-8")}"
+            Net.client.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+                .newCall(Request.Builder().url(url).header("User-Agent", p.userAgent.ifEmpty { "Mozilla/5.0" }).build()).execute().use { res ->
+                    val src = res.body?.source()?.takeIf { res.isSuccessful } ?: return@use null
+                    src.request(65_536)
+                    accountOf(src.buffer.readUtf8(minOf(65_536L, src.buffer.size)))
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Xtream account: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    internal fun accountOf(json: String): Account? {
+        val u = runCatching { org.json.JSONObject(json).optJSONObject("user_info") }.getOrNull() ?: return null
+        // Servers send these as text or as numbers.
+        fun num(k: String) = if (u.isNull(k)) null else u.optString(k).trim().toLongOrNull()
+        val status = u.optString("status")
+        return Account(
+            active = num("auth") != 0L && (status.isEmpty() || status.equals("Active", ignoreCase = true) || status.equals("Trial", ignoreCase = true)),
+            expiresAt = (num("exp_date") ?: 0L) * 1000, connections = num("active_cons")?.toInt() ?: -1, maxConnections = num("max_connections")?.toInt() ?: -1,
+        )
     }
 
     /**
@@ -411,7 +472,7 @@ object CustomPlaylist {
                 if (!res.isSuccessful) { Log.w(TAG, "Xtream $action: HTTP ${res.code}"); return@use null }
                 val r = android.util.JsonReader(res.body?.charStream() ?: return@use null)
                 // A refused login answers an object ({"user_info":{"auth":0}}), not a list.
-                if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) { Log.w(TAG, "Xtream $action: not a list (login refused?)"); return@use null }
+                if (r.peek() != android.util.JsonToken.BEGIN_ARRAY) { Log.w(TAG, "Xtream $action: not a list (login refused?)"); setProblem(p.id, LoadProblem.LOGIN); return@use null }
                 read(r)
             }
         fun obj(r: android.util.JsonReader): Map<String, String> {

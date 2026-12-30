@@ -28,8 +28,25 @@ data class Playlist(
      * "" = JTV's usual ones. Some providers answer only certain players.
      */
     val userAgent: String = "",
+    /** The user's own guide (XMLTV) links for it, one per line; used before the guide the playlist names itself. */
+    val guide: String = "",
+    /** Minutes added to its guide's times, for a guide made for another time zone. */
+    val guideShiftMin: Int = 0,
+    /** Minutes between downloads: 0 = Settings → Reload playlists, [RELOAD_NEVER] = only when asked. */
+    val reloadMin: Int = 0,
+    /** group-titles whose channels are left out of every list. */
+    val hiddenGroups: Set<String> = emptySet(),
 ) {
     val isXtream get() = kind == XTREAM
+
+    val guideLinks: List<String> get() = splitLinks(guide)
+
+    /** How old its saved copy may get, when Settings → Reload playlists says [defaultMs]. */
+    fun freshMs(defaultMs: Long): Long = when {
+        reloadMin == RELOAD_NEVER -> Long.MAX_VALUE
+        reloadMin > 0 -> reloadMin * 60_000L
+        else -> defaultMs
+    }
 
     /** The M3U link to download, or "" when something is missing (e.g. a password not re-entered after a restore). */
     fun sourceUrl(): String = if (isXtream) {
@@ -67,6 +84,9 @@ data class Playlist(
             format = if (q["output"] == "m3u8" || q["output"] == "hls") "m3u8" else "ts")
     }
 
+    /** Without a name it is called after its host, so nobody has to type one with a remote. */
+    fun named(): Playlist = if (name.isNotBlank()) this else copy(name = hostLabel().removePrefix("www.").take(40))
+
     /** Xtream with no password (after a restore, which leaves passwords out). */
     val needsPassword get() = isXtream && pass.isBlank()
 
@@ -79,7 +99,15 @@ data class Playlist(
         .put("id", id).put("name", name).put("kind", kind).put("url", url)
         .put("server", server).put("user", user).put("pass", if (withPassword) pass else "")
         .put("format", format).put("enabled", enabled).put("block", block).put("ids", ids)
-        .apply { if (userAgent.isNotEmpty()) put("ua", userAgent) }
+        .apply {
+            if (userAgent.isNotEmpty()) put("ua", userAgent)
+            // A provider's guide link can hold the login too: such a link stays out of a backup, like the password.
+            val links = guideLinks.filter { withPassword || !holdsLogin(it) }
+            if (links.isNotEmpty()) put("guide", links.joinToString("\n"))
+            if (guideShiftMin != 0) put("shift", guideShiftMin)
+            if (reloadMin != 0) put("reload", reloadMin)
+            if (hiddenGroups.isNotEmpty()) put("hide", JSONArray(hiddenGroups.toList()))
+        }
 
     companion object {
         const val M3U = "m3u"
@@ -88,6 +116,17 @@ data class Playlist(
         const val MAX = 10
         /** Channel ids numbered in the 1,000,000+ blocks (beta 38); stored playlists without "ids" are older. */
         const val IDS_CURRENT = 2
+        const val RELOAD_NEVER = -1
+        /** Choices for one playlist, besides 0 (the same as the others). */
+        val RELOAD_CHOICES_MIN = listOf(30, 60, 180, 360, 720, 1440, RELOAD_NEVER)
+        const val MAX_SHIFT_MIN = 12 * 60
+        private val LOGIN_IN_LINK = Regex("[?&](password|pass|token)=|://[^/@]+:[^/@]+@", RegexOption.IGNORE_CASE)
+
+        /** [s] as separate links: one per line, or with spaces or commas between them. */
+        fun splitLinks(s: String): List<String> =
+            s.split(Regex("\\s+|,(?=\\s*https?://)", RegexOption.IGNORE_CASE)).map { it.trim().trimEnd(',') }.filter { it.isNotEmpty() }.distinct()
+
+        internal fun holdsLogin(link: String) = LOGIN_IN_LINK.containsMatchIn(link)
         private val XTREAM_LINK = Regex("^(https?://[^/?#]+)(/[^?#]*?)?/get\\.php\\?(.*)$", RegexOption.IGNORE_CASE)
 
         fun fromJson(o: JSONObject): Playlist? {
@@ -105,6 +144,10 @@ data class Playlist(
                 block = o.optInt("block", 0).coerceIn(0, MAX - 1),
                 ids = o.optInt("ids", 1),
                 userAgent = cleanHeader(o.optString("ua")),
+                guide = o.optString("guide"),
+                guideShiftMin = o.optInt("shift", 0).coerceIn(-MAX_SHIFT_MIN, MAX_SHIFT_MIN),
+                reloadMin = o.optInt("reload", 0).takeIf { it in RELOAD_CHOICES_MIN } ?: 0,
+                hiddenGroups = o.optJSONArray("hide")?.let { a -> (0 until a.length()).mapTo(LinkedHashSet()) { a.optString(it) } }.orEmpty(),
             )
         }
 
@@ -136,8 +179,11 @@ data class Playlist(
             p.isXtream && (p.server.isBlank() || !validUrl(normalizeServer(p.server))) -> Problem.SERVER
             p.isXtream && (p.user.isBlank() || p.pass.isBlank()) -> Problem.LOGIN
             !p.isXtream && !validUrl(p.url.trim()) -> Problem.LINK
+            badGuide(p) -> Problem.GUIDE
             else -> null
         }
+
+        fun badGuide(p: Playlist): Boolean = !p.guideLinks.all(::validUrl)
 
         private fun validUrl(u: String): Boolean =
             (u.startsWith("http://", true) || u.startsWith("https://", true)) &&
@@ -146,7 +192,7 @@ data class Playlist(
         private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
     }
 
-    enum class Problem { NAME, LINK, SERVER, LOGIN }
+    enum class Problem { NAME, LINK, SERVER, LOGIN, GUIDE }
 }
 
 /**

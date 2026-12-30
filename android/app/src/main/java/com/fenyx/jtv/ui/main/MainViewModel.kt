@@ -213,14 +213,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     // New or re-pointed playlists download now; the rest use their saved copy.
                     val force = now.filter { p -> prev.none { it.id == p.id && it.sourceUrl() == p.sourceUrl() && it.userAgent == p.userAgent } }.mapTo(HashSet()) { it.id }
                     reloadSources(force)
+                    // Another guide or time shift: the programmes shown so far are the old ones.
+                    now.filter { p -> prev.any { it.id == p.id && (it.guideLinks != p.guideLinks || it.guideShiftMin != p.guideShiftMin) } }.forEach(::forgetGuide)
                 }
         }
         // Settings → Reload playlists: saved copies older than this download again, at start and on this
         // interval while the app stays open (links with tokens that expire after hours, #71).
         viewModelScope.launch {
-            settingsManager.playlistReloadMinFlow.collectLatest { min ->
-                val ms = min * 60_000L
-                com.fenyx.jtv.data.CustomPlaylist.freshMs = ms
+            combine(settingsManager.playlistReloadMinFlow, settingsManager.playlistsFlow) { min, list ->
+                com.fenyx.jtv.data.CustomPlaylist.freshMs = min * 60_000L
+                // A playlist can have its own time: look as often as the shortest one asks.
+                list.filter { it.enabled }.map { it.freshMs(min * 60_000L) }.filter { it != Long.MAX_VALUE }.minOrNull() ?: (min * 60_000L)
+            }.distinctUntilChanged().collectLatest { ms ->
                 while (true) {
                     delay(ms)
                     if (hasLoaded && settingsManager.playlistsFlow.first().any { it.enabled }) runCatching { reloadSources(emptySet()) }
@@ -475,6 +479,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * The one place the list is rebuilt after a source change: JioTV (with its bundled extras) only when
      * it is on, plus every enabled playlist; [force] = playlist ids to download now.
      */
+    /** Settings → a playlist → Reload now: the playlist and its guide. */
+    fun reloadPlaylist(p: com.fenyx.jtv.data.Playlist) {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.fenyx.jtv.data.PlaylistGuide.expire(getApplication(), p.id) }
+            reloadSources(setOf(p.id))
+            forgetGuide(p)
+        }
+    }
+
+    /** Playlist [p]'s programmes are read again by the next screen that shows them. */
+    private fun forgetGuide(p: com.fenyx.jtv.data.Playlist) {
+        pendingEpg.keys.filter(p::ownsChannelId).forEach { pendingEpg.remove(it) }
+        _epgData.value = _epgData.value.filterKeys { !p.ownsChannelId(it) }
+    }
+
+    /** Saves [p] over the stored playlist with its id; a playlist removed meanwhile stays removed. */
+    fun updatePlaylist(p: com.fenyx.jtv.data.Playlist) {
+        viewModelScope.launch {
+            val list = settingsManager.playlistsFlow.first()
+            if (list.any { it.id == p.id && it != p }) settingsManager.setPlaylists(list.map { if (it.id == p.id) p else it })
+        }
+    }
+
     private suspend fun reloadSources(force: Set<String>) {
         val app = getApplication<Application>()
         _playlistsLoading.value = true

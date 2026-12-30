@@ -49,7 +49,10 @@ object PlaylistGuide {
     private class TooBig(what: String) : java.io.IOException(what)
 
     /** Where playlist [playlistId]'s guide is, and how to ask for it. */
-    data class Source(val playlistId: String, val urls: List<String>, val userAgent: String)
+    data class Source(val playlistId: String, val urls: List<String>, val userAgent: String, /** Added to every time in it. */ val shiftMs: Long = 0)
+
+    /** How a playlist's guide fits its channels, for Settings. */
+    data class Check(val matched: Int, val total: Int, /** A guide file could not be downloaded or read. */ val failed: Boolean)
 
     /** One playlist channel as the guide sees it. */
     data class Entry(val tvgId: String, val name: String)
@@ -58,9 +61,12 @@ object PlaylistGuide {
     internal class Parsed(val byId: Map<String, List<EpgProgram>>, val idByName: Map<String, String>) {
         fun of(e: Entry): List<EpgProgram> =
             byId[idKey(e.tvgId)] ?: idByName[nameKey(e.name)]?.let { byId[it] } ?: emptyList()
+
+        fun shifted(ms: Long): Parsed = if (ms == 0L) this else
+            Parsed(byId.mapValues { (_, l) -> l.map { it.copy(startMs = it.startMs + ms, stopMs = it.stopMs + ms) } }, idByName)
     }
 
-    private class Held(val source: Source, val entries: Set<Entry>, val parsed: Parsed, val until: Long)
+    private class Held(val source: Source, val entries: Set<Entry>, val parsed: Parsed, val until: Long, val complete: Boolean)
 
     private val held = ConcurrentHashMap<String, Held>()
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -71,6 +77,22 @@ object PlaylistGuide {
         val entry = CustomPlaylist.guideEntry(number) ?: return emptyList()
         val source = CustomPlaylist.guideSource(number) ?: return emptyList()
         return parsed(context, source).of(entry)
+    }
+
+    /** Downloads (when due) and matches playlist [playlistId]'s guide; null when it has none. */
+    suspend fun check(context: Context, playlistId: String): Check? {
+        val source = CustomPlaylist.guides.value[playlistId] ?: return null
+        val entries = CustomPlaylist.guideEntries(playlistId)
+        val parsed = parsed(context, source)
+        return withContext(Dispatchers.Default) {
+            Check(entries.count { parsed.of(it).isNotEmpty() }, entries.size, held[playlistId]?.complete == false)
+        }
+    }
+
+    /** The next look at playlist [playlistId]'s guide downloads it again; the saved copy stays until that worked. */
+    fun expire(context: Context, playlistId: String) {
+        held.remove(playlistId)
+        context.cacheDir.listFiles { f -> f.name.startsWith("$FILE_PREFIX${playlistId}_") && f.name.endsWith(".gz") }?.forEach { it.setLastModified(0) }
     }
 
     private suspend fun parsed(context: Context, source: Source): Parsed =
@@ -87,14 +109,14 @@ object PlaylistGuide {
                     val file = File(context.cacheDir, "$FILE_PREFIX${source.playlistId}_$i.xml.gz")
                     if (!fresh(file, url, now) && !download(url, source.userAgent, file)) complete = false
                     if (!file.exists()) return@forEachIndexed
-                    val p = read(file, entries, now)
+                    val p = read(file, entries, now - source.shiftMs)?.shifted(source.shiftMs)
                     if (p == null) { complete = false; return@forEachIndexed }
                     p.byId.forEach { (id, l) -> byId.putIfAbsent(id, l) }
                     p.idByName.forEach { (n, id) -> names.putIfAbsent(n, id) }
                 }
                 Log.d(TAG, "Playlist ${source.playlistId}: guide for ${byId.size} channels")
                 Parsed(byId, names).also {
-                    held[source.playlistId] = Held(source, entries, it, now + if (complete) PARSED_MS else FAILED_MS)
+                    held[source.playlistId] = Held(source, entries, it, now + if (complete) PARSED_MS else FAILED_MS, complete)
                 }
             }
         }
@@ -329,4 +351,7 @@ object PlaylistGuide {
             .map { it.trim().trimEnd(',') }
             .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
             .distinct().take(MAX_FILES).toList()
+
+    /** The user's own links first (the first guide that knows a channel wins), then the playlist's. */
+    internal fun linksFor(own: List<String>, fromPlaylist: List<String>): List<String> = (own + fromPlaylist).distinct().take(MAX_FILES)
 }

@@ -164,6 +164,7 @@ Some Jio plans include OTT services that play through JioTV. JTV finds the ones 
 
 **Your own playlists**
 - **Settings → Playlists → Add playlist** takes an M3U link or an Xtream login. Each playlist gets its own button on Home, next to JioTV. **Add from phone or PC** lets you type the link on another device instead of with the remote.
+- Pick a playlist in **Settings → Playlists** for its own options: extra programme guide links (XMLTV), guide time earlier or later, groups to hide, and how often it reloads. The page also says why a playlist doesn't load.
 - Turn **JioTV** off there to use only your own playlists.
 - **Settings → Advanced → Reload playlists** sets how often they download again (every 12 hours to every 30 minutes). If a playlist channel stops playing because its link ran out, JTV downloads that playlist again by itself. If its server goes quiet, JTV opens the channel again after a few seconds.
 

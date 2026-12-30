@@ -7,6 +7,12 @@
 - **OTT in JTV (#44).** Watch the OTT services in your Jio plan that play through JioTV, with search and Continue watching. Turn it on in **Settings → OTT**. Services that only open in their own app can't play here. Thanks to kartikpro9599-hash for building the first version.
 - **Free videos.** The OTT page also has free videos from Jio, sorted by language.
 - **A different Jio number for OTT (#108).** **Settings → OTT → OTT logins** adds more Jio numbers, and you can pick one for each service. Live TV stays on your main number.
+- **Playlists have their own page.** **Settings → Playlists**, then pick one:
+  - **Programme guide:** add your own guide links (XMLTV, one or more) and see how many channels they match.
+  - **Guide time:** move the guide earlier or later when shows are listed at the wrong time.
+  - **Groups:** hide the ones you don't watch.
+  - **Reload by itself:** a different time for each playlist, or never.
+  - If a playlist doesn't load, the page says why. For an Xtream login it also shows until when it is valid and how many connections are in use.
 - **Voice search inside JTV.** Press **Speak** and your words appear in the search field. Android asks for the microphone the first time.
 - **Settings are easier to find.** They are grouped by what you want to do, each with an icon.
 
