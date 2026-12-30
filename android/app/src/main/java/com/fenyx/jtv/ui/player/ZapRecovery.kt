@@ -97,5 +97,6 @@ internal fun steadyMs(playlistChannel: Boolean): Long = if (playlistChannel) 15_
 private val INTERNET_ERRORS = setOf(
     com.fenyx.jtv.R.string.player_err_picture_stopped, com.fenyx.jtv.R.string.player_err_did_not_load, com.fenyx.jtv.R.string.player_err_offline,
     com.fenyx.jtv.R.string.player_err_no_replay, com.fenyx.jtv.R.string.player_err_source_down,
+    com.fenyx.jtv.R.string.player_err_ott_did_not_load, com.fenyx.jtv.R.string.player_err_ott_timeout,
 )
 internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Boolean = message in INTERNET_ERRORS

@@ -62,6 +62,16 @@ internal class VoiceSearch(private val context: Context) {
         private set
     val active: Boolean get() = phase != VoicePhase.Off
 
+    /** The service here failed or never answered: the next press opens the system's pop-up, which may work on this device. */
+    var usePopup = false
+        private set
+    internal var hasPopup = false
+
+    private fun notWorking() {
+        usePopup = hasPopup
+        problem = if (hasPopup) R.string.search_voice_try_popup else R.string.search_voice_not_working
+    }
+
     internal var onText: (text: String, final: Boolean) -> Unit = { _, _ -> }
     internal var onPopup: () -> Unit = {}
     private var recognizer: SpeechRecognizer? = null
@@ -94,8 +104,9 @@ internal class VoiceSearch(private val context: Context) {
                 when (val f = voiceFailure(error)) {
                     VoiceFailure.OtherLanguage ->
                         if (intent.hasExtra(RecognizerIntent.EXTRA_LANGUAGE)) start(Intent(intent).apply { removeExtra(RecognizerIntent.EXTRA_LANGUAGE) })
-                        else problem = R.string.search_voice_not_working
+                        else notWorking()
                     VoiceFailure.SystemPopup -> onPopup()
+                    VoiceFailure.NotWorking -> notWorking()
                     else -> problem = f.message
                 }
             }
@@ -114,10 +125,10 @@ internal class VoiceSearch(private val context: Context) {
 
     /** The service never answered. */
     fun gaveUp() {
-        val message = if (phase == VoicePhase.Listening) R.string.search_voice_not_heard else R.string.search_voice_not_working
+        val listened = phase == VoicePhase.Listening
         android.util.Log.w("VoiceSearch", "No answer from the speech service while $phase")
         stop()
-        problem = message
+        if (listened) problem = R.string.search_voice_not_heard else notWorking()
     }
 
     private fun words(b: Bundle?): String? =
@@ -157,6 +168,7 @@ internal fun rememberVoiceControl(onStart: () -> Unit, onText: (text: String, fi
     val voice = remember { VoiceSearch(context.applicationContext) }
     voice.onText = { t, final -> text(t, final) }
     voice.onPopup = openPopup
+    voice.hasPopup = popup
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { begin(); voice.start(intent) } else openPopup()
     }
@@ -171,7 +183,7 @@ internal fun rememberVoiceControl(onStart: () -> Unit, onText: (text: String, fi
     return VoiceControl(voice, service || popup) {
         when {
             voice.active -> voice.stop()
-            !service -> openPopup()
+            !service || voice.usePopup -> { voice.stop(); openPopup() }
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> { begin(); voice.start(intent) }
             else -> runCatching { permission.launch(Manifest.permission.RECORD_AUDIO) }.onFailure { openPopup() }
         }

@@ -13,4 +13,5 @@
     <string name="search_voice_not_heard">Didn\'t hear that. Press Speak to try again.</string>
     <string name="search_voice_no_internet">Voice search needs the internet.</string>
     <string name="search_voice_not_working">Voice search isn\'t working on this device right now. Type instead.</string>
+    <string name="search_voice_try_popup">Voice search didn\'t answer. Press Speak to try this device\'s own.</string>
 </resources>

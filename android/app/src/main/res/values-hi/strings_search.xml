@@ -12,4 +12,5 @@
     <string name="search_voice_not_heard">सुनाई नहीं दिया। फिर से कोशिश के लिए बोलें दबाएँ।</string>
     <string name="search_voice_no_internet">बोलकर खोजने के लिए इंटरनेट चाहिए।</string>
     <string name="search_voice_not_working">इस डिवाइस पर अभी बोलकर खोजना काम नहीं कर रहा। लिखकर खोजें।</string>
+    <string name="search_voice_try_popup">जवाब नहीं मिला। इस डिवाइस की अपनी आवाज़ खोज के लिए फिर से बोलें दबाएँ।</string>
 </resources>

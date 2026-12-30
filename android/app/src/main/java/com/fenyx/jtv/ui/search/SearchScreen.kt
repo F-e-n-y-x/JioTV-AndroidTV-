@@ -151,6 +151,9 @@ fun SearchScreen(
     val voice = voiceControl.voice
     val canSpeak = voiceControl.available
     fun speak() = voiceControl.toggle()
+    // Opening a result ends listening: on a phone the player covers this page, and its sound would be heard as words.
+    fun play(ch: Channel) { voice.stop(); playChannel(ch) }
+    LaunchedEffect(opened) { if (opened != null) voice.stop() }
     LaunchedEffect(spoken) {
         if (spoken == 0 || !isTv) return@LaunchedEffect
         kotlinx.coroutines.delay(400) // the results are filtered and laid out first
@@ -173,7 +176,7 @@ fun SearchScreen(
     var menuChannel by remember { mutableStateOf<Channel?>(null) }
     menuChannel?.let { ch ->
         val actions = buildList {
-            add(com.fenyx.jtv.ui.main.ChannelAction(context.getString(R.string.home_watch)) { playChannel(ch) })
+            add(com.fenyx.jtv.ui.main.ChannelAction(context.getString(R.string.home_watch)) { play(ch) })
             if (ch.isCatchup && onTab != null) add(com.fenyx.jtv.ui.main.ChannelAction(context.getString(R.string.home_action_replay_earlier), context.getString(R.string.home_action_replay_earlier_note)) {
                 viewModel.requestGuideFocus(ch.id)
                 onTab(com.fenyx.jtv.ui.main.PhoneTab.Guide)
@@ -272,9 +275,9 @@ fun SearchScreen(
                     }
                     val m = if (key == firstKey) Modifier.focusRequester(firstResultFocus) else Modifier
                     val star = ch.id in favoriteOrder
-                    if (wide) StageCard(ch, if (show == null) ch.shownNo else 0, program?.posterUrl, star, false, { playChannel(ch) }, { menuChannel = ch }, m,
+                    if (wide) StageCard(ch, if (show == null) ch.shownNo else 0, program?.posterUrl, star, false, { play(ch) }, { menuChannel = ch }, m,
                         label = show?.program?.title ?: ch.name, note = note)
-                    else StageRow(ch, if (show == null) ch.shownNo else 0, program, now, star, false, { playChannel(ch) }, { menuChannel = ch }, m, note = note)
+                    else StageRow(ch, if (show == null) ch.shownNo else 0, program, now, star, false, { play(ch) }, { menuChannel = ch }, m, note = note)
                 }
                 fun section(tag: String, title: String, list: List<Channel>) {
                     if (list.isEmpty()) return
