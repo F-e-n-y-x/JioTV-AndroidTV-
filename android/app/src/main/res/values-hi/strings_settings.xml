@@ -376,6 +376,7 @@
     <string name="custom_playlist_channel_gone">यह चैनल अब आपकी प्लेलिस्ट में नहीं है।</string>
     <string name="playlists_section">प्लेलिस्ट</string>
     <string name="playlist_jiotv">JioTV</string>
+    <string name="playlist_jiotvplus">JiotvPlus</string>
     <string name="playlist_off">बंद</string>
     <string name="playlist_needs_password">पासवर्ड चाहिए</string>
     <string name="playlist_failed_short">लोड नहीं हुई</string>

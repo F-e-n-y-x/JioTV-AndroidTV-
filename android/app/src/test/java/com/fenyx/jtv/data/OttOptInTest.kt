@@ -313,8 +313,9 @@ class OttOptInTest {
             ),
         )
 
+        // JioTV off: what is left there is JiotvPlus, still kept apart from the playlists.
         assertEquals(
-            listOf("p1", "p3"),
+            listOf("", "p1", "p3"),
             homeSourceIds(
                 jioOn = false,
                 ottVisible = false,
@@ -324,7 +325,7 @@ class OttOptInTest {
         )
 
         assertEquals(
-            listOf("p1", "p3"),
+            listOf("", "p1", "p3"),
             homeSourceIds(
                 jioOn = false,
                 ottVisible = true,

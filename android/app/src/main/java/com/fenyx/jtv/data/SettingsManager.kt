@@ -30,6 +30,7 @@ class SettingsManager(private val context: Context) {
         private val VOICE_BOOST = intPreferencesKey("voice_boost")          // 0=off,1=low,2=medium,3=high,4=max
         private val AUDIO_NORMALIZE = booleanPreferencesKey("audio_normalize")
         private val LAST_SELECTED_CATEGORY = stringPreferencesKey("last_selected_category")
+        private val HOME_SOURCE = stringPreferencesKey("home_source")
         private val LAST_UPDATE_CHECK = stringPreferencesKey("last_update_check_timestamp")
         private val PLAYER_RESIZE_MODE = intPreferencesKey("player_resize_mode")
         // Channels that keep their own picture size (PictureSizes); the rest use PLAYER_RESIZE_MODE.
@@ -252,6 +253,11 @@ class SettingsManager(private val context: Context) {
     val audioNormalizeFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[AUDIO_NORMALIZE] ?: false
     }.distinctUntilChanged()
+
+    /** The source picked on Home: "" = JioTV, else a playlist's id; null = never picked. */
+    val homeSourceFlow: Flow<String?> = context.dataStore.data.map { it[HOME_SOURCE] }.distinctUntilChanged()
+
+    suspend fun setHomeSource(source: String) { context.dataStore.edit { it[HOME_SOURCE] = source } }
 
     val lastSelectedCategoryFlow: Flow<String?> = context.dataStore.data.map { preferences ->
         preferences[LAST_SELECTED_CATEGORY]

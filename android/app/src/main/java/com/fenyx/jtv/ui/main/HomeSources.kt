@@ -1,27 +1,31 @@
 package com.fenyx.jtv.ui.main
 
-import com.fenyx.jtv.data.CategoryPrefs
+import com.fenyx.jtv.data.Channel
 import com.fenyx.jtv.data.CustomPlaylist
 import com.fenyx.jtv.data.Playlist
 
 /**
- * Home's sources, by id ("" = JioTV): JioTV when it is on and its categories are there, then every
+ * Home's sources, by id ("" = JioTV and JiotvPlus): JioTV when its categories are there, then every
  * enabled playlist, loaded or not (one still loading or that failed shows that on its entry instead
  * of being impossible to pick).
  */
-fun homeSources(jioOn: Boolean, groups: List<String>, playlists: List<Playlist>): List<String> = buildList {
-    if (jioOn && groups.any { !CustomPlaylist.isPlaylistGroup(it) }) add("")
+fun homeSources(groups: List<String>, playlists: List<Playlist>): List<String> = buildList {
+    if (groups.any { !isSharedCategory(it) && !CustomPlaylist.isPlaylistGroup(it) }) add("")
     playlists.filter { it.enabled }.forEach { add(it.id) }
 }
 
 /** The source ("" = JioTV) a category belongs to. */
 fun sourceOfGroup(group: String): String = CustomPlaylist.playlistOfGroup(group) ?: ""
 
-/** The first category of [source] as Home lists it (Settings order, hidden ones left out), or null. */
-fun firstCategoryOf(source: String, groups: List<String>, prefs: CategoryPrefs): String? =
-    prefs.arrange(groups.filter { !isSharedCategory(it) && sourceOfGroup(it) == source }, alwaysShown = "").firstOrNull()
+/** The channels of [source] only; null = all of them. A playlist never shows JioTV's channels, nor JioTV a playlist's. */
+fun List<Channel>.ofSource(source: String?): List<Channel> =
+    if (source == null || all { it.source == source }) this else filter { it.source == source }
 
-/** Made-up categories (`__HD__`) that span every source, like Favourites / All. */
+/** The categories of [source] (null = all): its own and the made-up ones, which then hold its channels only. */
+fun groupsOf(source: String?, groups: List<String>): List<String> =
+    if (source == null) groups else groups.filter { isSharedCategory(it) || sourceOfGroup(it) == source }
+
+/** Made-up categories (All, Favourites, Recent, `__HD__`): every source has its own channels in them. */
 fun isSharedCategory(group: String): Boolean = group.startsWith("__")
 
 private val HD_NAME = Regex("""(?:^|[^\p{L}\p{N}])(?:hd|fhd|uhd|4k)\)?$""", RegexOption.IGNORE_CASE)

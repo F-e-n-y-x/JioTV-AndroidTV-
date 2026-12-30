@@ -27,7 +27,8 @@ class PlaylistOptionsTest {
     }
 
     @Test fun guideLinksWithALoginStayOutOfTheBackup() {
-        val q = p.copy(guide = "http://s.example/xmltv.php?username=u&password=secret\nhttp://u:secret@s.example/g.xml\nhttp://g.example/1.xml")
+        val q = p.copy(user = "me77", pass = "secret", guide = listOf("http://s.example/xmltv.php?username=u&password=secret", "http://u:secret@s.example/g.xml",
+            "http://s.example/g.xml?key=secret2", "http://s.example/me77/secret/g.xml", "http://secret@s.example/g.xml", "http://g.example/1.xml").joinToString("\n"))
         val saved = q.toJson(withPassword = false).toString()
         assertFalse(saved.contains("secret"))
         assertEquals(listOf("http://g.example/1.xml"), Playlist.fromJson(JSONObject(saved))!!.guideLinks)

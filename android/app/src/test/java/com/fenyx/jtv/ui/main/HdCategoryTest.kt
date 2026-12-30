@@ -1,6 +1,5 @@
 package com.fenyx.jtv.ui.main
 
-import com.fenyx.jtv.data.CategoryPrefs
 import com.fenyx.jtv.data.Channel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,10 +19,5 @@ class HdCategoryTest {
         val groups = listOf("Movies", "Sports")
         assertEquals(groups + MainViewModel.GROUP_HD, withHdGroup(groups, listOf(ch("1", "Sony Max HD", "Movies"))))
         assertEquals(groups, withHdGroup(groups, listOf(ch("1", "Sony Max", "Movies"))))
-    }
-
-    @Test fun pickingJioTvNeverOpensTheSharedHdCategory() {
-        val groups = listOf(MainViewModel.GROUP_HD, "Movies")
-        assertEquals("Movies", firstCategoryOf("", groups, CategoryPrefs(order = groups)))
     }
 }

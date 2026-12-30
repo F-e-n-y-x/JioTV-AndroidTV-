@@ -129,7 +129,8 @@ internal fun PlaylistScreen(
                     hint = when {
                         !guideOn -> stringResource(R.string.playlist_guide_off)
                         p.guideLinks.isNotEmpty() -> p.guideLinks.joinToString(", ") { l -> runCatching { java.net.URI(l).host }.getOrNull().orEmpty() }
-                        source != null -> stringResource(R.string.playlist_guide_own)
+                        source != null -> source.urls.mapNotNull { l -> runCatching { java.net.URI(l).host }.getOrNull() }.distinct().joinToString(", ")
+                            .let { hosts -> stringResource(R.string.playlist_guide_own) + if (hosts.isEmpty()) "" else ", $hosts" }
                         else -> stringResource(R.string.playlist_guide_none)
                     }) { ask = Ask.Guide }
             }
@@ -143,7 +144,7 @@ internal fun PlaylistScreen(
     when (ask) {
         Ask.None -> {}
         Ask.Edit -> PlaylistDialog(p, p.block, onSave = { vm.updatePlaylist(if (p.needsPassword) it.copy(enabled = true) else it); close() }, onDismiss = close)
-        Ask.Guide -> GuideLinkDialog(p, onSave = { vm.updatePlaylist(it); close() }, onDismiss = close)
+        Ask.Guide -> GuideLinkDialog(p, own = if (p.guideLinks.isEmpty() && !p.isXtream) source?.urls.orEmpty() else emptyList(), onSave = { vm.updatePlaylist(it); close() }, onDismiss = close)
         Ask.Shift -> PickerDialog(stringResource(R.string.playlist_shift), (-Playlist.MAX_SHIFT_MIN..Playlist.MAX_SHIFT_MIN step 30).map { it.toString() to shiftLabel(it) }, p.guideShiftMin.toString(),
             onSelect = { vm.updatePlaylist(p.copy(guideShiftMin = it.toInt())); close() }, onDismiss = close, text = stringResource(R.string.playlist_shift_long))
         Ask.Reload -> PickerDialog(stringResource(R.string.playlist_reload_one), (listOf(0) + Playlist.RELOAD_CHOICES_MIN).map { it.toString() to reloadLabel(it) }, p.reloadMin.toString(),
@@ -179,10 +180,10 @@ private fun PlaylistGroupsScreen(modifier: Modifier, p: Playlist, groups: List<P
     }
 }
 
-/** The guide link on its own; empty = the playlist's own guide, when it names one. */
+/** The guide link on its own, filled with the one the playlist names ([own]); that one or none = follow the playlist. */
 @Composable
-private fun GuideLinkDialog(p: Playlist, onSave: (Playlist) -> Unit, onDismiss: () -> Unit) {
-    var link by remember { mutableStateOf(p.guideLinks.joinToString(" ")) }
+private fun GuideLinkDialog(p: Playlist, own: List<String>, onSave: (Playlist) -> Unit, onDismiss: () -> Unit) {
+    var link by remember { mutableStateOf(p.guideLinks.ifEmpty { own }.joinToString(" ")) }
     var bad by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; runCatching { first.requestFocus() } }
@@ -192,7 +193,7 @@ private fun GuideLinkDialog(p: Playlist, onSave: (Playlist) -> Unit, onDismiss: 
         if (bad) Text(stringResource(R.string.playlist_problem_guide), style = textStyle(15.sp, FontWeight.Medium), color = Jtv.colors.error, modifier = Modifier.padding(top = 10.dp))
         PanelButtons {
             JtvButton(stringResource(R.string.common_save), {
-                val new = p.copy(guide = Playlist.splitLinks(link).joinToString("\n"))
+                val new = p.copy(guide = Playlist.splitLinks(link).let { if (it == own) "" else it.joinToString("\n") })
                 bad = Playlist.badGuide(new)
                 if (!bad) onSave(new)
             }, Modifier.fillMaxWidth(), primary = true)

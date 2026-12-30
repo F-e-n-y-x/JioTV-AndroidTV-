@@ -41,6 +41,7 @@ object PlaylistGuide {
     internal const val MAX_PROGRAMS = 40_000
     private const val MAX_DESC = 240
     private const val MAX_TITLE = 200
+    private const val MAX_LINK = 500
     /** The parser holds a whole text (or tag, comment, CDATA) before handing it over: at most this many bytes of file. */
     private const val MAX_EVENT_BYTES = 64 * 1024L
     private const val MAX_DEPTH = 64
@@ -60,7 +61,8 @@ object PlaylistGuide {
     /** Parsed programmes by guide channel id (lower case), and guide ids by channel name ([nameKey]). */
     internal class Parsed(val byId: Map<String, List<EpgProgram>>, val idByName: Map<String, String>) {
         fun of(e: Entry): List<EpgProgram> =
-            byId[idKey(e.tvgId)] ?: idByName[nameKey(e.name)]?.let { byId[it] } ?: emptyList()
+            byId[idKey(e.tvgId)] ?: byId[plainId(e.tvgId)]
+                ?: idByName[nameKey(e.name)]?.let { byId[it] } ?: idByName[looseKey(e.name)]?.let { byId[it] } ?: emptyList()
 
         fun shifted(ms: Long): Parsed = if (ms == 0L) this else
             Parsed(byId.mapValues { (_, l) -> l.map { it.copy(startMs = it.startMs + ms, stopMs = it.stopMs + ms) } }, idByName)
@@ -226,8 +228,8 @@ object PlaylistGuide {
             beforeNext()
             return xpp.next()
         }
-        val ids = entries.mapNotNullTo(HashSet()) { e -> idKey(e.tvgId).takeIf { it.isNotEmpty() } }
-        val names = entries.mapNotNullTo(HashSet()) { e -> nameKey(e.name).takeIf { it.isNotEmpty() } }
+        val ids = entries.flatMapTo(HashSet()) { e -> listOf(idKey(e.tvgId), plainId(e.tvgId)) }.apply { remove("") }
+        val names = entries.flatMapTo(HashSet()) { e -> listOf(nameKey(e.name), looseKey(e.name)) }.apply { remove("") }
         val out = HashMap<String, MutableList<EpgProgram>>()
         val idByName = HashMap<String, String>()
         // Titles and descriptions repeat all day: keep one copy of each.
@@ -239,6 +241,7 @@ object PlaylistGuide {
         var stop = 0L
         var title = ""
         var desc = ""
+        var icon: String? = null
         var inProgramme = false
         try {
             var ev = xpp.eventType
@@ -246,8 +249,9 @@ object PlaylistGuide {
                 if (ev == XmlPullParser.START_TAG) when (xpp.name) {
                     "channel" -> channel = idKey(xpp.getAttributeValue(null, "id"))
                     "display-name" -> {
-                        val n = nameKey(textOf(MAX_TITLE, xpp, ::next))
-                        if (channel.isNotEmpty() && n in names && idByName.putIfAbsent(n, channel) == null) ids.add(channel)
+                        val name = textOf(MAX_TITLE, xpp, ::next)
+                        if (channel.isNotEmpty()) for (n in listOf(nameKey(name), looseKey(name)))
+                            if (n in names && idByName.putIfAbsent(n, channel) == null) ids.add(channel)
                     }
                     "programme" -> {
                         channel = idKey(xpp.getAttributeValue(null, "channel"))
@@ -259,14 +263,17 @@ object PlaylistGuide {
                         }
                         title = ""
                         desc = ""
+                        icon = null
                     }
+                    "icon" -> if (inProgramme && icon == null) icon = xpp.getAttributeValue(null, "src")?.trim()
+                        ?.takeIf { it.length <= MAX_LINK && (it.startsWith("http://", true) || it.startsWith("https://", true)) }
                     // The first of several languages.
                     "title" -> if (inProgramme && title.isEmpty()) title = textOf(MAX_TITLE, xpp, ::next)
                     "desc" -> if (inProgramme && desc.isEmpty()) desc = textOf(MAX_DESC, xpp, ::next)
                 } else if (ev == XmlPullParser.END_TAG && xpp.name == "programme" && inProgramme) {
                     inProgramme = false
                     if (title.isNotEmpty()) {
-                        out.getOrPut(channel) { ArrayList() }.add(EpgProgram(shared(title), shared(desc), start, stop))
+                        out.getOrPut(channel) { ArrayList() }.add(EpgProgram(shared(title), shared(desc), start, stop, poster = icon?.let(::shared)))
                         total++
                     }
                 }
@@ -313,6 +320,20 @@ object PlaylistGuide {
 
     internal fun idKey(id: String?): String = id.orEmpty().trim().lowercase()
 
+    /** "StarPlus.in@SD" (a picture-quality feed, as iptv-org lists write it) is the guide's "StarPlus.in". */
+    internal fun plainId(id: String?): String = idKey(id).substringBefore('@')
+
+    private val BRACKETS = Regex("\\([^)]*\\)|\\[[^]]*]")
+    private val COUNTRY = Regex("^\\s*\\p{L}{2,3}\\s*[:|]\\s*")
+    private val QUALITY = Regex("(?<![\\p{L}\\p{N}])(?:sd|hd|fhd|uhd|4k|hevc|h\\.?26[45]|1080[pi]|720p|576[pi]|480p)(?![\\p{L}\\p{N}])")
+
+    /**
+     * The last try at a name: "IN: Star Plus FHD (1080p)" and "Star Plus" are one channel. Marked with "~" so it
+     * never meets a [nameKey]; "" when too little is left to tell channels apart.
+     */
+    internal fun looseKey(name: String): String =
+        nameKey(name.lowercase().replace(BRACKETS, " ").replace(COUNTRY, "").replace(QUALITY, " ")).let { if (it.length < 3) "" else "~$it" }
+
     /** "Star Plus HD" and "STAR-PLUS HD" are one name; letters of any script count. */
     internal fun nameKey(name: String): String = name.lowercase().filter { it.isLetterOrDigit() || Character.getType(it) in MARKS }
 
@@ -343,11 +364,12 @@ object PlaylistGuide {
         return ((days * 24 + n(8, 2)) * 60 + n(10, 2) - offMin) * 60_000L + sec * 1000L
     }
 
-    private val GUIDE_ATTR = Regex("(?:x-tvg-url|url-tvg|tvg-url)\\s*=\\s*(?:\"([^\"]*)\"|([^\\s\"]+))", RegexOption.IGNORE_CASE)
+    private val GUIDE_ATTR = Regex(
+        "(?<![\\w-])(?:x-tvg-urls?|urls?-tvg|tvg-urls?|x-epg-url|epg-url|url-epg|epg|xmltv)\\s*[=:]\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"']+))", RegexOption.IGNORE_CASE)
 
-    /** The guide links in a playlist's `#EXTM3U` line; several may be listed with commas. */
+    /** The guide links in a playlist's head (its `#EXTM3U` line, or another before the first channel); several may be listed with commas. */
     internal fun linksOf(header: String): List<String> =
-        GUIDE_ATTR.findAll(header).flatMap { m -> m.groupValues[1].ifEmpty { m.groupValues[2] }.split(Regex(",\\s*(?=https?://)", RegexOption.IGNORE_CASE)) }
+        GUIDE_ATTR.findAll(header).flatMap { m -> m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty().split(Regex(",\\s*(?=https?://)", RegexOption.IGNORE_CASE)) }
             .map { it.trim().trimEnd(',') }
             .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
             .distinct().take(MAX_FILES).toList()

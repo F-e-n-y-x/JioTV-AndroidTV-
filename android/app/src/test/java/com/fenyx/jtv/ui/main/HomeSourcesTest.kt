@@ -1,9 +1,8 @@
 package com.fenyx.jtv.ui.main
 
-import com.fenyx.jtv.data.CategoryPrefs
+import com.fenyx.jtv.data.Channel
 import com.fenyx.jtv.data.Playlist
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** #40 / #37: picking a playlist on Home must show that playlist, loaded or not. */
@@ -14,17 +13,20 @@ class HomeSourcesTest {
     private val groups = listOf("Entertainment", "News", "pl:aaaa:Cricket", "pl:aaaa:Football")
 
     @Test fun everyEnabledPlaylistIsASourceEvenBeforeItLoads() {
-        assertEquals(listOf("", "aaaa", "bbbb"), homeSources(jioOn = true, groups, listOf(a, b, off)))
-        assertEquals(listOf("aaaa", "bbbb"), homeSources(jioOn = false, groups, listOf(a, b)))
-        // JioTV on but its list not there (yet): no JioTV entry to pick into nothing.
-        assertEquals(listOf("aaaa"), homeSources(jioOn = true, listOf("pl:aaaa:Cricket"), listOf(a)))
+        assertEquals(listOf("", "aaaa", "bbbb"), homeSources(groups, listOf(a, b, off)))
+        // JioTV off or not there (yet): no JioTV entry to pick into nothing, made-up categories or not.
+        assertEquals(listOf("aaaa"), homeSources(listOf("pl:aaaa:Cricket", MainViewModel.GROUP_HD), listOf(a)))
     }
 
-    @Test fun pickingASourceOpensItsFirstShownCategory() {
-        assertEquals("pl:aaaa:Cricket", firstCategoryOf("aaaa", groups, CategoryPrefs()))
-        assertEquals("pl:aaaa:Football", firstCategoryOf("aaaa", groups, CategoryPrefs(hidden = setOf("pl:aaaa:Cricket"))))
-        assertEquals("News", firstCategoryOf("", groups, CategoryPrefs(order = listOf("News", "Entertainment"))))
-        assertNull(firstCategoryOf("bbbb", groups, CategoryPrefs())) // not loaded yet
+    @Test fun aSourceShowsOnlyItsOwnChannelsAndCategories() {
+        fun ch(id: String, source: String) = Channel(id = id, name = id, group = "g", logoUrl = "", streamUrl = "", source = source)
+        val all = listOf(ch("1", ""), ch("20001", ""), ch("1000000", "aaaa"), ch("1050000", "bbbb"))
+        assertEquals(listOf("1", "20001"), all.ofSource("").map { it.id }) // JiotvPlus is part of JioTV
+        assertEquals(listOf("1000000"), all.ofSource("aaaa").map { it.id })
+        assertEquals(all, all.ofSource(null))
+        assertEquals(listOf("pl:aaaa:Cricket", "pl:aaaa:Football", MainViewModel.GROUP_HD), groupsOf("aaaa", groups + MainViewModel.GROUP_HD))
+        assertEquals(listOf("Entertainment", "News"), groupsOf("", groups))
+        assertEquals(groups, groupsOf(null, groups))
     }
 
     @Test fun theHighlightedSourceIsAlwaysOneThatIsListed() {

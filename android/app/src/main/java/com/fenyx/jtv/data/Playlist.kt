@@ -101,13 +101,17 @@ data class Playlist(
         .put("format", format).put("enabled", enabled).put("block", block).put("ids", ids)
         .apply {
             if (userAgent.isNotEmpty()) put("ua", userAgent)
-            // A provider's guide link can hold the login too: such a link stays out of a backup, like the password.
-            val links = guideLinks.filter { withPassword || !holdsLogin(it) }
+            // A provider's guide link can hold the login too: only a plain link goes into a backup.
+            val links = guideLinks.filter { withPassword || isPlain(it) }
             if (links.isNotEmpty()) put("guide", links.joinToString("\n"))
             if (guideShiftMin != 0) put("shift", guideShiftMin)
             if (reloadMin != 0) put("reload", reloadMin)
             if (hiddenGroups.isNotEmpty()) put("hide", JSONArray(hiddenGroups.toList()))
         }
+
+    /** No query, no "user:password@" and nothing of this playlist's login in [link]. A key inside the path can't be told apart. */
+    private fun isPlain(link: String): Boolean =
+        link.none { it == '?' || it == '@' || it == '#' || it == '%' } && listOf(user, pass).none { it.isNotEmpty() && link.contains(it, ignoreCase = true) }
 
     companion object {
         const val M3U = "m3u"
@@ -120,13 +124,11 @@ data class Playlist(
         /** Choices for one playlist, besides 0 (the same as the others). */
         val RELOAD_CHOICES_MIN = listOf(30, 60, 180, 360, 720, 1440, RELOAD_NEVER)
         const val MAX_SHIFT_MIN = 12 * 60
-        private val LOGIN_IN_LINK = Regex("[?&](password|pass|token)=|://[^/@]+:[^/@]+@", RegexOption.IGNORE_CASE)
 
         /** [s] as separate links: one per line, or with spaces or commas between them. */
         fun splitLinks(s: String): List<String> =
             s.split(Regex("\\s+|,(?=\\s*https?://)", RegexOption.IGNORE_CASE)).map { it.trim().trimEnd(',') }.filter { it.isNotEmpty() }.distinct()
 
-        internal fun holdsLogin(link: String) = LOGIN_IN_LINK.containsMatchIn(link)
         private val XTREAM_LINK = Regex("^(https?://[^/?#]+)(/[^?#]*?)?/get\\.php\\?(.*)$", RegexOption.IGNORE_CASE)
 
         fun fromJson(o: JSONObject): Playlist? {

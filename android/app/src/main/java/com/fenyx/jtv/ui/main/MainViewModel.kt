@@ -373,7 +373,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         saveFavoriteOrder(FavoriteOrder.groupByCategory(visible) { it.group }.map { it.id })
     }
 
+    private val _pickedSource = MutableStateFlow<String?>(null)
+    /** The source Home and the guide show: "" = JioTV, else a playlist's id; null = never picked. */
+    val pickedSource: StateFlow<String?> = _pickedSource.asStateFlow()
+
+    /** Shows [source] from now on, starting with all its channels. */
+    fun pickSource(source: String) {
+        rememberSource(source)
+        if (_selectedGroup.value != GROUP_ALL) setSelectedGroup(GROUP_ALL)
+    }
+
+    private fun rememberSource(source: String) {
+        if (_pickedSource.value == source) return
+        _pickedSource.value = source
+        viewModelScope.launch { settingsManager.setHomeSource(source) }
+    }
+
     fun setSelectedGroup(group: String?) {
+        // A source's own category can only be open under that source.
+        if (group != null && !isSharedCategory(group)) rememberSource(sourceOfGroup(group))
         _selectedGroup.value = group
         // Persist to DataStore
         group?.let {
@@ -393,6 +411,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // defaulting new users to "All" so the first screen shows everything.
         if (_selectedGroup.value == null) {
             val lastCategory = settingsManager.lastSelectedCategoryFlow.first()
+            if (_pickedSource.value == null) _pickedSource.value = settingsManager.homeSourceFlow.first()
             val groups = _groups.value
             _selectedGroup.value = when {
                 lastCategory == GROUP_ALL || lastCategory == GROUP_FAVORITES -> lastCategory

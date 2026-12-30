@@ -376,6 +376,7 @@
     <string name="custom_playlist_channel_gone">This channel is no longer in your playlist.</string>
     <string name="playlists_section">Playlists</string>
     <string name="playlist_jiotv">JioTV</string>
+    <string name="playlist_jiotvplus">JiotvPlus</string>
     <string name="playlist_off">Off</string>
     <string name="playlist_needs_password">Password needed</string>
     <string name="playlist_failed_short">Couldn\'t load</string>

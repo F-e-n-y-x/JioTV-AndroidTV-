@@ -544,9 +544,12 @@ object CustomPlaylist {
                 // Tags may come before #EXTINF (#KODIPROP / #EXTVLCOPT first is common): they belong to
                 // this entry. Only an earlier #EXTINF that never got a link goes, with its tags.
                 line.startsWith("#EXTINF") -> { if (pending.any { it.startsWith("#EXTINF") }) pending.clear(); pending.add(line) }
-                // The first line names the playlist's guide; the rest of it isn't needed.
-                line.trimStart('\uFEFF').startsWith("#EXTM3U") -> if (guide.isEmpty()) guide = PlaylistGuide.linksOf(line)
-                line.startsWith("#") -> pending.add(line)
+                // The first line names the playlist's guide (some lists put it on a line of its own below); the rest isn't needed.
+                line.trimStart('\uFEFF').startsWith("#EXTM3U", ignoreCase = true) -> if (guide.isEmpty()) guide = PlaylistGuide.linksOf(line)
+                line.startsWith("#") -> {
+                    if (kept == 0 && guide.isEmpty()) guide = PlaylistGuide.linksOf(line)
+                    pending.add(line)
+                }
             }
         }
         if (kept == 0) return null
