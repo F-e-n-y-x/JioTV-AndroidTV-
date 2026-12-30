@@ -72,6 +72,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.fenyx.jtv.data.Channel
+import com.fenyx.jtv.data.PictureSizes
 import com.fenyx.jtv.data.SettingsManager
 import com.fenyx.jtv.theme.FormFactor
 import com.fenyx.jtv.theme.Jtv
@@ -249,7 +250,11 @@ fun TvPlayerScreen(
 
     var quality by remember { mutableStateOf("auto") }
     var language by remember { mutableStateOf("hi") }
-    var resizeMode by remember { mutableIntStateOf(0) }
+    // Picture size: the channel's own, else the usual one. [sizeId] is the channel whose stream is loaded
+    // (set when the old picture is cleared), so holding CH+/CH- never resizes the picture still on screen.
+    var pictureSizes by remember { mutableStateOf(PictureSizes()) }
+    var sizeId by remember { mutableStateOf(if (ottItem != null) null else currentChannel?.id) } // OTT: the usual size
+    val resizeMode = pictureSizes.sizeFor(sizeId)
 
     // Follow the user's Default Audio Language: for a collapsed family, auto-select the matching
     // language feed unless the user has manually overridden it for this channel. The feed actually
@@ -282,13 +287,11 @@ fun TvPlayerScreen(
     LaunchedEffect(Unit) {
         quality = settingsManager.defaultQualityFlow.first()
         language = settingsManager.defaultLanguageFlow.first()
-        resizeMode = settingsManager.playerResizeModeFlow.first()
+        pictureSizes = settingsManager.pictureSizesFlow.first()
         prefsLoaded = true
     }
     LaunchedEffect(Unit) {
-        settingsManager.playerResizeModeFlow.collect { mode ->
-            resizeMode = mode
-        }
+        settingsManager.pictureSizesFlow.collect { pictureSizes = it }
     }
 
     // Player state
@@ -1041,6 +1044,7 @@ fun TvPlayerScreen(
             }
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
+            sizeId = currentChannel?.id
             zapPreloader?.dropHanded()
             // After stop/clear: their (synchronous) IDLE callback would clear it again.
             isBuffering = true
@@ -2058,8 +2062,14 @@ fun TvPlayerScreen(
             streamRefreshTrigger++
         }
         override fun pickAspect(mode: Int) {
-            resizeMode = mode
-            scope.launch { settingsManager.setPlayerResizeMode(mode) }
+            val id = sizeId
+            val change: (PictureSizes) -> PictureSizes = when (mode) {
+                ASPECT_USE_USUAL -> { s -> s.reset(id) }
+                ASPECT_MAKE_USUAL -> { s -> s.makeUsual(id) }
+                else -> { s -> s.pick(id, mode) }
+            }
+            pictureSizes = change(pictureSizes)
+            scope.launch { settingsManager.updatePictureSizes(change) }
         }
         override fun pickVoice(level: Int) { scope.launch { settingsManager.setVoiceBoost(level) } }
         override fun toggleAutoVolume() { scope.launch { settingsManager.setAudioNormalize(!audioNormalize) } }
@@ -2243,6 +2253,7 @@ fun TvPlayerScreen(
         langLabel = langChoices.label,
         quality = quality,
         aspect = resizeMode,
+        usualAspect = pictureSizes.usual.takeIf { pictureSizes.hasOwn(sizeId) },
         voice = voiceBoost,
         autoVolume = audioNormalize,
         serverChoices = serverChoices,

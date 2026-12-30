@@ -58,6 +58,7 @@
     <string name="settings_lang_or">ओड़िया</string>
     <string name="settings_lang_as">असमिया</string>
     <string name="settings_picture_size">पिक्चर का साइज़</string>
+    <string name="settings_picture_size_desc">जिन चैनलों का अपना साइज़ चुना है, उनका वही रहेगा</string>
     <string name="settings_size_fit">स्क्रीन में फ़िट</string>
     <string name="settings_size_fit_short">स्क्रीन में फ़िट</string>
     <string name="settings_size_fill">खींचें / पूरी स्क्रीन</string>

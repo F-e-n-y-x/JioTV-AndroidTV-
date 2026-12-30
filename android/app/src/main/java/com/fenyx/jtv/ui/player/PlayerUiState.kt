@@ -118,6 +118,15 @@ internal val ASPECT_OPTIONS = listOf(
     5 to R.string.player_aspect_4_3,
     6 to R.string.player_aspect_16_9
 )
+/** Not sizes: the two extra rows a channel with its own picture size gets under [ASPECT_OPTIONS]. */
+internal const val ASPECT_USE_USUAL = -1
+internal const val ASPECT_MAKE_USUAL = -2
+@Composable
+internal fun aspectChoices(m: OptionsModel): List<Pair<String, String>> =
+    ASPECT_OPTIONS.map { it.first.toString() to stringResource(it.second) } + if (m.usualAspect == null) emptyList() else listOf(
+        ASPECT_USE_USUAL.toString() to stringResource(R.string.player_aspect_use_usual, aspectLabel(m.usualAspect)),
+        ASPECT_MAKE_USUAL.toString() to stringResource(R.string.player_aspect_make_usual),
+    )
 internal val VOICE_OPTIONS = listOf(
     0 to R.string.common_off, 1 to R.string.player_voice_low, 2 to R.string.player_voice_medium,
     3 to R.string.player_voice_high, 4 to R.string.player_voice_most,

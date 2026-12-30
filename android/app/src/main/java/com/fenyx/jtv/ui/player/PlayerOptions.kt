@@ -40,6 +40,8 @@ internal data class OptionsModel(
     val langLabel: String,
     val quality: String,
     val aspect: Int,
+    /** The usual picture size, when this channel has its own; null when it follows the usual one. */
+    val usualAspect: Int? = null,
     val voice: Int,
     val autoVolume: Boolean,
     val sleep: Int,
@@ -59,6 +61,7 @@ internal interface PlayerActions {
     fun pickLanguage(value: String)
     fun pickQuality(value: String)
     fun pickServer(value: String) {}
+    /** A value from [aspectChoices]: a size for this channel, or [ASPECT_USE_USUAL] / [ASPECT_MAKE_USUAL]. */
     fun pickAspect(mode: Int)
     fun pickVoice(level: Int)
     fun toggleAutoVolume()
@@ -141,7 +144,11 @@ internal fun OptionsPanel(
             OptionsPage.Server -> R.string.player_server
         })
         val name = channel?.let { ch -> shownNumber(ch).let { if (it > 0) "$it  ${ch.name}" else ch.name } }
-        PanelTitle(title, if (page == OptionsPage.Voice) stringResource(R.string.player_voice_boost_hint) else name)
+        PanelTitle(title, when {
+            page == OptionsPage.Voice -> stringResource(R.string.player_voice_boost_hint)
+            page == OptionsPage.Aspect && !isOtt -> stringResource(R.string.player_aspect_hint)
+            else -> name
+        })
         // The rows scroll under the title and fade out at the end, so the list never looks cut off.
         Column(Modifier.weight(1f, fill = false).hang().fadeEdges(bottom = 20.dp).verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
             if (page == OptionsPage.Main) {
@@ -172,7 +179,7 @@ internal fun OptionsPanel(
                 val (choices, cur) = when (page) {
                     OptionsPage.Language -> model.langChoices to model.langCurrent
                     OptionsPage.Quality -> QUALITY_OPTIONS.map { it.first to stringResource(it.second) } to model.quality
-                    OptionsPage.Aspect -> ASPECT_OPTIONS.map { it.first.toString() to stringResource(it.second) } to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
+                    OptionsPage.Aspect -> aspectChoices(model) to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
                     OptionsPage.Voice -> VOICE_OPTIONS.map { it.first.toString() to stringResource(it.second) } to model.voice.toString()
                     OptionsPage.Server -> model.serverChoices to model.serverCurrent
                     else -> SLEEP_OPTIONS.map { it.toString() to sleepLabel(it) } to model.sleep.toString()
