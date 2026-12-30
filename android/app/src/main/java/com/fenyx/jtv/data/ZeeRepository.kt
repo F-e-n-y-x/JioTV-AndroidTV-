@@ -1294,8 +1294,9 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
 
                 val isJioCdn = cleanUrl.contains("jiotvpllive.cdn.jio.com") || cleanUrl.contains("jio.com")
                 val finalUserAgent = if (currentUserAgent.isNotEmpty()) currentUserAgent else if (defaultUserAgent.isNotEmpty()) defaultUserAgent else if (isJioCdn) "@shoebbro" else "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-                val finalReferer = if (currentReferer.isNotEmpty()) currentReferer else if (isJioCdn) "https://www.jiotv.com/" else ""
-                val finalOrigin = if (currentOrigin.isNotEmpty()) currentOrigin else if (isJioCdn) "https://www.jiotv.com" else ""
+                // Not for the user's own playlists: some of Jio's servers refuse links (403) that come with these.
+                val finalReferer = if (currentReferer.isNotEmpty()) currentReferer else if (isJioCdn && !raw) "https://www.jiotv.com/" else ""
+                val finalOrigin = if (currentOrigin.isNotEmpty()) currentOrigin else if (isJioCdn && !raw) "https://www.jiotv.com" else ""
 
                 val keyByName = currentName.lowercase().replace(Regex("[^a-z0-9]"), "")
                 val keyById = currentId.lowercase().replace(Regex("[^a-z0-9]"), "")

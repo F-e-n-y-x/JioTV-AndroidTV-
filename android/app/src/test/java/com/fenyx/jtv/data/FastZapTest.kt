@@ -40,7 +40,7 @@ class FastZapTest {
             JioApiClient.StreamData(url, lic, isMpd = url.contains(".mpd"), headers = emptyMap(), licenseHeaders = emptyMap(), detectType = detect)
         assertTrue(FastZap.canPreload(sd("https://jiotvmblive.cdn.jio.com/a/index.mpd?__hdnea__=x", "https://lic")))
         assertTrue(FastZap.canPreload(sd("https://jiotvmblive.cdn.jio.com/a/index.m3u8?__hdnea__=x")))
-        assertFalse(FastZap.canPreload(sd("https://x/a.mpd", "jwk:{}")))
+        assertTrue(FastZap.canPreload(sd("https://x/a.mpd", "jwk:{}")))
         assertFalse(FastZap.canPreload(sd("http://xtream/live/1.ts", detect = true)))
         assertFalse(FastZap.canPreload(sd("https://slivcdn.example/prog.m3u8")))
     }

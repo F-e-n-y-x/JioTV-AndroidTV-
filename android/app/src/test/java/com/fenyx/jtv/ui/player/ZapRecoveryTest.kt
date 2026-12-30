@@ -231,4 +231,13 @@ class ZapRecoveryTest {
         val jwk = """{"keys":[{"kty":"oct","kid":"ABEiM0RVZneImaq7zN3u_w","k":"x"},{"kid":"bad"}]}"""
         assertEquals(listOf(id), com.fenyx.jtv.player.keyIdsOf(jwk))
     }
+
+    @Test fun onlyPublicPlaylistLinksAreOpenedEarly() {
+        val c = com.fenyx.jtv.data.CustomPlaylist
+        for (u in listOf("https://a.example/live/index.m3u8", "https://a.example/x/i.mpd?__hdnea__=st=1~exp=2~acl=/*~hmac=ab")) assertEquals(u, true, c.isPublicLink(u))
+        for (u in listOf("http://a.example/live/user/pass/7.m3u8", "http://a.example:80/user/pass/7.m3u8", "http://u:p@a.example/i.m3u8",
+            "https://a.example/i.m3u8?username=x&password=y", "https://a.example/i.m3u8?token=x", "http://a.example/user/pass/7", "https://a.example/7.ts",
+        )) assertEquals(u, false, c.isPublicLink(u))
+        assertEquals(true, mayOpenNeighbour("aaaa", "aaaa", public = true))
+    }
 }

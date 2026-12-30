@@ -1208,25 +1208,12 @@ fun TvPlayerScreen(
                 ts.reset()
                 ts.replay = cu != null
 
-                val mediaSource = if (isJwk) {
-                    val jwkJson = streamData.licenseUrl.removePrefix("jwk:")
-                    val drmCallback = androidx.media3.exoplayer.drm.LocalMediaDrmCallback(jwkJson.toByteArray(Charsets.UTF_8))
-                    val drmSessionManager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
-                        .setUuidAndExoMediaDrmProvider(androidx.media3.common.C.CLEARKEY_UUID, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
-                        .build(drmCallback)
-                    val factory = if (streamData.isMpd) androidx.media3.exoplayer.dash.DashMediaSource.Factory(resolvingDataSourceFactory)
-                        .setManifestParser(com.fenyx.jtv.player.ClearKeyManifestParser(jwkJson))
-                    else DefaultMediaSourceFactory(context).setDataSourceFactory(resolvingDataSourceFactory)
-                    factory
-                        .setDrmSessionManagerProvider { drmSessionManager }
-                        .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
-                        .createMediaSource(mediaItemBuilder.build())
-                } else {
-                    // Fast channel switching: the neighbour preloaded from this very URL, if any.
-                    val preloaded = if (cu == null) zapPreloader?.take(chNumber, finalUrl) else null
-                    if (preloaded != null) zapT.via += "+preloaded"
-                    preloaded ?: mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
-                }
+                // Fast channel switching: the channel preloaded from this very URL, if any.
+                val preloaded = if (cu == null) zapPreloader?.take(chNumber, finalUrl) else null
+                if (preloaded != null) zapT.via += "+preloaded"
+                val mediaSource = preloaded
+                    ?: if (isJwk) clearKeySource(context, resolvingDataSourceFactory, streamData, mediaItemBuilder.build())
+                    else mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
 
                 withContext(kotlinx.coroutines.Dispatchers.Main) {
                     // A track override belongs to one stream; a new stream picks by preferred language.
@@ -1501,7 +1488,7 @@ fun TvPlayerScreen(
         // (list index, channel number the zap would ask for)
         val targets = com.fenyx.jtv.data.zapNeighbourIndices(currentIndex, list.size)
             .mapNotNull { i -> list.getOrNull(i)?.let { i to it } }
-            .filter { (_, ch) -> mayOpenNeighbour(playing.source, ch.source) }
+            .filter { (_, ch) -> mayOpenNeighbour(playing.source, ch.source, public = com.fenyx.jtv.data.CustomPlaylist.preloadData(context, ch.id) != null) }
             .map { (i, ch) -> i to (variantsFor(ch.id).firstOrNull { it.langCode == language }?.channel ?: ch) }
             .map { (i, ch) -> Triple(i, ch.channelNumber.toString(), ch.name) }
             .filter { it.second != playing.channelNumber.toString() }
@@ -1523,11 +1510,13 @@ fun TvPlayerScreen(
             }
             pre?.setPlaying(currentIndex)
             for ((index, id, name) in targets) {
-                val auth = settingsManager.authDataFlow.first() ?: return@LaunchedEffect
-                val ok = com.fenyx.jtv.data.JioApiClient.prefetchStreamUrl(context, id, auth)
+                val own = com.fenyx.jtv.data.CustomPlaylist.isCustom(id)
+                val ownData = if (own) com.fenyx.jtv.data.CustomPlaylist.preloadData(context, id) else null
+                val auth = settingsManager.authDataFlow.first() ?: if (own) null else return@LaunchedEffect
+                val ok = if (own || auth == null) ownData != null else com.fenyx.jtv.data.JioApiClient.prefetchStreamUrl(context, id, auth)
                 android.util.Log.d("TvPlayer", "Prefetch $id: ${if (ok) "cached" else "skipped"}")
                 if (!ok || !preloadNow || pre == null) continue
-                val sd = com.fenyx.jtv.data.JioApiClient.peekPrefetched(id, auth) ?: continue
+                val sd = ownData ?: auth?.let { com.fenyx.jtv.data.JioApiClient.peekPrefetched(id, it) } ?: continue
                 if (!com.fenyx.jtv.data.FastZap.canPreload(sd)) continue
                 pre.preload(id, sd.streamUrl, index, currentIndex, exoPlayer) { handedOver ->
                     preloadSource(context, id, name, sd, handedOver, tokenHolder, keyHeadersHolder)
@@ -3133,19 +3122,41 @@ internal fun preloadSource(
     token: java.util.concurrent.atomic.AtomicReference<String>,
     keyHeaders: java.util.concurrent.atomic.AtomicReference<Map<String, String>>,
 ): androidx.media3.exoplayer.source.MediaSource {
-    val ownToken = com.fenyx.jtv.data.JioApiClient.extractHdneaToken(sd.streamUrl)
+    // As in the player: a playlist channel with its own cookie keeps it whole.
+    val ownCookie = com.fenyx.jtv.data.CustomPlaylist.isCustom(id) && "Cookie" in sd.headers
+    val ownToken = if (ownCookie) "" else com.fenyx.jtv.data.JioApiClient.extractHdneaToken(sd.streamUrl)
     val ownKeyHeaders: Map<String, String> = if (sd.isMpd) emptyMap() else sd.licenseHeaders
     val dataSource = jioTokenDataSourceFactory(
         OkHttpDataSource.Factory(com.fenyx.jtv.data.Net.client).setDefaultRequestProperties(sd.headers),
         { if (handedOver.get()) token.get() else ownToken },
         { if (handedOver.get()) keyHeaders.get() else ownKeyHeaders },
     )
+    val item = jioMediaItemBuilder(sd, androidx.media3.common.MediaMetadata.Builder().setTitle(name).build()).setMediaId(id).build()
+    if (sd.licenseUrl.startsWith("jwk:")) return clearKeySource(context, dataSource, sd, item)
     return DefaultMediaSourceFactory(context)
         .setDataSourceFactory(dataSource)
         .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
-        .createMediaSource(
-            jioMediaItemBuilder(sd, androidx.media3.common.MediaMetadata.Builder().setTitle(name).build()).setMediaId(id).build()
-        )
+        .createMediaSource(item)
+}
+
+/** The source for a stream whose keys we hold (`jwk:` licence). */
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun clearKeySource(
+    context: android.content.Context,
+    dataSource: androidx.media3.datasource.DataSource.Factory,
+    sd: com.fenyx.jtv.data.JioApiClient.StreamData,
+    item: MediaItem,
+): androidx.media3.exoplayer.source.MediaSource {
+    val jwk = sd.licenseUrl.removePrefix("jwk:")
+    val drm = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
+        .setUuidAndExoMediaDrmProvider(androidx.media3.common.C.CLEARKEY_UUID, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
+        .build(androidx.media3.exoplayer.drm.LocalMediaDrmCallback(jwk.toByteArray(Charsets.UTF_8)))
+    val factory = if (sd.isMpd) androidx.media3.exoplayer.dash.DashMediaSource.Factory(dataSource)
+        .setManifestParser(com.fenyx.jtv.player.ClearKeyManifestParser(jwk))
+    else DefaultMediaSourceFactory(context).setDataSourceFactory(dataSource)
+    return factory.setDrmSessionManagerProvider { drm }
+        .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
+        .createMediaSource(item)
 }
 
 /**

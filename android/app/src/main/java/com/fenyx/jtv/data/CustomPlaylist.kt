@@ -393,6 +393,26 @@ object CustomPlaylist {
         load(context, network = true, force = setOf(id), quick = true)
     }
 
+    /** [channelId]'s stream if it may be loaded before it is opened ([isPublicLink]), else null. Asks no server. */
+    suspend fun preloadData(context: Context, channelId: String): StreamData? {
+        val zc = channelId.toIntOrNull()?.let { byNumber[it] } ?: return null
+        if (!isPublicLink(zc.streamUrl) || license(zc).startsWith(CLEARKEY_URL)) return null
+        return streamData(context, channelId)
+    }
+
+    /**
+     * A plain HLS or DASH link, or one signed for everybody (Akamai), so opening it early costs nobody anything.
+     * Links with any sign of a login are left alone: many providers allow one viewer and cut the channel playing (#97).
+     */
+    internal fun isPublicLink(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('|')
+        if (!path.startsWith("http", true) || '@' in path || LOGIN_FILE.matches(path)) return false
+        if (!path.endsWith(".mpd", true) && !path.endsWith(".m3u8", true)) return false
+        return url.substringAfter('?', "").substringBefore('|').split('&').all { it.isEmpty() || it.substringBefore('=').lowercase() in SIGNATURES }
+    }
+    private val LOGIN_FILE = Regex("https?://[^/]+/(?:live/)?[^/]+/[^/]+/\\d+\\.\\w+", RegexOption.IGNORE_CASE)
+    private val SIGNATURES = setOf("__hdnea__", "hdnea", "hdnts", "hdntl")
+
     /** Channel [n] plays: its type is right, so a later retry doesn't open its link an extra time to look. */
     fun played(n: Int) { kinds.putIfAbsent(n, 2) }
 

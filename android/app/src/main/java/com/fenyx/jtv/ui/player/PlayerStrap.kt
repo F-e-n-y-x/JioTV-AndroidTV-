@@ -309,8 +309,12 @@ internal fun NumberEntry(digits: String, match: Channel?, miss: String?, modifie
 /** Corners of the paused, error and end-of-replay cards. */
 internal val StatusShape = RoundedCornerShape(20.dp)
 
+/** Shown only when loading takes a moment: most channels start sooner, and a flash of it makes them look slow. */
 @Composable
 internal fun BufferingIndicator(name: String?, modifier: Modifier = Modifier) {
+    var show by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(700); show = true }
+    if (!show) return
     val c = Jtv.colors
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator(color = c.acc, strokeWidth = 3.dp)
