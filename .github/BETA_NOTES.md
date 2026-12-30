@@ -1,8 +1,20 @@
-# JTV 2.0 beta 45
+# JTV 2.0 beta 46
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.45.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.46.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 45
+## New in beta 46
+- **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
+- **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it already did for Jio channels. In our test History TV18 HD opened in about half a second. Links that carry a login are never opened early, because many providers allow only one viewer.
+- **More kinds of playlist links play.** SmoothStreaming (`.ism`) and RTSP links now work. If a link turns out to be a different format than its name says, JTV opens it again the right way.
+- **Less loading on screen.** The loading circle appears only when a channel needs longer than 0.7 seconds.
+
+These were tested on an Android TV emulator with a real playlist of about 1,500 channels. Some channels in public playlists have dead links or wrong keys, and those can't play.
+
+---
+
+## Earlier betas
+
+### Beta 45
 - **Playlist channels come back (#97).** When a playlist's server cuts the stream, JTV keeps trying for about 90 seconds with the last picture on screen. Before, it gave up after about 13 seconds.
 - **One stream per playlist (#97).** JTV no longer opens the next channel of the same playlist ahead. Some providers allow only one stream and cut the one you were watching.
 - **No more endless loading (playlists).** A channel whose link is dead now says so after a few seconds. Links without a file ending (.m3u8, .ts) are opened once instead of twice, which logins for one viewer refused.
@@ -10,12 +22,6 @@
 - **More locked channels play (playlists).** Some streams don't say which key they need. If your playlist gives the key, they now play.
 - **Playlists stay separate.** When you choose one of your playlists, All channels, Favourites, Recent, HD, the player's list and the guide show only that playlist. Jio channels stay under JioTV.
 - **Guides inside playlists are found more often.** If your playlist names its guide, what's on now appears on Live TV, and the guide turns on by itself. If you had turned it off yourself, it stays off.
-
-These were tested on an Android TV emulator, with a test playlist and part of a real one with about 1,500 channels. If a playlist channel still stops, please write in #97.
-
----
-
-## Earlier betas
 
 ### Beta 44
 - **Choose Stable or Beta (new).** Settings → About → **Stable or beta**. Stable is what you have now. Choose Beta to get new versions early, such as the coming 3.0 with its new look. Nobody moves to 3.0 beta without choosing it.

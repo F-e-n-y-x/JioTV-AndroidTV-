@@ -104,6 +104,9 @@ internal fun reopenWaitMs(tries: Int, troubleMs: Long, played: Boolean, gone: Bo
     else -> REOPEN_WAITS_S[tries.coerceIn(0, REOPEN_WAITS_S.lastIndex)] * 1_000
 }
 
+/** The player could not read the stream as the type it was opened as (Media3's PARSING errors). */
+internal fun isWrongFormat(errorCode: Int): Boolean = errorCode in 3001..3004
+
 /** How long an empty player may load before it counts as stuck: longer while it is still starting (or opening again). */
 internal fun stuckAfterMs(started: Boolean, opening: Boolean): Long = if (started && !opening) 6_000 else 12_000
 
