@@ -176,7 +176,8 @@ fun MainScreen(
     }
     val pickedSource by viewModel.pickedSource.collectAsState()
     val source = shownSource(pickedSource, group, sourceIds)
-    fun selectSource(s: String) { if (s != source) viewModel.pickSource(s) }
+    // A lambda, not a local fun: a `::selectSource` counts as unchanged, so the rows kept the one from start-up with its old [source].
+    val selectSource: (String) -> Unit = { s -> if (s != source) viewModel.pickSource(s) }
     // null = there is only one, nothing to keep apart.
     val only = source.takeIf { sourceIds.size > 1 }
     val displayChannels = remember(everyChannel, only) { everyChannel.ofSource(only) }
@@ -581,7 +582,7 @@ fun MainScreen(
     val tabRow: @Composable (Modifier, PaddingValues) -> Unit = { m, pad ->
         StageTabs(
             tabs, group, { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null, m, pad,
-            sources = sources, source = source, onSource = ::selectSource,
+            sources = sources, source = source, onSource = selectSource,
         )
     }
     // Touch has no focus: the picture is about the channel watched last, if it is in this list.

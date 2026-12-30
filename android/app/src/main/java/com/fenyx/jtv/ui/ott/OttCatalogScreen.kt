@@ -266,8 +266,9 @@ fun OttCatalogScreen(
     val gridItems = single?.items ?: state.items
     val hasWords = many || state.hasWords || kinds.isNotEmpty()
     fun openService(p: OttProvider) { onHome = false; ottViewModel.closeViewAll(); ottViewModel.selectProvider(p) }
-    fun openAll(s: OttSection) {
-        if (home && s.id == "free") { language = null; onFree = true; return }
+    // A lambda, not a local fun: passed as `::openAll` the rows would keep the one from the first drawing, before the services were there.
+    val openAll: (OttSection) -> Unit = openAll@{ s ->
+        if (home && s.id == "free") { language = null; onFree = true; return@openAll }
         val p = all.firstOrNull { "new:${it.primaryBrowsableId}" == s.id }
         if (p != null) openService(p) else ottViewModel.openViewAll(if (s.id == "newest" && group != null) group else s)
     }
@@ -410,7 +411,7 @@ fun OttCatalogScreen(
                         if (tv && listState.firstVisibleItemIndex != i) scope.launch { listState.animateScrollToItem(i) }
                     },
                     onOpen = { s, item -> focusedSection = s.id; open(item) },
-                    onAll = ::openAll,
+                    onAll = openAll,
                     onRetry = { s -> if (home) ottViewModel.loadNewest(all.filter { "new:${it.primaryBrowsableId}" == s.id }, retry = true) else ottViewModel.retrySection(s.id) },
                 )
             }
