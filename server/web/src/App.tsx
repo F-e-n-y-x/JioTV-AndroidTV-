@@ -75,6 +75,7 @@ function SetupWizard({ onDone }: { onDone: () => void }) {
       <button className="btn-primary w-full mt-4" disabled={busy} onClick={create}>Create &amp; continue</button>
       <button className="btn-secondary w-full mt-2" disabled={busy} onClick={() => go(() => api.setup({ disableAuth: true }))}>Continue without a password</button>
       <p className="text-subtle text-xs mt-2">No password = open dashboard on your network. Fine for a home LAN; don’t expose it to the internet without one.</p>
+      <p className="text-subtle text-xs mt-2">With a password, each TV needs an access code. You’ll find one on the Account page.</p>
       {err && <p className="text-error text-sm mt-3">{err}</p>}
     </Centered>
   );
