@@ -195,4 +195,40 @@ class ZapRecoveryTest {
         assertTrue(mayOpenNeighbour("", ""))
         assertTrue(mayOpenNeighbour("", "aaaa"))
     }
+
+    @Test fun blackScreenSaysWhy() {
+        assertEquals(com.fenyx.jtv.R.string.player_sound_only, noPictureNote(video = false, playable = false))
+        assertEquals(com.fenyx.jtv.R.string.player_no_picture_here, noPictureNote(video = true, playable = false))
+        assertEquals(null, noPictureNote(video = true, playable = true))
+    }
+
+    @Test fun streamKinds() {
+        val c = com.fenyx.jtv.data.CustomPlaylist
+        assertEquals(0, c.kindOf("\uFEFF#EXTM3U\n"))
+        assertEquals(1, c.kindOf("<?xml version=\"1.0\"?><MPD>"))
+        assertEquals(2, c.kindOf("G@\u0000"))
+        assertEquals("a refusal page is no stream type", null, c.kindOf("<!DOCTYPE html><html>"))
+        assertEquals(null, c.kindOf(""))
+        for (u in listOf("http://a.example:8080/user/pass/202148", "http://a.example/live/user/pass/7")) assertEquals(u, true, c.isLoginLink(u))
+        for (u in listOf("https://a.example/abc", "https://a.example/x/y/live", "https://a.example/123")) assertEquals(u, false, c.isLoginLink(u))
+    }
+
+    @Test fun deadLinkStopsAfterTwoTries() {
+        assertEquals(800L, reopenWaitMs(0, 0, played = false, gone = true))
+        assertEquals(null, reopenWaitMs(1, 900, played = false, gone = true))
+        assertEquals("a channel that was playing keeps trying", 1_000L, reopenWaitMs(1, 900, played = true, gone = true))
+        assertEquals("a refusal may pass", 1_600L, reopenWaitMs(1, 900, played = false))
+        assertEquals(false, linkGone(java.io.IOException("x")))
+    }
+
+    @Test fun lockedChannelSaysSo() {
+        assertEquals(com.fenyx.jtv.R.string.player_locked, noPictureNote(video = true, playable = false, locked = true))
+        assertEquals("another quality plays", null, noPictureNote(video = true, playable = true, locked = true))
+    }
+
+    @Test fun keyIdsFromTheKeySet() {
+        val id = java.util.UUID.fromString("00112233-4455-6677-8899-aabbccddeeff")
+        val jwk = """{"keys":[{"kty":"oct","kid":"ABEiM0RVZneImaq7zN3u_w","k":"x"},{"kid":"bad"}]}"""
+        assertEquals(listOf(id), com.fenyx.jtv.player.keyIdsOf(jwk))
+    }
 }

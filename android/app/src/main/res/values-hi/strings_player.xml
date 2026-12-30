@@ -128,6 +128,10 @@
     <string name="player_err_source_down">इस चैनल का स्रोत अभी बंद है। Jio की अपनी स्ट्रीम पर कोई दूसरा चैनल आता है, इसलिए JTV उसे नहीं चलाएगा। स्रोत लौटते ही यह चैनल फिर चलेगा।</string>
     <string name="player_err_offline">यह चैनल अभी Jio पर बंद है।</string>
     <string name="player_err_no_internet">इंटरनेट नहीं है। इंटरनेट आते ही चैनल फिर से शुरू हो जाएगा।</string>
+    <string name="player_sound_only">इस चैनल में सिर्फ़ आवाज़ है।</string>
+    <string name="player_no_picture_here">यह डिवाइस इस चैनल की तस्वीर नहीं दिखा सकता।</string>
+    <string name="player_locked">यह चैनल लॉक है और प्लेलिस्ट में इसकी चाबी नहीं है।</string>
+    <string name="player_err_link_gone">इस चैनल का लिंक अब काम नहीं करता।</string>
     <string name="player_err_did_not_load">यह चैनल नहीं चला।</string>
     <string name="player_err_ott_subscription_denied">इस लॉगिन के प्लान में यह टाइटल नहीं है। आप ओटीटी लॉगिन में दूसरा Jio नंबर जोड़ सकते हैं।</string>
     <string name="player_err_ott_content_unavailable">यह टाइटल अभी उपलब्ध नहीं है।</string>
