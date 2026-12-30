@@ -32,6 +32,8 @@ class SettingsManager(private val context: Context) {
         private val LAST_SELECTED_CATEGORY = stringPreferencesKey("last_selected_category")
         private val LAST_UPDATE_CHECK = stringPreferencesKey("last_update_check_timestamp")
         private val PLAYER_RESIZE_MODE = intPreferencesKey("player_resize_mode")
+        // Channels that keep their own picture size (PictureSizes); the rest use PLAYER_RESIZE_MODE.
+        private val CHANNEL_PICTURE_SIZES = stringPreferencesKey("channel_picture_sizes")
         
         // Collapse per-language duplicate channels (e.g. "Star Sports 1 Hindi/Tamil/Telugu") into one.
         // _v2: switch grouping back on once for everyone (it was easy to turn off by a stray tap).
@@ -201,6 +203,18 @@ class SettingsManager(private val context: Context) {
     val playerResizeModeFlow: Flow<Int> = context.dataStore.data.map { preferences ->
         preferences[PLAYER_RESIZE_MODE] ?: 0 // Default: RESIZE_MODE_FIT
     }.distinctUntilChanged()
+
+    val pictureSizesFlow: Flow<PictureSizes> = context.dataStore.data.map { it[PLAYER_RESIZE_MODE] to it[CHANNEL_PICTURE_SIZES] }
+        .distinctUntilChanged().map { (usual, own) -> PictureSizes.decode(usual, own) }
+
+    suspend fun updatePictureSizes(change: (PictureSizes) -> PictureSizes) {
+        context.dataStore.edit { p ->
+            val old = PictureSizes.decode(p[PLAYER_RESIZE_MODE], p[CHANNEL_PICTURE_SIZES])
+            val new = change(old)
+            if (new.usual != old.usual) p[PLAYER_RESIZE_MODE] = new.usual
+            if (new.own.isEmpty()) p.remove(CHANNEL_PICTURE_SIZES) else p[CHANNEL_PICTURE_SIZES] = new.encodeOwn()
+        }
+    }
 
     // On by default: most users want one tile per channel and pick language in the player.
     val groupLanguageVariantsFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
@@ -651,7 +665,7 @@ class SettingsManager(private val context: Context) {
     private val backupStrings = listOf(
         DEFAULT_LANGUAGE, DEFAULT_QUALITY, LAST_SELECTED_CATEGORY, PLAYER_BROWSER_STYLE, EPG_URL,
         CATEGORY_ORDER, CATEGORY_HIDDEN, HIDDEN_CHANNEL_LANGUAGES, THEME_MODE, ACCENT, RECENT_CHANNELS,
-        LAST_CHANNEL_ID, LAST_CHANNEL_GROUP, remoteKeysKey, UI_MODE,
+        LAST_CHANNEL_ID, LAST_CHANNEL_GROUP, remoteKeysKey, UI_MODE, CHANNEL_PICTURE_SIZES,
     )
     private val backupBooleans = listOf(
         HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,

@@ -53,6 +53,8 @@ internal data class OptionsModel(
     val langLabel: String,
     val quality: String,
     val aspect: Int,
+    /** The usual picture size, when this channel has its own; null when it follows the usual one. */
+    val usualAspect: Int? = null,
     val voice: Int,
     val autoVolume: Boolean,
     val sleep: Int,
@@ -72,6 +74,7 @@ internal interface PlayerActions {
     fun pickLanguage(value: String)
     fun pickQuality(value: String)
     fun pickServer(value: String) {}
+    /** A value from [aspectChoices]: a size for this channel, or [ASPECT_USE_USUAL] / [ASPECT_MAKE_USUAL]. */
     fun pickAspect(mode: Int)
     fun pickVoice(level: Int)
     fun toggleAutoVolume()
@@ -158,8 +161,8 @@ internal fun OptionsPanel(
                 16.sp, color = Jtv.colors.t2, modifier = Modifier.padding(top = 2.dp),
             )
         }
-        if (page == OptionsPage.Voice) {
-            JText(stringResource(R.string.player_voice_boost_hint), 14.sp, color = Jtv.colors.t2, maxLines = 2,
+        if (page == OptionsPage.Voice || page == OptionsPage.Aspect) {
+            JText(stringResource(if (page == OptionsPage.Voice) R.string.player_voice_boost_hint else R.string.player_aspect_hint), 14.sp, color = Jtv.colors.t2, maxLines = 2,
                 modifier = Modifier.padding(top = 6.dp))
         }
         Spacer(Modifier.height(16.dp))
@@ -214,7 +217,7 @@ internal fun OptionsPanel(
                 val (choices, cur) = when (page) {
                     OptionsPage.Language -> model.langChoices to model.langCurrent
                     OptionsPage.Quality -> QUALITY_OPTIONS.map { it.first to stringResource(it.second) } to model.quality
-                    OptionsPage.Aspect -> ASPECT_OPTIONS.map { it.first.toString() to stringResource(it.second) } to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
+                    OptionsPage.Aspect -> aspectChoices(model) to (when (model.aspect) { 1 -> 3; 2 -> 4; else -> model.aspect }).toString()
                     OptionsPage.Voice -> VOICE_OPTIONS.map { it.first.toString() to stringResource(it.second) } to model.voice.toString()
                     OptionsPage.Sleep -> SLEEP_OPTIONS.map { it.toString() to sleepLabel(it) } to model.sleep.toString()
                     OptionsPage.Server -> model.serverChoices to model.serverCurrent

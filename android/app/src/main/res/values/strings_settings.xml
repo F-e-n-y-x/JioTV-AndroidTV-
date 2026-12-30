@@ -63,6 +63,7 @@
     <string name="settings_lang_or">Odia</string>
     <string name="settings_lang_as">Assamese</string>
     <string name="settings_picture_size">Picture size</string>
+    <string name="settings_picture_size_desc">Channels you gave their own size keep it</string>
     <string name="settings_size_fit">Fit the screen (default)</string>
     <string name="settings_size_fit_short">Fit the screen</string>
     <string name="settings_size_fill">Stretch / Fill</string>
