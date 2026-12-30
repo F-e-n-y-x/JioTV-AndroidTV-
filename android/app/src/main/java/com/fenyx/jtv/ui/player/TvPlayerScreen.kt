@@ -1325,6 +1325,24 @@ fun TvPlayerScreen(
         streamRefreshTrigger++
     }
 
+    // The internet went away and is back: load the channel again by itself, whether it already shows an error or is
+    // still between two tries. A channel that kept playing from its buffer is left alone.
+    var internet by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        com.fenyx.jtv.player.internetUsable(context).collect { usable ->
+            val back = usable && !internet
+            internet = usable
+            if (!back || background.stopped) return@collect
+            val stuck = playbackError?.let { endsWithInternet(it.message) } ?: (isBuffering && retryCount.intValue > 0)
+            if (stuck) {
+                android.util.Log.d("TvPlayer", "Internet is back: loading the channel again")
+                doRetry()
+            }
+        }
+    }
+
+    val shownError = playbackError?.let { if (!internet && endsWithInternet(it.message)) it.copy(message = R.string.player_err_no_internet) else it }
+
     // MediaSession while the player is up: Google Assistant ("pause"), headset / Bluetooth media keys and
     // the Android TV "now playing" card. Media keys the player's own key handling consumes never reach it;
     // D-pad / OK aren't media keys. Play / pause go through setPaused, so they count as a user pause.
@@ -2101,7 +2119,7 @@ fun TvPlayerScreen(
                     epg = epg,
                     paused = userPaused,
                     buffering = buffering,
-                    error = playbackError?.takeIf { !isBuffering }?.let { stringResource(it.message) },
+                    error = shownError?.takeIf { !isBuffering }?.let { stringResource(it.message) },
                     drag = miniDrag,
                     onExpand = onExpand,
                     onTogglePause = { setPaused(!userPaused) },
@@ -2129,7 +2147,7 @@ fun TvPlayerScreen(
                 else TouchOverlays(ui, overlayData, compact = isPhone, exitFullScreen = isPhone || isTablet)
             }
 
-            val err = playbackError
+            val err = shownError
             if (err != null && !isBuffering && !mini && !inPip) {
                 // Page players: over the picture, not the middle of the page (it used to cover the
                 // channel list on phones). Full screen: small, in the middle, clear of the channel card.
