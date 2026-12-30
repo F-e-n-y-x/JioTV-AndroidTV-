@@ -28,6 +28,8 @@ data class ZeeChannel(
     val origin: String = "https://www.jiotv.com",
     val licenseKey: String = "",
     val isMpd: Boolean = true,
+    /** Own playlists: the stream type the entry states (`manifest_type`): "hls", "ism", or "" . */
+    val statedType: String = "",
     val language: String = "Hindi",
     val stbNumber: Int = 0,
     /** Kodi's `inputstream.adaptive.license_type` ("clearkey", "com.widevine.alpha", …), "" when not given. */
@@ -1269,7 +1271,7 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                 if (originVal.isNotEmpty()) currentOrigin = originVal
                 val uaVal = parseJsonKey(jsonStr, "User-Agent")
                 if (uaVal.isNotEmpty()) currentUserAgent = uaVal
-            } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || (raw && CustomPlaylist.isRtsp(trimmed))) {
                 var cleanUrl = trimmed
                 if (cleanUrl.contains("|")) {
                     val parts = cleanUrl.split("|")
@@ -1332,7 +1334,8 @@ https://sliv.tgaadi.workers.dev/sonymarathi.m3u8"""
                             referer = finalReferer,
                             origin = finalOrigin,
                             licenseKey = currentLicenseKey,
-                            isMpd = currentManifestType.equals("mpd", ignoreCase = true) || cleanUrl.contains(".mpd"),
+                            isMpd = currentManifestType.equals("mpd", ignoreCase = true) || (raw && currentManifestType.equals("dash", ignoreCase = true)) || cleanUrl.contains(".mpd"),
+                            statedType = if (raw) currentManifestType.trim().lowercase() else "",
                             language = finalLang,
                             stbNumber = if (raw) currentChno else finalStb,
                             licenseType = currentLicenseType,

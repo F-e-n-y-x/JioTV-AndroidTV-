@@ -153,6 +153,9 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.media3.exoplayer.dash)
+  // Own playlists only.
+  implementation(libs.androidx.media3.exoplayer.smoothstreaming)
+  implementation(libs.androidx.media3.exoplayer.rtsp)
   implementation(libs.androidx.media3.datasource)
   // Streams go over one shared OkHttp client (HTTP/2, pooled; data/Net.kt), the same one Coil uses.
   implementation(libs.androidx.media3.datasource.okhttp)

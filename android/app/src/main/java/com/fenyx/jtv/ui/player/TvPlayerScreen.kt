@@ -742,6 +742,7 @@ fun TvPlayerScreen(
                     return
                 }
                 if (replayRef.value == null && com.fenyx.jtv.data.CustomPlaylist.isCustom(playingRef.value?.channelNumber ?: 0)) {
+                    if (!zap.ready && isWrongFormat(error.errorCode)) playingRef.value?.let { com.fenyx.jtv.data.CustomPlaylist.wrongFormat(it.channelNumber) }
                     reopenPlaylist("failed (${error.errorCodeName})", gone = linkGone(error))
                     return
                 }
@@ -3170,7 +3171,7 @@ private fun jioMediaItemBuilder(
 ): MediaItem.Builder {
     val builder = MediaItem.Builder()
         .setUri(streamData.streamUrl)
-        .setMimeType(when {
+        .setMimeType(streamData.mimeType ?: when {
             streamData.isMpd -> MimeTypes.APPLICATION_MPD
             streamData.detectType -> null // own playlist (e.g. Xtream MPEG-TS): detect from the stream
             else -> MimeTypes.APPLICATION_M3U8

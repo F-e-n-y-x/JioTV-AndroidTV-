@@ -340,14 +340,12 @@ object CustomPlaylist {
         val zc = byNumber[n] ?: return null
         val headers = streamHeaders(zc)
         val path = zc.streamUrl.substringBefore('?').lowercase()
-        val kind = when {
-            zc.isMpd -> 1
-            path.endsWith(".m3u8") -> 0
-            path.endsWith(".ts") || path.endsWith(".mp4") -> 2
+        if (failed && wrongType.remove(n)) withContext(Dispatchers.IO) { sniff(zc.streamUrl, headers) }?.let { corrected[n] = it }
+        val kind = corrected[n] ?: linkKind(zc) ?: run {
             // No extension (common in IPTV lists): look at the first bytes once.
             // Not for a provider login's link: it may allow one viewer, and the look would be that viewer.
             // Its first try lets the player detect; only if nothing played is it looked at.
-            else -> kinds[n] ?: (if (failed || !isLoginLink(path)) withContext(Dispatchers.IO) { sniff(zc.streamUrl, headers) } else null)
+            kinds[n] ?: (if (failed || !isLoginLink(path)) withContext(Dispatchers.IO) { sniff(zc.streamUrl, headers) } else null)
                 ?.also { kinds[n] = it } ?: 2
         }
         val licHeaders = headers + licenseHeaders(zc.licenseKey)
@@ -355,12 +353,18 @@ object CustomPlaylist {
             if (l.startsWith(CLEARKEY_URL)) withContext(Dispatchers.IO) { clearKeyFromServer(l.removePrefix(CLEARKEY_URL), licHeaders) } else l
         }
         return StreamData(
-            streamUrl = zc.streamUrl,
+            // RTSP over TCP first (`rtspt`): the usual UDP rarely gets through a home router, and waiting for it takes 8 s.
+            streamUrl = if (!failed && zc.streamUrl.startsWith("rtsp://", true)) "rtspt" + zc.streamUrl.drop(4) else zc.streamUrl,
             licenseUrl = lic,
             isMpd = kind == 1,
             headers = headers,
             licenseHeaders = licHeaders,
             detectType = kind == 2,
+            mimeType = when {
+                kind == 3 -> "application/vnd.ms-sstr+xml"
+                corrected[n] == 2 -> "video/mp2t" // plain video behind a link named .m3u8 or .mpd: without this the name wins again
+                else -> null
+            },
         )
     }
 
@@ -416,16 +420,41 @@ object CustomPlaylist {
     /** Channel [n] plays: its type is right, so a later retry doesn't open its link an extra time to look. */
     fun played(n: Int) { kinds.putIfAbsent(n, 2) }
 
+    /** Channel [n]'s link isn't the type it looks like: the next try looks at the stream itself and keeps to what it finds. */
+    fun wrongFormat(n: Int) {
+        // Not for a login's own .ts/.m3u8 link: it is what it says, and a look could be the one viewer it allows.
+        if (byNumber[n]?.let { !it.streamUrl.startsWith("http", true) || LOGIN_FILE.matches(it.streamUrl.substringBefore('?')) } != false) return
+        kinds.remove(n); corrected.remove(n); wrongType.add(n)
+    }
+    private val wrongType: MutableSet<Int> = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
+    private val corrected = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+
+    /** The stream type [zc]'s entry or link gives away (numbers as in [kindOf]); null = look at the stream. */
+    internal fun linkKind(zc: ZeeChannel): Int? {
+        val path = zc.streamUrl.substringBefore('?').lowercase()
+        return when {
+            zc.isMpd -> 1
+            path.endsWith(".m3u8") || zc.statedType == "hls" -> 0
+            zc.statedType == "ism" -> 3
+            isRtsp(path) || SMOOTH_LINK.matches(path) || path.endsWith(".ts") || path.endsWith(".mp4") -> 2 // the player detects these
+            else -> null
+        }
+    }
+
+    internal fun isRtsp(url: String): Boolean = url.startsWith("rtsp://", true) || url.startsWith("rtspt://", true)
+    private val SMOOTH_LINK = Regex(".*\\.isml?(/manifest)?", RegexOption.IGNORE_CASE)
+
     /** An Xtream-style link, `…/user/password/123` or `…/live/user/password/123`. [url] without its query. */
     internal fun isLoginLink(url: String): Boolean = LOGIN_LINK.matches(url)
     private val LOGIN_LINK = Regex("https?://[^/]+/(?:live/)?[^/]+/[^/]+/\\d+", RegexOption.IGNORE_CASE)
 
-    /** What a stream's first characters say: 0 = HLS, 1 = DASH, 2 = something else (e.g. MPEG-TS); null = no stream (nothing, or a web page). */
+    /** What a stream's first characters say: 0 = HLS, 1 = DASH, 3 = SmoothStreaming, 2 = something else (e.g. MPEG-TS); null = no stream (nothing, or a web page). */
     internal fun kindOf(start: String): Int? {
         val head = start.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
         return when {
             head.isEmpty() || head.startsWith("<!doctype", true) || head.startsWith("<html", true) -> null
             head.startsWith("#EXTM3U") -> 0
+            "SmoothStreamingMedia" in head.replace("\u0000", "") -> 3 // often UTF-16
             head.startsWith("<MPD") || head.startsWith("<?xml") -> 1
             else -> 2
         }
@@ -570,7 +599,7 @@ object CustomPlaylist {
             if (read > MAX_CHARS) break
             val line = raw.trim()
             when {
-                line.startsWith("http://") || line.startsWith("https://") -> {
+                line.startsWith("http://") || line.startsWith("https://") || isRtsp(line) -> {
                     val path = line.substringBefore('?')
                     if (pending.any { it.startsWith("#EXTINF") } && "/movie/" !in path && "/series/" !in path) {
                         pending.forEach { out.append(it).append('\n') }

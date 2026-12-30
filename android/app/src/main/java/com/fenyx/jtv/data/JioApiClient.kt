@@ -376,6 +376,8 @@ object JioApiClient {
         val licenseHeaders: Map<String, String>,
         /** Not DASH and not known HLS (own-playlist links): the player detects the format itself. */
         val detectType: Boolean = false,
+        /** The type to open it as, when neither its link nor the player would get it right (own-playlist links only). */
+        val mimeType: String? = null,
         /** Where it came from, for the zap timing log: "jio-dash", "jio-hls+probe", "third-party", "prefetch/...". */
         val via: String = "",
     )
