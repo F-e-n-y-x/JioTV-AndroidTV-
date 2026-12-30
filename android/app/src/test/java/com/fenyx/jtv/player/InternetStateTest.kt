@@ -41,6 +41,7 @@ class InternetStateTest {
         assertTrue(endsWithInternet(R.string.player_err_picture_stopped))
         assertTrue(endsWithInternet(R.string.player_err_did_not_load))
         assertTrue(endsWithInternet(R.string.player_err_offline))
+        assertTrue(endsWithInternet(R.string.player_err_no_replay))
         assertFalse(endsWithInternet(R.string.player_err_not_signed_in))
         assertFalse(endsWithInternet(R.string.player_err_not_provided))
     }

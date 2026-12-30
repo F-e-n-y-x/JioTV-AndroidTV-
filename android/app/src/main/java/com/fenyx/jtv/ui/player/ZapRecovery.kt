@@ -93,7 +93,9 @@ internal fun reopenEnded(tries: Int): Boolean = tries < 5
  */
 internal fun steadyMs(playlistChannel: Boolean): Long = if (playlistChannel) 15_000 else 60_000
 
-/** An error a missing internet connection can cause: it is named as that, and the channel loads again when the internet is back. */
-internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Boolean =
-    message == com.fenyx.jtv.R.string.player_err_picture_stopped || message == com.fenyx.jtv.R.string.player_err_did_not_load ||
-        message == com.fenyx.jtv.R.string.player_err_offline
+/** Errors a missing internet connection can cause: named as that, and the channel loads again when the internet is back. */
+private val INTERNET_ERRORS = setOf(
+    com.fenyx.jtv.R.string.player_err_picture_stopped, com.fenyx.jtv.R.string.player_err_did_not_load, com.fenyx.jtv.R.string.player_err_offline,
+    com.fenyx.jtv.R.string.player_err_no_replay, com.fenyx.jtv.R.string.player_err_source_down,
+)
+internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Boolean = message in INTERNET_ERRORS
