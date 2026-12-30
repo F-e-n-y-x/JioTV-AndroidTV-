@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -327,6 +328,10 @@ fun TvPlayerScreen(
     } }
     // The channel being opened again: its last picture stays up meanwhile, instead of a black screen.
     var reopening by remember { mutableStateOf<Channel?>(null) }
+    // Why a playing channel has no picture (a radio station, or video this device can't decode); null = it has one.
+    var noPicture by remember { mutableStateOf<Int?>(null) }
+    // Has the stream now open shown a picture? One that never does is opened again, like a stuck one.
+    val picture = remember { object { var shown = false; var job: kotlinx.coroutines.Job? = null } }
     // Manual source override for the currently playing channel ("auto", "jio", "cncverse").
     var serverChoice by remember { mutableStateOf("auto") }
     // Bumping this re-attaches the audio effect (see the buffering watchdog + AudioEnhancer) to kick a
@@ -427,19 +432,19 @@ fun TvPlayerScreen(
     }
 
     /** #97: opens the playing playlist channel's link again, the way "Try again" does, or shows the error. */
-    fun reopenPlaylist(why: String) {
+    fun reopenPlaylist(why: String, gone: Boolean = false) {
         if (reopen.waiting || zap.gaveUp) return
         val ch = playingRef.value ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         if (retryCount.intValue == 0) reopen.sinceMs = now
-        val wait = reopenWaitMs(retryCount.intValue, now - reopen.sinceMs, zap.ready)
+        val wait = reopenWaitMs(retryCount.intValue, now - reopen.sinceMs, zap.ready, gone)
         if (wait == null) {
             android.util.Log.w("TvPlayer", "Playlist stream $why: giving up after ${retryCount.intValue} tries")
             reopen.cancel()
             reopening = null
             exoPlayer.stop()
             isBuffering = false
-            playbackError = PlayerError(R.string.player_err_picture_stopped, ErrorAction.Retry, ErrorAction.NextChannel)
+            playbackError = PlayerError(if (zap.ready) R.string.player_err_picture_stopped else if (gone) R.string.player_err_link_gone else R.string.player_err_did_not_load, ErrorAction.Retry, ErrorAction.NextChannel)
             return
         }
         retryCount.intValue++
@@ -450,6 +455,7 @@ fun TvPlayerScreen(
             delay(wait)
             if (playingRef.value != ch || playbackError != null) return@launch
             reopen.opening = true
+            picture.shown = false
             streamRefreshTrigger++
         }
     }
@@ -458,6 +464,14 @@ fun TvPlayerScreen(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (!tracks.isEmpty) noPicture = noPictureNote(
+                    video = tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO),
+                    playable = tracks.isTypeSupported(androidx.media3.common.C.TRACK_TYPE_VIDEO),
+                    locked = tracks.groups.any { g ->
+                        g.type == androidx.media3.common.C.TRACK_TYPE_VIDEO &&
+                            (0 until g.length).any { g.getTrackSupport(it) == androidx.media3.common.C.FORMAT_UNSUPPORTED_DRM }
+                    },
+                )
                 val opts = mutableListOf<AudioOption>()
                 // Diagnostic: log EVERY audio track the loaded manifest exposes, including ones the
                 // device can't decode (adaptiveSupported/isSupported), so "missing language" reports can
@@ -504,6 +518,7 @@ fun TvPlayerScreen(
                 if (!w.isPlaceholder && !w.isLive && !vodItem && replayRef.value == null) vodItem = true
             }
             override fun onRenderedFirstFrame() {
+                picture.shown = true
                 zapT.log(android.os.SystemClock.elapsedRealtime())
             }
             override fun onPlaybackStateChanged(state: Int) {
@@ -525,6 +540,14 @@ fun TvPlayerScreen(
                 if (state == Player.STATE_READY) {
                     zap.ready = true
                     reopen.opening = false
+                    if (playlistChannel) playingRef.value?.let { ch ->
+                        com.fenyx.jtv.data.CustomPlaylist.played(ch.channelNumber)
+                        picture.job?.cancel()
+                        if (!picture.shown) picture.job = scope.launch {
+                            delay(NoPictureMs)
+                            if (!picture.shown && noPicture == null && playingRef.value == ch && exoPlayer.isPlaying && playbackError == null) reopenPlaylist("shows no picture")
+                        }
+                    }
                     // Playback recovered -> clear any error. Reset the recovery budget only after a minute
                     // of steady playback: resetting on every READY let a play-freeze-reload loop run forever
                     // without ever showing the error.
@@ -547,7 +570,7 @@ fun TvPlayerScreen(
                     return
                 }
                 if (replayRef.value == null && com.fenyx.jtv.data.CustomPlaylist.isCustom(playingRef.value?.channelNumber ?: 0)) {
-                    reopenPlaylist("failed (${error.errorCodeName})")
+                    reopenPlaylist("failed (${error.errorCodeName})", gone = linkGone(error))
                     return
                 }
                 // Token/cookie expiration (often 403 Forbidden) causes a black screen.
@@ -613,6 +636,9 @@ fun TvPlayerScreen(
         retryCount.intValue = 0 // Reset retries on intentional channel/language change
         reopen.cancel()
         reopening = null
+        noPicture = null
+        picture.shown = false
+        picture.job?.cancel()
         playbackError = null
     }
     // Per zap (a new channel, replay or Go live): declared before the load effect so it is reset first.
@@ -770,8 +796,10 @@ fun TvPlayerScreen(
                     val drmSessionManager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
                         .setUuidAndExoMediaDrmProvider(androidx.media3.common.C.CLEARKEY_UUID, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
                         .build(drmCallback)
-                    DefaultMediaSourceFactory(context)
-                        .setDataSourceFactory(resolvingDataSourceFactory)
+                    val factory = if (streamData.isMpd) androidx.media3.exoplayer.dash.DashMediaSource.Factory(resolvingDataSourceFactory)
+                        .setManifestParser(com.fenyx.jtv.player.ClearKeyManifestParser(jwkJson))
+                    else DefaultMediaSourceFactory(context).setDataSourceFactory(resolvingDataSourceFactory)
+                    factory
                         .setDrmSessionManagerProvider { drmSessionManager }
                         .setLoadErrorHandlingPolicy(com.fenyx.jtv.player.JioLoadErrorHandlingPolicy())
                         .createMediaSource(mediaItemBuilder.build())
@@ -2157,7 +2185,8 @@ fun TvPlayerScreen(
             // so it is never recreated; only its box changes (layout phase). Everything else draws over it.
             VideoSurface(exoPlayer, resizeMode, Modifier.videoBox(videoMode).pipSourceRect(activity, enabled = !isTv && !inPip), currentChannel,
                 keepScreenOn = !userPaused && playbackError == null && !replayEnded,
-                keepPicture = reopening != null && reopening == playingChannel)
+                keepPicture = reopening != null && reopening == playingChannel,
+                note = noPicture?.takeIf { !mini && !inPip && playbackError == null && !isBuffering }?.let { stringResource(it) })
 
             val name = currentChannel?.name
             val buffering = isBuffering && playbackError == null
@@ -2265,7 +2294,7 @@ fun TvPlayerScreen(
 /** The video. Its own composable so overlay changes never recompose (or re-layout) the PlayerView. */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoSurface(player: ExoPlayer, resizeMode: Int, modifier: Modifier, channel: Channel? = null, keepScreenOn: Boolean = true, keepPicture: Boolean = false) {
+private fun VideoSurface(player: ExoPlayer, resizeMode: Int, modifier: Modifier, channel: Channel? = null, keepScreenOn: Boolean = true, keepPicture: Boolean = false, note: String? = null) {
     // Debuggable builds only: a "novideo" file in the app's external files dir replaces the picture with
     // a neutral placeholder, so UI screenshots for the README never contain channel video.
     val ctx0 = LocalContext.current
@@ -2336,6 +2365,7 @@ private fun VideoSurface(player: ExoPlayer, resizeMode: Int, modifier: Modifier,
                 modifier = Modifier.fillMaxSize().clipToBounds(),
             ) else androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().drawBehind { drawRect(androidx.compose.ui.graphics.Color(0xFF17171A)) })
         }
+        if (note != null) com.fenyx.jtv.ui.components.JText(note, 18.sp, color = androidx.compose.ui.graphics.Color(0xFFB8B8BD), maxLines = 3)
     }
 }
 

@@ -112,7 +112,8 @@ object CustomPlaylist {
         }
         val results = loaded.map { (p, l) -> p to l?.channels }
         byNumber.clear()
-        kinds.clear()
+        // Not on a retry's download: looking again would open a second stream on the login being retried.
+        if (!quick) kinds.clear()
         _guides.value = loaded.mapNotNull { (p, l) ->
             l?.guide?.takeIf { it.isNotEmpty() }?.let { p.id to PlaylistGuide.Source(p.id, it, p.userAgent) }
         }.toMap()
@@ -317,7 +318,10 @@ object CustomPlaylist {
             path.endsWith(".m3u8") -> 0
             path.endsWith(".ts") || path.endsWith(".mp4") -> 2
             // No extension (common in IPTV lists): look at the first bytes once.
-            else -> kinds[n] ?: withContext(Dispatchers.IO) { sniff(zc.streamUrl, headers) }.also { kinds[n] = it }
+            // Not for a provider login's link: it may allow one viewer, and the look would be that viewer.
+            // Its first try lets the player detect; only if nothing played is it looked at.
+            else -> kinds[n] ?: (if (failed || !isLoginLink(path)) withContext(Dispatchers.IO) { sniff(zc.streamUrl, headers) } else null)
+                ?.also { kinds[n] = it } ?: 2
         }
         val licHeaders = headers + licenseHeaders(zc.licenseKey)
         val lic = license(zc).let { l ->
@@ -362,21 +366,35 @@ object CustomPlaylist {
         load(context, network = true, force = setOf(id), quick = true)
     }
 
-    /** 0 = HLS, 1 = DASH, 2 = anything else (e.g. MPEG-TS) or unknown: the player detects it. */
-    private fun sniff(url: String, headers: Map<String, String>): Int = try {
+    /** Channel [n] plays: its type is right, so a later retry doesn't open its link an extra time to look. */
+    fun played(n: Int) { kinds.putIfAbsent(n, 2) }
+
+    /** An Xtream-style link, `…/user/password/123` or `…/live/user/password/123`. [url] without its query. */
+    internal fun isLoginLink(url: String): Boolean = LOGIN_LINK.matches(url)
+    private val LOGIN_LINK = Regex("https?://[^/]+/(?:live/)?[^/]+/[^/]+/\\d+", RegexOption.IGNORE_CASE)
+
+    /** What a stream's first characters say: 0 = HLS, 1 = DASH, 2 = something else (e.g. MPEG-TS); null = no stream (nothing, or a web page). */
+    internal fun kindOf(start: String): Int? {
+        val head = start.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        return when {
+            head.isEmpty() || head.startsWith("<!doctype", true) || head.startsWith("<html", true) -> null
+            head.startsWith("#EXTM3U") -> 0
+            head.startsWith("<MPD") || head.startsWith("<?xml") -> 1
+            else -> 2
+        }
+    }
+
+    /** [kindOf] the stream at [url], or null when it didn't answer: never remembered, or every later try would use the wrong type. */
+    private fun sniff(url: String, headers: Map<String, String>): Int? = try {
         val req = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
         Net.client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build().newCall(req).execute().use { res ->
-            val src = res.body?.source() ?: return 2
+            if (!res.isSuccessful) return null
+            val src = res.body?.source() ?: return null
             src.request(256)
-            val head = src.buffer.readUtf8(minOf(256L, src.buffer.size)).trimStart('﻿', ' ', '\n', '\r', '\t')
-            when {
-                head.startsWith("#EXTM3U") -> 0
-                head.startsWith("<MPD") || head.startsWith("<?xml") -> 1
-                else -> 2
-            }
+            kindOf(src.buffer.readUtf8(minOf(256L, src.buffer.size)))
         }
     } catch (e: Exception) {
-        2
+        null
     }
 
     /**
