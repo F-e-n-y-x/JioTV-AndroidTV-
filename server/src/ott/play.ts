@@ -34,7 +34,13 @@ export function itemOf(service: OttService, id: unknown): ItemRef | null {
 
 // ── Streams ──
 
-interface Playing { stream: OttStream; login: string; service: string }
+interface Playing {
+  stream: OttStream;
+  login: string;
+  service: string;
+  /** Key files named by the playlists fetched for this video, see jioKeyId. */
+  keys: Set<string>;
+}
 const streams = new Map<string, Playing>();
 export const forgetStreams = (): void => streams.clear();
 
@@ -81,7 +87,7 @@ export function streamOf(key: string, afresh = false): Promise<Playing> {
     try {
       const { login, got } = await playWith(loginsFor(service), (l) => ask(l, ref, until));
       setLastGood(id, login);
-      const playing = { stream: got, login, service: id };
+      const playing = { stream: got, login, service: id, keys: streams.get(key)?.keys ?? new Set<string>() };
       streams.delete(key);
       streams.set(key, playing);
       if (streams.size > MAX_STREAMS) streams.delete(streams.keys().next().value!);
@@ -95,8 +101,27 @@ export function streamOf(key: string, afresh = false): Promise<Playing> {
 
 // ── The proxy's side, same shape as for a channel ──
 
-/** Keys of Jio's own encrypted videos ask for the sign-in, like a licence. */
-const isJioKey = (url: string) => isTrustedJio(url) && (/\.pkey(\?|$)/i.test(url) || /aes128\.key/i.test(url) || new URL(url).hostname === "tv.media.jio.com");
+/** Host and path of a key: the query holds a token that changes. "" for anything that isn't a key file on Jio's own servers. */
+function jioKeyId(url: string): string {
+  if (!isTrustedJio(url)) return "";
+  const u = new URL(url);
+  let path = u.pathname;
+  try { path = decodeURIComponent(path); } catch { return ""; }
+  return /(\.pkey|\/aes128\.key)$/i.test(path) ? u.hostname + path : "";
+}
+
+/** Keys of Jio's own encrypted videos ask for the sign-in, like a licence: only for a key this video's own playlist named. */
+const isJioKey = (p: Playing, url: string): boolean => p.keys.has(jioKeyId(url));
+
+const MAX_KEYS = 2000;
+/** Remembers the keys an HLS playlist names. */
+function recordKeys(p: Playing, playlist: string, base: string): void {
+  for (const [, uri] of playlist.matchAll(/^#EXT-X-(?:SESSION-)?KEY:.*?\bURI="([^"]+)"/gm)) {
+    let id = "";
+    try { id = jioKeyId(new URL(uri, base).toString()); } catch { /* not an address */ }
+    if (id && p.keys.size < MAX_KEYS) p.keys.add(id);
+  }
+}
 
 /** Every hop must be allowed, and gets only what that host may see. */
 async function fetchFor(p: Playing, url: string, init: RequestInit, headers: (url: string) => Record<string, string>, hops = 3): Promise<Response> {
@@ -118,11 +143,16 @@ async function authFor(p: Playing): Promise<AuthData> {
 export async function proxyOtt(key: string, target: string, range?: string): Promise<Response> {
   const p = await streamOf(key);
   const url = mayCarryToken(target, p.stream) ? withToken(target, p.stream.token) : target;
-  const auth = isJioKey(url) ? await authFor(p) : null;
-  return fetchFor(p, url, {}, (u) => ({
-    ...(auth && isJioKey(u) ? licenseHeadersFor(u, p.stream, auth) : streamHeadersFor(u, p.stream)),
+  const auth = isJioKey(p, url) ? await authFor(p) : null;
+  const res = await fetchFor(p, url, {}, (u) => ({
+    ...(auth && isJioKey(p, u) ? licenseHeadersFor(u, p.stream, auth) : streamHeadersFor(u, p.stream)),
     ...(range ? { Range: range } : {}),
   }));
+  const isPlaylist = /\.m3u8$/i.test(new URL(target).pathname) || /mpegurl/i.test(res.headers.get("content-type") ?? "");
+  if (!res.ok || !isPlaylist) return res;
+  const text = await res.text();
+  recordKeys(p, text, target); // the route resolves the playlist's links against the same address
+  return new Response(text, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/vnd.apple.mpegurl" } });
 }
 
 export async function licenseOtt(key: string, challenge: Buffer): Promise<Buffer> {

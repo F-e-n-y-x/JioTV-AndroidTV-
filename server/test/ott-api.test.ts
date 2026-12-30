@@ -287,6 +287,40 @@ test("an access code doesn't open OTT videos; the dashboard's player gets its ow
   } finally { globalThis.fetch = real; s.disableAuth(); }
 });
 
+test("the sign-in goes only to key files the video's own playlist named", async () => {
+  await addExtra();
+  const it = await firstItem("102");
+  geturl = () => video({ bitrates: { auto: "https://jiovod.cdn.jio.com/v/a.m3u8?__hdnea__=exp=1900000000~hmac=TOKEN" } });
+  const { key } = (await req("POST", "/api/ott/services/102/play", { item: it })).body;
+  const calls: { url: string; headers: Record<string, string> }[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, headers: init.headers as Record<string, string> });
+    if (url.includes("moved.pkey")) return new Response(null, { status: 302, headers: { location: "https://tv.media.jio.com/other.pkey" } });
+    if (!new URL(url).pathname.endsWith(".m3u8")) return new Response("bytes");
+    return new Response(["#EXTM3U", '#EXT-X-KEY:METHOD=AES-128,URI="https://tv.media.jio.com/k/aes128.key?t=1"', '#EXT-X-KEY:METHOD=AES-128,URI="keys/1%202.pkey",IV=0x1',
+      '#EXT-X-KEY:METHOD=AES-128,URI="moved.pkey"', '#EXT-X-KEY:METHOD=AES-128,URI="https://tv.media.jio.com/apis/profile"', '#EXT-X-KEY:METHOD=AES-128,URI="https://evil.example/x.pkey"',
+      "#EXTINF:4,", "https://tv.media.jio.com/seg.pkey", ""].join("\n"), { headers: { "content-type": "application/vnd.apple.mpegurl" } });
+  }) as typeof fetch;
+  const ask = async (u: string) => {
+    calls.length = 0;
+    await app.inject({ url: `/api/proxy?cid=${key}&u=${encodeURIComponent(u)}` });
+    return calls.map((x) => "accesstoken" in x.headers || /SSO-|CRM-/.test(JSON.stringify(x.headers)));
+  };
+  const jioKey = "https://tv.media.jio.com/k/aes128.key";
+  try {
+    assert.deepEqual(await ask(jioKey), [false], "before any playlist named it");
+    assert.deepEqual(await ask("https://jiovod.cdn.jio.com/v/a.m3u8"), [false]);
+    for (const u of [`${jioKey}?t=1`, "https://jiovod.cdn.jio.com/v/keys/1%202.pkey"]) assert.deepEqual(await ask(u), [true], u);
+    assert.deepEqual(await ask("https://jiovod.cdn.jio.com/v/moved.pkey"), [true, false], "not on to where a redirect leads");
+    for (const u of ["https://tv.media.jio.com/apis/profile", "https://tv.media.jio.com/seg.pkey", "https://tv.media.jio.com/other.pkey", "https://tv.media.jio.com/x?u=/k/aes128.key", "https://a.jio.com/x?f=a.pkey",
+      "https://a.jio.com/k/aes128.key", "https://a.jio.com/x#a.pkey", "https://tv.media.jio.com/k/aes128.key/x"]) assert.deepEqual(await ask(u), [false], u);
+    assert.deepEqual(await ask("https://evil.example/x.pkey"), [], "never asked");
+    await play.streamOf(key, true);
+    assert.deepEqual(await ask(jioKey), [true], "still known after the link is renewed");
+  } finally { globalThis.fetch = real; }
+});
+
 test("a video's link is asked for again before it ends", async () => {
   const it = await firstItem("101");
   let n = 0;
