@@ -92,3 +92,8 @@ internal fun reopenEnded(tries: Int): Boolean = tries < 5
  * channels: some sources drop every minute (#97), and each of those drops can be recovered.
  */
 internal fun steadyMs(playlistChannel: Boolean): Long = if (playlistChannel) 15_000 else 60_000
+
+/** An error a missing internet connection can cause: it is named as that, and the channel loads again when the internet is back. */
+internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Boolean =
+    message == com.fenyx.jtv.R.string.player_err_picture_stopped || message == com.fenyx.jtv.R.string.player_err_did_not_load ||
+        message == com.fenyx.jtv.R.string.player_err_offline
