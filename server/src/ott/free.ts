@@ -16,4 +16,5 @@ export const FREE: { id: string; name: string; language: string }[] = [
   { id: "310057", name: "News18 Tamil Nadu", language: "Tamil" },
   { id: "310043", name: "World Chess Show", language: "English" },
 ];
+export const languageOf = (id: string): string | null => FREE.find((f) => f.id === id)?.language ?? null;
 export const isFree = (id: string): boolean => FREE.some((f) => f.id === id);

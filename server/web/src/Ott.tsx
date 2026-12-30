@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, type OttFilter, type OttItem, type OttPlay, type OttService, type OttState } from "./api";
 import { PlayerBox } from "./Player";
 import { dropWatched, readWatched, saveWatched, type Watched } from "./prefs";
@@ -16,7 +16,9 @@ export function loadOtt(fresh = false): Promise<OttState> {
 }
 
 type Shown = { service: OttService; item: OttItem };
-const HOME = "", LOGINS = "/logins";
+const HOME = "", LOGINS = "/logins", FREE = "free";
+/** Free services the row on Home is made of, and how many videos it has. As in the app. */
+const FREE_ON_HOME = 4, FREE_VIDEOS = 20;
 const facts = (i: OttItem) => [i.subtitle, i.year, i.duration, i.language, i.rating].filter(Boolean).join(", ");
 const watchUrl = (service: string, id: string) => `/ott/${encodeURIComponent(service)}/watch/${encodeURIComponent(id)}`;
 /** Kept so the watch page can show the title and picture without asking again. */
@@ -36,21 +38,26 @@ export function OttPage() {
   if (err) return <Problem text={`OTT didn't load. ${err}`} action="Try again" onAction={() => load(true)} />;
   if (!ott) return <Loading what="Loading OTT" />;
   if (!ott.signedIn && !ott.services.length) return <Problem text="Sign in with your Jio number to see the services in your plan." action="Sign in" onAction={() => nav("/settings/account")} />;
+  const plan = ott.services.filter((s) => !s.free), free = ott.services.filter((s) => s.free);
   const here = ott.services.find((s) => s.id === service);
+  // With nothing on the plan, Free is the whole page.
+  const onFree = free.length > 0 && !here && (service === FREE || !plan.length);
   const point = (s: Shown) => setTop((t) => t ?? s);
   return (
     <>
       {top && <OttStage {...top} />}
       <div className="sticky top-0 z-10 bg-bg gutter py-2">
-        <Words value={here ? here.id : HOME} onPick={(id) => nav(id === LOGINS ? "/settings/ott" : id ? `/ott/${encodeURIComponent(id)}` : "/ott")}
-          items={[{ id: HOME, name: "Home" }, ...ott.services.map((s) => ({ id: s.id, name: s.name })), { id: LOGINS, name: "OTT logins", pill: true }]} />
+        <Words value={onFree || here?.free ? FREE : here ? here.id : HOME} onPick={(id) => nav(id === LOGINS ? "/settings/ott" : id ? `/ott/${encodeURIComponent(id)}` : "/ott")}
+          items={[...(plan.length ? [{ id: HOME, name: "Home" }] : []), ...plan.map((s) => ({ id: s.id, name: s.name })), ...(free.length ? [{ id: FREE, name: "Free" }] : []), { id: LOGINS, name: "OTT logins", pill: true }]} />
       </div>
       {ott.error && <p className="gutter pt-2 text-warning" role="alert">{ott.error} <button className="underline" onClick={() => load(true)}>Try again</button></p>}
       <div className="gutter pt-3 pb-12">
-        {here ? <Service key={here.id} service={here} onFirst={point} />
+        {here ? <>{here.free && <h2 className="mb-4">{here.name}</h2>}<Service key={here.id} service={here} onFirst={point} /></>
+          : onFree ? <>{service === HOME && <Continue services={ott.services} />}<Free services={free} onFirst={point} onLanguage={() => setTop(null)} /></>
           : <>
               <Continue services={ott.services} />
-              {ott.services.map((s) => <Shelf key={s.id} service={s} onFirst={point} />)}
+              {plan.map((s) => <Shelf key={s.id} service={s} onFirst={point} />)}
+              {free.length > 0 && <FreeShelf services={free.slice(0, FREE_ON_HOME)} />}
               {!ott.services.length && <Problem text="Your Jio plan has no OTT service that plays here. Another Jio number may have some." action="Add a Jio number" onAction={() => nav("/settings/ott")} />}
             </>}
       </div>
@@ -115,6 +122,51 @@ function Shelf({ service, onFirst }: { service: OttService; onFirst: (s: Shown) 
               {i ? <ItemCard service={service.id} item={i} wide={wide} /> : <span className={`pic block ${wide ? "aspect-video" : "aspect-[2/3]"}`} />}
             </div>
           ))}</Row>}
+    </section>
+  );
+}
+
+/** Videos that need no plan: a row for each service, of one language or all. */
+function Free({ services, onFirst, onLanguage }: { services: OttService[]; onFirst: (s: Shown) => void; onLanguage: () => void }) {
+  const [params, setParams] = useSearchParams();
+  const languages = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const s of services) if (s.language) n.set(s.language, (n.get(s.language) ?? 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1]).map(([l]) => l);
+  }, [services]);
+  const asked = params.get("language") ?? "";
+  const language = languages.includes(asked) ? asked : "";
+  const pick = (l: string) => { if (l === language) return; onLanguage(); setParams(l ? { language: l } : {}, { replace: true }); };
+  return (
+    <>
+      <div className="mb-5"><Words value={language} onPick={pick} items={[{ id: "", name: "All", pill: true }, ...languages.map((l) => ({ id: l, name: l, pill: true }))]} /></div>
+      <div key={language}>{services.filter((s) => !language || s.language === language).map((s) => <Shelf key={s.id} service={s} onFirst={onFirst} />)}</div>
+    </>
+  );
+}
+
+/** Home's one row of free videos: the newest of a few services, one of each in turn. */
+function FreeShelf({ services }: { services: OttService[] }) {
+  const [items, setItems] = useState<Shown[] | null>(null);
+  const ids = services.map((s) => s.id).join();
+  useEffect(() => {
+    let live = true;
+    Promise.all(services.map((service) => api.ottItems(service.id).then((r) => { know(service.id, r.items); return r.items.map((item) => ({ service, item })); }, () => []))).then((rows: Shown[][]) => {
+      if (!live) return;
+      const longest = Math.max(0, ...rows.map((r) => r.length));
+      setItems(Array.from({ length: longest }, (_, n) => rows.flatMap((r) => r[n] ?? [])).flat().slice(0, FREE_VIDEOS));
+    });
+    return () => { live = false; };
+  }, [ids]);
+  if (items && !items.length) return null;
+  return (
+    <section className="mb-9">
+      <Link to={`/ott/${FREE}`} className="inline-flex items-center gap-1 mb-3 min-h-[32px] hover:underline"><h2>Free videos</h2><IconChevronRight size={20} /></Link>
+      <Row>{(items ?? Array.from({ length: 8 }, () => null)).map((i, n) => (
+        <div key={i ? i.service.id + i.item.id : n} className="shrink-0 w-[210px] sm:w-[240px]">
+          {i ? <ItemCard service={i.service.id} item={i.item} wide note={i.service.name} /> : <span className="pic block aspect-video" />}
+        </div>
+      ))}</Row>
     </section>
   );
 }

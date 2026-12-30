@@ -34,7 +34,7 @@ export interface EpgProgram {
 
 /* ── OTT ── */
 export interface OttLogin { id: string; mobile: string; main: boolean; expired: boolean; services: number }
-export interface OttService { id: string; name: string; image: string | null; free: boolean; logins: string[]; choice: string | null }
+export interface OttService { id: string; name: string; image: string | null; free: boolean; language: string | null; logins: string[]; choice: string | null }
 export interface OttState { signedIn: boolean; logins: OttLogin[]; services: OttService[]; error?: string }
 export interface OttItem {
   id: string; title: string; subtitle?: string | null; description?: string | null; image?: string | null; wide?: string | null; year?: string | null;

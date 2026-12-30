@@ -127,8 +127,9 @@ function Ott() {
   if (err) return <Problem text={err} action="Try again" onAction={() => load()} />;
   if (!ott) return <Loading />;
   const label = (l: OttLogin) => l.mobile || "Jio number";
-  const canChoose = (s: OttService) => !s.free && (s.logins.length > 1 || !!s.choice);
-  const nameOf = (s: OttService) => { const l = ott.logins.find((x) => x.id === s.choice); return s.free ? "Free" : l ? label(l) : "Automatic"; };
+  const plan = ott.services.filter((s) => !s.free), free = ott.services.length - plan.length;
+  const canChoose = (s: OttService) => s.logins.length > 1 || !!s.choice;
+  const nameOf = (s: OttService) => { const l = ott.logins.find((x) => x.id === s.choice); return l ? label(l) : "Automatic"; };
   return (
     <>
       <Text>OTT services come with Jio plans. Add another Jio number when it has services this one doesn't; each service can use its own number.</Text>
@@ -140,8 +141,9 @@ function Ott() {
       </Lines>
       {ott.error && <p className="mt-4 text-warning" role="alert">{ott.error}</p>}
       {ott.services.length > 0 && <><Head>Number for each service</Head><Lines>
-        {ott.services.map((s) => <Line key={s.id} title={s.name} value={nameOf(s)} icon={({ className }) => <Pic src={s.image} className="w-7 h-7 object-contain rounded shrink-0" fallback={<IconPlayCircle size={22} className={className} />} />}
-          more={canChoose(s)} note={!s.free && s.logins.length === 1 && ott.logins.length > 1 ? "Only one number has it" : undefined} onClick={canChoose(s) ? () => setChoose(s) : undefined} />)}
+        {plan.map((s) => <Line key={s.id} title={s.name} value={nameOf(s)} icon={({ className }) => <Pic src={s.image} className="w-7 h-7 object-contain rounded shrink-0" fallback={<IconPlayCircle size={22} className={className} />} />}
+          more={canChoose(s)} note={s.logins.length === 1 && ott.logins.length > 1 ? "Only one number has it" : undefined} onClick={canChoose(s) ? () => setChoose(s) : undefined} />)}
+        {free > 0 && <Line title="Free" icon={IconPlayCircle} note={`${free} services, with any number`} />}
       </Lines></>}
       {say}
       {adding && <Panel title="Add a Jio number" onClose={() => setAdding(false)}><Text>Jio sends a code to this number. It is only used for OTT.</Text><JioLogin send={api.ottSend} verify={api.ottVerify} action="Add" onDone={() => { setAdding(false); load(); }} /></Panel>}

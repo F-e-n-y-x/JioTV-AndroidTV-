@@ -4,7 +4,7 @@ import { needsRefresh } from "../jio/tokens";
 import type { AuthData } from "../jio/types";
 import { mainRejected, refreshNow } from "../refresh";
 import { getOttChoices, getStoredCredentials, listOttLogins, retryOttLogin, saveOttServices, type OttService } from "../store/db";
-import { FREE, isFree } from "./free";
+import { FREE, isFree, languageOf } from "./free";
 import { isTrustedJio } from "./hosts";
 import { choiceOf, loginAuth, loginsWith, MAIN, maskMobile, renewLogin } from "./logins";
 import {
@@ -204,7 +204,7 @@ export const checkServices = (id: string, refresh = false): Promise<boolean> => 
   }
 });
 
-export interface ServiceView { id: string; name: string; image: string | null; free: boolean; logins: string[]; choice: string | null }
+export interface ServiceView { id: string; name: string; image: string | null; free: boolean; language: string | null; logins: string[]; choice: string | null }
 interface Known { all: (OttService & { free: boolean })[]; main: OttService[]; error?: OttError }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -249,7 +249,7 @@ export async function overview(refresh = false) {
   const services: ServiceView[] = k.all.map((s) => {
     const id = s.ids[0];
     const any = main ? [MAIN] : logins.filter((l) => !l.expired).slice(0, 1).map((l) => l.id);
-    return { id, name: s.name, image: s.image, free: s.free, logins: s.free ? any : loginsWith(id, k.main.some((m) => hasId(m, id)), logins), choice: s.free ? null : choiceOf(id, logins, choices) };
+    return { id, name: s.name, image: s.image, free: s.free, language: s.free ? languageOf(id) : null, logins: s.free ? any : loginsWith(id, k.main.some((m) => hasId(m, id)), logins), choice: s.free ? null : choiceOf(id, logins, choices) };
   });
   return {
     signedIn: !!main || logins.length > 0,

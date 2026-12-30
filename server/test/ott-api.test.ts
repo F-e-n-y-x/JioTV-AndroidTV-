@@ -110,6 +110,7 @@ test("logins: add, list, masked numbers, choose, remove", async () => {
   ]);
   const by = (n: string) => s.services.find((x: { id: string }) => x.id === n);
   assert.deepEqual([by("101").logins, by("102").logins, by("310016").free], [["main", id], [id], true]);
+  assert.deepEqual([by("101").language, by("310016").language], [null, "Hindi"], "Free is sorted by language");
 
   assert.equal((await req("PUT", "/api/ott/services/101/login", { login: "nobody" })).status, 400);
   assert.equal((await req("PUT", "/api/ott/services/999/login", { login: id })).status, 404);
