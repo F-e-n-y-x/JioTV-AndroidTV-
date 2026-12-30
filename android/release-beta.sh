@@ -27,7 +27,7 @@ CERTS=$("$BT/apksigner" verify --print-certs "$APK")
 BADGING=$("$BT/aapt2" dump badging "$APK")
 [[ "$BADGING" == *"versionName='$VER'"* ]] || { echo "APK versionName is not $VER" >&2; exit 1; }
 
-OUT="$(mktemp -d)/JTV-$TAG.apk"
+OUT="$(mktemp -d)/JTV-v$VER.apk"
 cp "$APK" "$OUT"
 # The release page shows only this beta's notes: BETA_NOTES.md up to its "Earlier betas" part.
 NOTES="$(dirname "$OUT")/notes.md"
@@ -37,7 +37,7 @@ grep -q "^## New in" "$NOTES" || { echo "No '## New in' section in BETA_NOTES.md
 run git push origin "$BRANCH"
 run git tag "$TAG"
 run git push origin "$TAG"
-run gh release create "$TAG" "$OUT" --title "JTV $TAG" --notes-file "$NOTES" "${KIND[@]}" --target "$BRANCH"
+run gh release create "$TAG" "$OUT" --title "JTV v$VER" --notes-file "$NOTES" "${KIND[@]}" --target "$BRANCH"
 
 # One beta at a time: delete the other beta pre-releases (same rule as build-apk.yml). Stable is never touched.
 [ "${KIND[0]}" = --prerelease ] || { echo "Released $TAG"; exit 0; } # a stable release leaves the current beta alone
