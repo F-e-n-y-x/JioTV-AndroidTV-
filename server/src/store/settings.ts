@@ -114,10 +114,11 @@ export function isAuthEnabled(): boolean {
   return !!f.adminPasswordHash;
 }
 
-/** Whether the settings/admin DASHBOARD requires a login. The MASTER_KEY locks it even when the TV
+/** Whether the settings/admin DASHBOARD requires a login. Locked until first-run setup is done, so nobody uses it
+ *  before a password (or "no password") was chosen. The MASTER_KEY locks it even when the TV
  *  endpoints are open, so "not just anyone can open settings" without affecting TV access. */
 export function isDashboardLocked(): boolean {
-  return !!config.masterKey || isAuthEnabled();
+  return !isAdminConfigured() || !!config.masterKey || isAuthEnabled();
 }
 
 /** Accepts any valid credential to unlock the dashboard: the master key, the env password, or the
