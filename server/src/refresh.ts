@@ -1,4 +1,5 @@
-import { recoverSession, refreshTokens } from "./jio/tokens";
+import { needsRefresh, recoverSession, refreshTokens } from "./jio/tokens";
+import { renewDueLogins } from "./ott/logins";
 import { getStoredCredentials, updateTokens } from "./store/db";
 
 /**
@@ -9,14 +10,12 @@ import { getStoredCredentials, updateTokens } from "./store/db";
  * every TV request / channel error (several at once) eventually leaves it "refresh token not found",
  * and from then on only a new OTP sign-in helps (issue #3). So:
  *  - one refresh at a time (single-flight), shared by the scheduler, TVs and the proxy;
- *  - non-forced requests return early while the token still has > REFRESH_LEAD_MS left;
+ *  - non-forced requests return early while the token is still fresh (see needsRefresh);
  *  - after Jio REJECTS a refresh, further attempts are paused until the next sign-in.
  *
  * The short-lived per-stream `__hdnea__` token is refreshed per-playback by the proxy, not here.
  */
 const CHECK_INTERVAL_MS = 30 * 60 * 1000; // look every 30 min
-const REFRESH_LEAD_MS = 2 * 60 * 60 * 1000; // refresh when < 2 h of the 12 h token remain
-const FALLBACK_MAX_AGE_MS = 6 * 60 * 60 * 1000; // token without a readable exp: refresh every 6 h
 // Upper bound for one whole refresh (refresh + optional SSO recovery = up to ~3 Jio calls of 15 s each).
 // Every Jio call already times out on its own; this is a backstop so the single-flight lock can never
 // stay held forever and block every later refresh.
@@ -26,23 +25,6 @@ let timer: NodeJS.Timeout | null = null;
 let inflight: Promise<{ ok: boolean; error?: string }> | null = null;
 /** Jio rejected the refresh token; stop retrying until credentials change (a new sign-in). */
 let rejectedForAuthToken: string | null = null;
-
-/** `exp` (ms) of a JWT, or 0 when it can't be read. */
-export function jwtExpiryMs(token: string): number {
-  try {
-    const part = token.split(".")[1] ?? "";
-    const json = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-    return typeof json.exp === "number" ? json.exp * 1000 : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function needsRefresh(authToken: string, updatedAt: number, now: number): boolean {
-  const exp = jwtExpiryMs(authToken);
-  if (exp > 0) return exp - now < REFRESH_LEAD_MS;
-  return now - updatedAt > FALLBACK_MAX_AGE_MS;
-}
 
 /**
  * Refreshes the stored tokens if needed. `force` skips the "still fresh" check (admin button, or the
@@ -101,8 +83,12 @@ export function refreshNow(opts: { force?: boolean } = {}): Promise<{ ok: boolea
 export function startRefreshScheduler(): void {
   if (timer) return;
   // Check once shortly after boot, then every 30 min; it only calls Jio when the token is close to expiry.
-  setTimeout(() => void refreshNow(), 30_000);
-  timer = setInterval(() => void refreshNow(), CHECK_INTERVAL_MS);
+  const check = () => {
+    void refreshNow();
+    void renewDueLogins().catch((e) => console.warn("[refresh] OTT logins:", (e as Error).message));
+  };
+  setTimeout(check, 30_000);
+  timer = setInterval(check, CHECK_INTERVAL_MS);
 }
 
 export function stopRefreshScheduler(): void {
