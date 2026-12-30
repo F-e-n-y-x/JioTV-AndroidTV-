@@ -95,9 +95,10 @@ private val REOPEN_WAITS_S = longArrayOf(0, 1, 2, 3, 5, 8, 10)
  * or null to stop and show the error. [tries] and [troubleMs] (since the first of them) count from the last
  * steady playback. A server that cuts the stream often refuses new connections for several seconds, so five
  * quick tries were used up before it answered again. A channel that never [played] is most likely dead:
- * five tries, as for any other channel.
+ * five tries, as for any other channel, and only two when its server says the link is [gone].
  */
-internal fun reopenWaitMs(tries: Int, troubleMs: Long, played: Boolean): Long? = when {
+internal fun reopenWaitMs(tries: Int, troubleMs: Long, played: Boolean, gone: Boolean = false): Long? = when {
+    !played && gone && tries >= 1 -> null
     !played -> if (tries < 5) 800L * (tries + 1) else null
     troubleMs >= ReopenForMs -> null
     else -> REOPEN_WAITS_S[tries.coerceIn(0, REOPEN_WAITS_S.lastIndex)] * 1_000
@@ -125,3 +126,19 @@ internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Bool
  * [playing] and [neighbour] are channel sources ("" = JioTV).
  */
 internal fun mayOpenNeighbour(playing: String, neighbour: String): Boolean = neighbour.isEmpty() || neighbour != playing
+
+/** A playlist stream that plays this long without showing a picture is opened again. */
+internal const val NoPictureMs = 10_000L
+
+/** What to say on a black screen: [video] = the stream has a picture, [playable] = it can be shown, [locked] = its key is missing. */
+@androidx.annotation.StringRes
+internal fun noPictureNote(video: Boolean, playable: Boolean, locked: Boolean = false): Int? = when {
+    !video -> com.fenyx.jtv.R.string.player_sound_only
+    !playable && locked -> com.fenyx.jtv.R.string.player_locked
+    !playable -> com.fenyx.jtv.R.string.player_no_picture_here
+    else -> null
+}
+
+/** Did the server say this link doesn't exist (404, 410)? Refusals such as 403 can pass: another viewer, a slow login. */
+internal fun linkGone(error: Throwable?): Boolean = generateSequence(error) { it.cause }.take(8)
+    .any { (it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode in setOf(404, 410) }

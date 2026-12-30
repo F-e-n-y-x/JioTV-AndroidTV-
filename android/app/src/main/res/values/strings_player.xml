@@ -133,6 +133,10 @@
     <string name="player_err_source_down">This channel\'s source is down right now. Jio\'s own stream for it shows a different channel, so JTV won\'t play that. It comes back when the source does.</string>
     <string name="player_err_offline">This channel is offline at Jio right now.</string>
     <string name="player_err_no_internet">No internet. The channel starts again when it\'s back.</string>
+    <string name="player_sound_only">This channel has sound only.</string>
+    <string name="player_no_picture_here">This device can\'t show this channel\'s picture.</string>
+    <string name="player_locked">This channel is locked, and its playlist has no key for it.</string>
+    <string name="player_err_link_gone">This channel\'s link no longer works.</string>
     <string name="player_err_did_not_load">This channel didn\'t load.</string>
     <string name="player_open_settings">Open settings</string>
     <string name="player_go_live">Go live</string>
