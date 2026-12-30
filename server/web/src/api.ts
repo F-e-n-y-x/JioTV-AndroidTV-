@@ -71,7 +71,7 @@ export interface ProblemReport {
 
 export const api = {
   status: () => req<{ ok: boolean; hasCredentials: boolean }>("/api/status"),
-  setupState: () => req<{ needsSetup: boolean; authEnabled: boolean }>("/api/setup/state"),
+  setupState: () => req<{ needsSetup: boolean; authEnabled: boolean; codesNeeded: boolean }>("/api/setup/state"),
   setup: (body: { password?: string; disableAuth?: boolean }) =>
     req<{ ok: boolean }>("/api/setup", { method: "POST", body: JSON.stringify(body) }),
   setPassword: (password: string) => req("/api/admin/set-password", { method: "POST", body: JSON.stringify({ password }) }),

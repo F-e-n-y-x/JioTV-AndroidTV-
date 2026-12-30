@@ -92,7 +92,7 @@ export async function registerPlayRoutes(app: FastifyInstance): Promise<void> {
       const { cid, u } = req.query;
       if (!cid || !u) return reply.code(400).send({ error: "cid and u are required" });
       try {
-        const target = decodeURIComponent(u);
+        const target = u; // already decoded once by Fastify; again would change a signature's %2B
         // Don't forward Range for manifests: we buffer + rewrite the whole document, and a partial
         // (206) response would truncate it. Segments still honour Range for seeking.
         const isManifestUrl = /\.(mpd|m3u8)(\?|$)/i.test(target);

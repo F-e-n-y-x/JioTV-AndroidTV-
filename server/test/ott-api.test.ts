@@ -116,6 +116,9 @@ test("logins: add, list, masked numbers, choose, remove", async () => {
   assert.equal((await req("PUT", "/api/ott/services/310016/login", { login: id })).status, 400);
   assert.equal((await req("PUT", "/api/ott/services/101/login", { login: id })).status, 200);
   assert.equal((await req("GET", "/api/ott")).body.services[0].choice, id);
+  const { markOttLoginExpired, getOttLogin } = await import("../src/store/db");
+  markOttLoginExpired(id, getOttLogin(id)!.authToken);
+  assert.equal((await req("GET", "/api/ott")).body.services[0].choice, null, "a signed-out number isn't used, so automatic takes over");
   assert.equal((await req("DELETE", "/api/ott/logins/main")).status, 400);
   assert.equal((await req("DELETE", `/api/ott/logins/${id}`)).status, 200);
   assert.equal((await req("DELETE", `/api/ott/logins/${id}`)).status, 404);
@@ -244,6 +247,8 @@ test("a key plays through the player's routes, each host with its own headers", 
   try {
     assert.match((await proxy(info.manifestUrl)).body, /<BaseURL>https:\/\/cdn\.partner\.example\/v\/<\/BaseURL>/);
     assert.equal((await proxy("https://cdn.partner.example/v/1.m4s")).body, "bytes");
+    await proxy("https://cdn.partner.example/v/2.m4s?sig=a%2Bb%2Fc%3D&p=5%25");
+    assert.equal(calls.at(-1)!.url, "https://cdn.partner.example/v/2.m4s?sig=a%2Bb%2Fc%3D&p=5%25", "a signature arrives unchanged");
     assert.doesNotMatch(JSON.stringify(calls), /SSO-|CRM-|\.sig/);
     const before = calls.length;
     for (const u of ["https://evil.example/x", "http://cdn.partner.example/x", "http://127.0.0.1/x", "https://home.partner.example/x"]) assert.equal((await proxy(u)).statusCode, 502, u);

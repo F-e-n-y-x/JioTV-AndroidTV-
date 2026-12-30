@@ -226,7 +226,7 @@ export async function registerPlaylistRoutes(app: FastifyInstance): Promise<void
     const code = String((req.query as Record<string, unknown>).code ?? "").trim();
     if (!cid || !u) return reply.code(400).send({ error: "cid and u are required" });
     try {
-      const target = decodeURIComponent(u);
+      const target = u; // already decoded once by Fastify; again would change a signature's %2B
       const isManifestUrl = /\.(mpd|m3u8)(\?|$)/i.test(target);
       const upstream = await proxyUpstream(cid, target, isManifestUrl ? undefined : (req.headers["range"] as string | undefined));
       // Upstream bytes are served from our origin: never let a text/html answer run script here.

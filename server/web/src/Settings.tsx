@@ -93,7 +93,7 @@ function JioLogin({ send, verify, onDone, action }: { send: (m: string) => Promi
 
 function Account() {
   const [st, setSt] = useState<Awaited<ReturnType<typeof api.adminStatus>> | null>(null);
-  const [err, setErr] = useState(""); const [out, setOut] = useState(false); const [ids, setIds] = useState(false);
+  const [err, setErr] = useState(""); const [out, setOut] = useState(false); const [ids, setIds] = useState(false); const [again, setAgain] = useState(false);
   const [say, run, busy] = useSay();
   const load = () => { setErr(""); return api.adminStatus().then(setSt).catch((e) => setErr(e.message)); };
   useEffect(() => { load(); }, []);
@@ -104,13 +104,15 @@ function Account() {
     <>
       <Lines>
         <Line icon={IconPhone} title="Signed in" value={st.mobile || "Jio number"} />
-        <Line icon={IconRefresh} title="Renew the sign-in now" note={st.hasRefreshToken ? `Renewed by itself. Last: ${st.updatedAt ? new Date(st.updatedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "not yet"}` : "It can't renew itself. Sign out and in again."}
+        <Line icon={IconRefresh} title="Renew the sign-in now" note={st.hasRefreshToken ? `Renewed by itself. Last: ${st.updatedAt ? new Date(st.updatedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "not yet"}` : "It can't renew itself. Sign in again."}
           disabled={busy} onClick={() => run(async () => { await api.refresh(); await load(); }, "Renewed.")} />
+        <Line icon={IconPhone} title="Sign in again" note="When Jio has signed this number out, or to use another one" more onClick={() => setAgain(true)} />
         <Line icon={IconList} title="Account details" note="Ids to give when asking for help" more onClick={() => setIds(true)} />
         <Line icon={IconLogOut} tone="error" title="Sign out" onClick={() => setOut(true)} />
       </Lines>
       {say}
       {ids && <Panel title="Account details" onClose={() => setIds(false)}><Text>Only share these with someone you trust.</Text>{([["Subscriber", st.crmid], ["User", st.userId], ["Unique id", st.uniqueId], ["Device", st.deviceId]] as const).map(([k, v]) => <p key={k} className="mb-4"><span className="block text-sm text-muted">{k}</span><span className="break-all">{v || "None"}</span></p>)}</Panel>}
+      {again && <Panel title="Sign in to Jio" onClose={() => setAgain(false)}><Text>Your TVs keep playing until the new sign-in is done.</Text><JioLogin send={api.sendOtp} verify={api.verifyOtp} action="Sign in" onDone={() => { setAgain(false); loadOtt(true); load(); }} /></Panel>}
       {out && <Confirm title="Sign out of Jio?" text="Every TV connected to this server stops playing Jio channels until you sign in again." action="Sign out" onYes={async () => { await api.logoutJio(); loadOtt(true); await load(); }} onClose={() => setOut(false)} />}
     </>
   );
@@ -125,6 +127,7 @@ function Ott() {
   if (err) return <Problem text={err} action="Try again" onAction={() => load()} />;
   if (!ott) return <Loading />;
   const label = (l: OttLogin) => l.mobile || "Jio number";
+  const canChoose = (s: OttService) => !s.free && (s.logins.length > 1 || !!s.choice);
   const nameOf = (s: OttService) => { const l = ott.logins.find((x) => x.id === s.choice); return s.free ? "Free" : l ? label(l) : "Automatic"; };
   return (
     <>
@@ -138,7 +141,7 @@ function Ott() {
       {ott.error && <p className="mt-4 text-warning" role="alert">{ott.error}</p>}
       {ott.services.length > 0 && <><Head>Number for each service</Head><Lines>
         {ott.services.map((s) => <Line key={s.id} title={s.name} value={nameOf(s)} icon={({ className }) => <Pic src={s.image} className="w-7 h-7 object-contain rounded shrink-0" fallback={<IconPlayCircle size={22} className={className} />} />}
-          more={!s.free && s.logins.length > 1} note={!s.free && s.logins.length === 1 && ott.logins.length > 1 ? "Only one number has it" : undefined} onClick={!s.free && s.logins.length > 1 ? () => setChoose(s) : undefined} />)}
+          more={canChoose(s)} note={!s.free && s.logins.length === 1 && ott.logins.length > 1 ? "Only one number has it" : undefined} onClick={canChoose(s) ? () => setChoose(s) : undefined} />)}
       </Lines></>}
       {say}
       {adding && <Panel title="Add a Jio number" onClose={() => setAdding(false)}><Text>Jio sends a code to this number. It is only used for OTT.</Text><JioLogin send={api.ottSend} verify={api.ottVerify} action="Add" onDone={() => { setAdding(false); load(); }} /></Panel>}
@@ -192,7 +195,7 @@ function PlaylistLink() {
   useEffect(() => {
     loadChannels().then((r) => setAll(r.all)).catch(() => {});
     api.codes().then((r) => { setCodes(r.codes); setCode(r.codes[0]?.code ?? ""); }).catch(() => setCodes([]));
-    api.setupState().then((s) => setLocked(s.authEnabled)).catch(() => {});
+    api.setupState().then((s) => setLocked(s.codesNeeded)).catch(() => {});
   }, []);
   const names = (of: (c: Channel) => string) => Array.from(new Set(all.map(of))).sort().map((n) => ({ id: n, name: n }));
   const count = all.filter((c) => (!langs.size || langs.has(c.language)) && (!cats.size || cats.has(c.group))).length;
@@ -246,7 +249,7 @@ function Guide() {
       <Lines>{pick("native", "Jio's own guide", "With replays and pictures")}{pick("xmltv", "XMLTV file", "A guide link of your own")}</Lines>
       {cfg.mode === "xmltv" && (
         <form className="grid gap-4 mt-5" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.setEpgConfig("xmltv", url); await api.refreshEpg(); await load(); }, "The guide is loaded."); }}>
-          <Field label="Guide link" type="url" placeholder="https://example.com/epg.xml.gz" value={url} onChange={(e) => setUrl(e.target.value)} note={cfg.lastSync ? `${cfg.channels} channels, loaded ${new Date(cfg.lastSync).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : undefined} />
+          <Field label="Guide link" type="url" placeholder="https://example.com/epg.xml.gz" value={url} onChange={(e) => setUrl(e.target.value)} note={cfg.status.startsWith("error") ? `This guide couldn't be loaded (${cfg.status.replace(/^error: */, "")}).` : cfg.lastSync ? `${cfg.channels} channels, loaded ${new Date(cfg.lastSync).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : undefined} />
           <button className="btn btn-main justify-self-start" disabled={busy}>{busy ? "Loading…" : "Save and load"}</button>
         </form>
       )}

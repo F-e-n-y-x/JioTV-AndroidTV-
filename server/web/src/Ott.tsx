@@ -178,7 +178,7 @@ export function OttWatchPage() {
   const [play, setPlay] = useState<OttPlay | null>(null);
   const [tries, setTries] = useState(0);
   const [name, setName] = useState("");
-  const before = useMemo(() => readWatched().find((w) => w.id === item && w.service === service), [service, item]);
+  const before = useMemo(() => readWatched().find((w) => w.id === item && w.service === service), [service, item, tries]);
   const info: Partial<OttItem> = known.get(`${service}|${item}`) ?? before ?? {};
   const title = info.title ?? (play?.ok ? play.title : "");
   useEffect(() => { loadOtt().then((s) => setName(s.services.find((x) => x.id === service)?.name ?? "")).catch(() => {}); }, [service]);

@@ -34,7 +34,7 @@ test("first run: the dashboard is locked until setup, TVs are not", async (t) =>
   // "Continue without a password" opens the dashboard for good.
   const setup = await app.inject({ method: "POST", url: "/api/setup", payload: { disableAuth: true } });
   assert.equal(setup.statusCode, 200);
-  assert.deepEqual((await app.inject("/api/setup/state")).json(), { needsSetup: false, authEnabled: false });
+  assert.deepEqual((await app.inject("/api/setup/state")).json(), { needsSetup: false, authEnabled: false, codesNeeded: false });
   assert.equal(await status("/api/admin/status"), 200);
 
   // A password locks it again, except for the browser that set it.
@@ -43,4 +43,5 @@ test("first run: the dashboard is locked until setup, TVs are not", async (t) =>
   assert.equal(await status("/api/admin/status"), 401);
   assert.equal(await status("/api/admin/status", { admin_session: session.value }), 200);
   assert.equal(await status("/api/credentials"), 401);
+  assert.equal((await app.inject("/api/setup/state")).json().codesNeeded, true);
 });

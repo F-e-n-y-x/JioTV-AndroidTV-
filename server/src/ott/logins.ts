@@ -105,10 +105,10 @@ export const forgetLastGood = (service: string): void => void lastGood.delete(se
 
 const has = (l: StoredOttLogin, service: string) => l.services.some((s) => s.ids.some((i) => i.toLowerCase() === service.toLowerCase()));
 
-/** The login chosen for a service, or null for automatic. A choice of a login that is gone doesn't count. */
+/** The login chosen for a service, or null for automatic. A choice of a login that is gone, signed out or no longer has it doesn't count. */
 export function choiceOf(service: string, logins: StoredOttLogin[], choices: Record<string, string>): string | null {
   const c = choices[service.toLowerCase()];
-  return c && (c === MAIN || logins.some((l) => l.id === c)) ? c : null;
+  return c && (c === MAIN || logins.some((l) => l.id === c && !l.expired && has(l, service))) ? c : null;
 }
 export const loginsWith = (service: string, onMain: boolean, logins: StoredOttLogin[]): string[] =>
   [...(onMain ? [MAIN] : []), ...logins.filter((l) => !l.expired && has(l, service)).map((l) => l.id)];
