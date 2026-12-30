@@ -405,6 +405,14 @@
     <string name="playlist_add_desc">M3U लिंक या Xtream लॉगिन, अपने अलग सेक्शन में</string>
     <string name="playlist_web">फ़ोन या PC से जोड़ें</string>
     <string name="playlist_web_desc">रिमोट की जगह फ़ोन या कंप्यूटर पर लिंक लिखें</string>
+    <string name="settings_beta">स्टेबल या बीटा</string>
+    <string name="settings_beta_stable">स्टेबल</string>
+    <string name="settings_beta_beta">बीटा</string>
+    <string name="settings_beta_stable_option">स्टेबल (सुझाया गया)</string>
+    <string name="settings_beta_beta_option">बीटा: नए फ़ीचर पहले, गड़बड़ी हो सकती है</string>
+    <string name="settings_beta_off_desc">नए वर्ज़न पहले पाने के लिए बीटा चुनें। उनमें गड़बड़ी हो सकती है</string>
+    <string name="settings_beta_on_desc">आपको नए वर्ज़न पहले मिलते हैं। उनमें गड़बड़ी हो सकती है</string>
+    <string name="settings_beta_leaving_desc">नया स्टेबल वर्ज़न आने तक JTV इसी बीटा पर रहेगा</string>
     <string name="settings_auto_update">अपने आप अपडेट</string>
     <string name="settings_auto_update_desc">JTV से बाहर जाने पर नया वर्ज़न अपने आप इंस्टॉल हो, ताकि कोई शो बीच में न कटे। पहली बार एक बार पूछा जाएगा।</string>
     <string name="playlist_reload">प्लेलिस्ट फिर से लोड करें</string>

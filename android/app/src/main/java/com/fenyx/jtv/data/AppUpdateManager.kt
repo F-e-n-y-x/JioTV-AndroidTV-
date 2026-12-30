@@ -72,13 +72,36 @@ object AppUpdateManager {
         }
     }
 
-    suspend fun checkForUpdate(context: Context): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+    /**
+     * The version a release tag stands for, or null when it isn't an app version (`lite-v0.1.0`).
+     * Betas from 3.0 on are tagged `beta-v3.0-beta.1`: apps up to 2.0-beta.43 took the highest version of any
+     * release, and can't read that tag, so they stay on stable. See android/release-beta.sh.
+     */
+    internal fun releaseVersion(tag: String): String? =
+        Regex("(?:beta-)?[vV]?(\\d+(?:\\.\\d+)*(?:-.+)?)").matchEntire(tag.trim())?.groupValues?.get(1)
+
+    /** Beta updates until the user chooses: only for someone who already installed a beta of 3.0 or later. The 2.0 betas are the stable line. */
+    fun betaByDefault(version: String): Boolean = isPreRelease(version) && (parseVersion(version).firstOrNull() ?: 0) >= 3
+
+    /** The newest release with an APK, stable or beta. */
+    internal fun newestRelease(releases: org.json.JSONArray): JSONObject? =
+        (0 until releases.length()).map { releases.getJSONObject(it) }
+            .filter { !it.optBoolean("draft", false) && releaseVersion(it.optString("tag_name")) != null && apkAsset(it) != null }
+            .maxWithOrNull { x, y ->
+                val a = releaseVersion(x.optString("tag_name")).orEmpty(); val b = releaseVersion(y.optString("tag_name")).orEmpty()
+                when { isNewerVersion(a, b) -> 1; isNewerVersion(b, a) -> -1; else -> 0 }
+            }
+
+    private fun apkAsset(release: JSONObject): JSONObject? {
+        val assets = release.optJSONArray("assets") ?: return null
+        return (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
+    }
+
+    /** [beta]: the newest version, beta or stable. Otherwise the release marked Latest on GitHub, which is never a pre-release. */
+    suspend fun checkForUpdate(context: Context, beta: Boolean): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
-            // Stable installs only ever see /releases/latest (GitHub excludes pre-releases there), so
-            // they never move to a beta. Beta installs look at the newest releases, beta or stable.
-            val onBeta = isPreRelease(getCurrentVersionName(context))
-            val url = URL(if (onBeta) "$GITHUB_RELEASES_URL?per_page=10" else GITHUB_LATEST_RELEASE_URL)
+            val url = URL(if (beta) "$GITHUB_RELEASES_URL?per_page=30" else GITHUB_LATEST_RELEASE_URL)
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 10000
@@ -88,34 +111,14 @@ object AppUpdateManager {
 
             if (connection.responseCode in 200..299) {
                 val responseText = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = if (!onBeta) JSONObject(responseText) else {
-                    val list = org.json.JSONArray(responseText)
-                    (0 until list.length()).map { list.getJSONObject(it) }
-                        .filter { !it.optBoolean("draft", false) }
-                        .maxWithOrNull { x, y ->
-                            val a = x.optString("tag_name").removePrefix("v"); val b = y.optString("tag_name").removePrefix("v")
-                            when { isNewerVersion(a, b) -> 1; isNewerVersion(b, a) -> -1; else -> 0 }
-                        } ?: return@withContext Result.success(null)
-                }
+                val json = if (beta) newestRelease(org.json.JSONArray(responseText)) ?: return@withContext Result.success(null)
+                           else JSONObject(responseText)
                 val tagName = json.optString("tag_name", "")
-                val remoteVersionName = tagName.removePrefix("v").removePrefix("V")
+                val remoteVersionName = releaseVersion(tagName) ?: return@withContext Result.success(null)
                 val changelog = json.optString("body", "") // blank: the UI shows its own (translated) default
-
-                var apkDownloadUrl = ""
-                var apkSize = 0L
-
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.getJSONObject(i)
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkDownloadUrl = asset.optString("browser_download_url", "")
-                            apkSize = asset.optLong("size", 0L)
-                            break
-                        }
-                    }
-                }
+                val apk = apkAsset(json)
+                val apkDownloadUrl = apk?.optString("browser_download_url", "").orEmpty()
+                val apkSize = apk?.optLong("size", 0L) ?: 0L
 
                 if (apkDownloadUrl.isEmpty()) {
                     Log.w(TAG, "No APK asset found in latest release $tagName")

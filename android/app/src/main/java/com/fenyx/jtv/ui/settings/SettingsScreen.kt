@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Which second-level picker / dialog is open. */
-private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, NumberWait, EpgUrl, PlaylistReload, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
+private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, BetaUpdates, NumberWait, EpgUrl, PlaylistReload, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
 
 /**
  * Settings, v2 "Everyday": a plain two-level list. Section labels, then rows of *label + current
@@ -145,6 +145,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val showPip = !isTv && com.fenyx.jtv.ui.player.Pip.supported(context)
     val pipOnLeave by settingsManager.pipOnLeaveFlow.collectAsState(initial = true)
     val autoUpdate by settingsManager.autoUpdateFlow.collectAsState(initial = true)
+    val betaUpdates by settingsManager.betaUpdatesFlow.collectAsState(initial = false)
 
     // LAN sync ("Devices")
     val syncDevices by com.fenyx.jtv.sync.LanSync.devices.collectAsState()
@@ -431,6 +432,13 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         }) {
             if (updateAvailable) sheet = Sheet.Update else mainViewModel.checkForUpdates(manual = true)
         })
+        // Not while an update downloads: that one belongs to the current choice.
+        add(SRow.Item("betaUpdates", stringResource(R.string.settings_beta), value = stringResource(if (betaUpdates) R.string.settings_beta_beta else R.string.settings_beta_stable),
+            description = stringResource(when {
+                betaUpdates -> R.string.settings_beta_on_desc
+                AppUpdateManager.betaByDefault(versionName) -> R.string.settings_beta_leaving_desc // Android can't go back to an older version
+                else -> R.string.settings_beta_off_desc
+            })) { if (!isDownloadingUpdate) sheet = Sheet.BetaUpdates })
         if (com.fenyx.jtv.data.AutoUpdater.supported) add(SRow.Item("autoUpdate", stringResource(R.string.settings_auto_update), value = onOff(autoUpdate),
             description = stringResource(R.string.settings_auto_update_desc)) {
             val turnOn = !autoUpdate // read before saving: the state flips once it is saved
@@ -613,6 +621,11 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
             Sheet.Buffer -> PickerDialog(stringResource(R.string.settings_buffer), bufferOptions.map { it.first.toString() to it.second }, playbackBufferSec.toString(),
                 onSelect = { v -> scope.launch { settingsManager.setPlaybackBufferSec(v.toInt()) }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
+            Sheet.BetaUpdates -> PickerDialog(stringResource(R.string.settings_beta),
+                listOf("stable" to stringResource(R.string.settings_beta_stable_option), "beta" to stringResource(R.string.settings_beta_beta_option)),
+                if (betaUpdates) "beta" else "stable",
+                onSelect = { v -> mainViewModel.setBetaUpdates(v == "beta"); sheet = Sheet.None },
+                onDismiss = { sheet = Sheet.None })
             Sheet.FastZap -> PickerDialog(stringResource(R.string.settings_fast_zap), fastZapOptions, fastZapMode,
                 onSelect = { v -> scope.launch { settingsManager.setFastZapMode(v) }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
@@ -720,7 +733,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 
 private val SIMPLE_ROWS = setOf(
     "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
-    "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "autoUpdate",
+    "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "betaUpdates", "autoUpdate",
     "jiotv", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
 
