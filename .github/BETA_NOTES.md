@@ -1,8 +1,21 @@
-# JTV 2.0 beta 43
+# JTV 2.0 beta 44
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.43.apk` over your current version, and your login and favourites are kept. Beta 42 was removed/skipped, so all its fixes are included below. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.44.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-## New in beta 43 (includes all beta 42 fixes)
+## New in beta 44
+- **Choose Stable or Beta (new).** Settings → About → **Stable or beta**. Stable is what you have now. Choose Beta to get new versions early, such as the coming 3.0 with its new look. Nobody moves to 3.0 beta without choosing it.
+- **9XM and the other 9X channels should stop buffering (#84).** Jio sends these from a slower place, so in high quality the video sometimes arrived too late. JTV now keeps more video ready for them, so they play about 36 seconds behind live, and it reconnects much sooner if the video runs out.
+- **Picture size per channel (#82).** Change it while watching (Options → **Aspect**) and it is kept for that channel only. Settings → **Picture size** is the usual size for all other channels.
+- **Channels start again when the internet is back.** If the internet drops while you watch, JTV says so and plays on by itself once it returns.
+- **Playlist channels reconnect (#97).** When a playlist's server ends the stream, JTV opens it again instead of stopping.
+- **Replays play in the language you chose.** Playlist channels that freeze also recover sooner, after about 6 seconds instead of 24.
+- **Fix:** "All channels" is listed only once.
+
+---
+
+## Earlier betas
+
+### Beta 43 (includes all beta 42 fixes)
 - **JiotvPlus(CNCVerse) for all channels with latency-based primary/backup.** Every channel from `sxcce.dpdns.org/jtv.m3u` is now included: matching channels share JioTV's exact channel number and STB number (even when JioTV is turned off) and automatically pick whichever source responds faster, keeping the other as backup. Channels not in JioTV also appear right on Home. Turn it off in Settings → Playlists → **JiotvPlus(CNCVerse)**.
 - **Server switcher in player Options.** While watching any channel that has both JioTV and CNCVerse sources, open **Options → Server** to switch between **Auto (fastest)**, **JioTV**, and **JiotvPlus(CNCVerse)** without leaving playback.
 - **Zee channels play again (#92).** Zee TV HD, Zee Cinema HD, &pictures HD, Zee Bangla, Zee Tamil, Zee Marathi and more showed "offline" because one of Jio's two streams for them is down. JTV now uses the other one.
@@ -12,10 +25,6 @@
 - **User-Agent for playlists (#87).** Some providers only answer certain players. Add or edit a playlist to fill in the new, optional **User-Agent** field.
 - **More playlists play.** JTV reads more of the ways playlists write their headers, cookies and licence keys.
 - **A quick answer when a channel is down (#92).** When Jio's own server fails, JTV says the channel is offline after about 4 seconds instead of 25.
-
----
-
-## Earlier betas
 
 ### Beta 41
 - **Automatic updates (#80).** Settings → About → **Automatic updates** (Android 12 and newer, off by default). JTV downloads new versions by itself and installs them when you leave the app, so a show is never cut off. Handy on a parent's TV. The first update asks once; after that, updates are silent.
