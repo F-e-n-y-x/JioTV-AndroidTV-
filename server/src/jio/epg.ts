@@ -67,6 +67,8 @@ export async function getNativeEpg(channelId: string, opts: { fullCatchup?: bool
   const offsets = opts.fullCatchup ? FULL_CATCHUP_OFFSETS : opts.today ? [0] : DEFAULT_OFFSETS;
   const parts = await Promise.all(offsets.map((o) => fetchOffset(channelId, o)));
   const now = Date.now();
+  // Jio's days change at 5:30 in India (midnight UTC): before that, "today" is still yesterday.
+  if (opts.today && !parts[0].some((p) => p.stopMs > now)) parts.push(await fetchOffset(channelId, 1));
   const past = opts.fullCatchup ? now - 8 * 24 * 3600_000 : now - 52 * 3600_000;
   const future = now + 36 * 3600_000;
   const seen = new Set<string>();

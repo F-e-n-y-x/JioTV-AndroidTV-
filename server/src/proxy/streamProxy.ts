@@ -108,7 +108,7 @@ async function resolveOnce(key: string): Promise<CachedStream> {
 
   const { channelId, catchup, hd } = parseKey(key);
   const creds = getStoredCredentials();
-  if (!creds) throw new Error("No active login on the server — sign in on the Account page first.");
+  if (!creds) throw new Error("This server isn't signed in to Jio. Sign in under Settings, Jio account.");
   const cachedMode = catchup ? undefined : streamMode.get(channelId);
   const opts = catchup ? { catchup } : { preferDrm: hd || cachedMode === "drm" };
 

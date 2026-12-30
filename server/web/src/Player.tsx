@@ -246,7 +246,7 @@ export function PlayerBox({ cid, title, badge, startAt, onTime, onRetry }: {
   };
 
   const retry = () => { setHdFailed(null); onRetry ? onRetry() : setTries(tries + 1); };
-  const shown = controls || paused || !!error;
+  const shown = !error && (controls || paused);
   const secure = location.protocol === "https:" || location.hostname === "localhost";
   return (
     <div ref={boxRef} className="player-box relative w-full aspect-video bg-black text-white md:rounded-pic overflow-hidden"
@@ -260,9 +260,9 @@ export function PlayerBox({ cid, title, badge, startAt, onTime, onRetry }: {
       <div className="absolute inset-0 grid place-items-center pointer-events-none">
         {loading && !error && <div className="h-10 w-10 rounded-full border-2 border-white/30 border-t-white animate-spin" role="status" aria-label="Starting" />}
         {error && (
-          <div className="max-w-md p-5 text-center pointer-events-auto rounded-panel bg-black/80" role="alert">
+          <div className="max-w-md px-5 py-3 text-center pointer-events-auto text-[15px] sm:text-base" role="alert">
             <p>{error}</p>
-            {!notEntitled && !secure && !/https/.test(error) && <p className="mt-2 text-sm text-white/75">Protected channels need this page's https:// address. Settings, Security shows it.</p>}
+            {!notEntitled && !secure && !/https|Settings/.test(error) && <p className="mt-2 text-sm text-white/75">Protected channels need this page's https:// address. Settings, Security shows it.</p>}
             {!notEntitled && <button className="btn mt-4 !bg-white !text-black" onClick={retry}>Try again</button>}
           </div>
         )}

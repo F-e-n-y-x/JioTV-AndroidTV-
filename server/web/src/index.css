@@ -7,7 +7,8 @@
   html, body, #root { min-height: 100%; }
   body { font-family: "JTV Sans", system-ui, sans-serif; font-size: 16px; line-height: 1.45; color: var(--tx); background: var(--bg); -webkit-font-smoothing: antialiased; }
   * { scrollbar-width: thin; scrollbar-color: var(--s2) transparent; }
-  h1 { font-size: 28px; font-weight: 600; line-height: 1.2; }
+  h1 { font-size: 24px; font-weight: 600; line-height: 1.2; }
+  @media (min-width: 640px) { h1 { font-size: 28px; } }
   h2 { font-size: 20px; font-weight: 600; line-height: 1.3; }
   :focus:not(:focus-visible) { outline: none; }
   :focus-visible { outline: 3px solid var(--tx); outline-offset: 3px; border-radius: 12px; }

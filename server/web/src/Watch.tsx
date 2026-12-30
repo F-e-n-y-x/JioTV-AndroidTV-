@@ -68,7 +68,7 @@ export function WatchPage() {
     return () => window.clearTimeout(t);
   }, [digits, chs, open]);
 
-  const [side, setSide] = useState<"shows" | "channels">(() => (read("watchSide", "shows") === "channels" ? "channels" : "shows"));
+  const [side, setSide] = useState<"shows" | "channels">(() => (read<string>("watchSide", "shows") === "channels" ? "channels" : "shows"));
   const replay = (p: EpgProgram) => setQuery({ at: String(p.startMs) }, { replace: true });
   const goLive = () => setQuery({}, { replace: true });
   const fav = !!card && !!favs?.has(card.id);
