@@ -14,6 +14,9 @@
     <string name="player_aspect_zoom">Zoom</string>
     <string name="player_aspect_4_3">4:3</string>
     <string name="player_aspect_16_9">16:9</string>
+    <string name="player_aspect_hint">Saved for this channel only. The usual size is in Settings.</string>
+    <string name="player_aspect_use_usual">Go back to the usual size (%s)</string>
+    <string name="player_aspect_make_usual">Make this the usual size</string>
     <string name="player_voice_low">Low</string>
     <string name="player_voice_medium">Medium</string>
     <string name="player_voice_high">High</string>

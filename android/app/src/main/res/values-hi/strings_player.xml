@@ -12,6 +12,9 @@
     <string name="player_aspect_zoom">ज़ूम</string>
     <string name="player_aspect_4_3">4:3</string>
     <string name="player_aspect_16_9">16:9</string>
+    <string name="player_aspect_hint">सिर्फ़ इस चैनल के लिए सेव होता है। आम साइज़ सेटिंग्स में है।</string>
+    <string name="player_aspect_use_usual">आम साइज़ पर लौटें (%s)</string>
+    <string name="player_aspect_make_usual">इसे आम साइज़ बनाएँ</string>
     <string name="player_voice_low">थोड़ा</string>
     <string name="player_voice_medium">मध्यम</string>
     <string name="player_voice_high">ज़्यादा</string>
