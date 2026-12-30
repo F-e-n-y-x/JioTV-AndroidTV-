@@ -25,6 +25,9 @@ It also has everything in 2.0 beta 44, and more:
 - **Picture size per channel (#82).** Change it while watching (Options → **Picture size**) and it is kept for that channel only. Settings → **Picture size** is the usual size for all other channels.
 - **Channels start again when the internet is back.** If the internet drops while you watch, JTV says so and plays on by itself once it returns.
 - **Playlist channels come back (#97).** When a playlist's server cuts the stream, JTV keeps trying for about 90 seconds with the last picture on screen. It also no longer opens a second stream from the same playlist, which some providers don't allow.
+- **No more endless loading (playlists).** A channel whose link is dead now says so after a few seconds. Links without a file ending (.m3u8, .ts) are opened once instead of twice, which logins for one viewer refused.
+- **No more silent black screens (playlists).** Radio stations, locked channels and pictures your device can't show now say so on screen.
+- **More locked channels play (playlists).** Some streams don't say which key they need. If your playlist gives the key, they now play.
 - **Replays play in the language you chose.** Playlist channels that freeze also recover sooner, after about 6 seconds instead of 24.
 - **Fix:** "All channels" is listed only once.
 
