@@ -22,6 +22,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
@@ -140,33 +141,21 @@ fun SearchScreen(
         }
     }
 
-    // Voice search: the system speech recogniser, Indian English with Hindi (primary when the app is in Hindi).
-    val speakPrompt = stringResource(R.string.search_speak_prompt)
-    val voiceIntent = remember(speakPrompt) {
-        val hi = java.util.Locale.getDefault().language == "hi"
-        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, if (hi) "hi-IN" else "en-IN")
-            // RecognizerIntent.EXTRA_EXTRA_ADDITIONAL_LANGUAGES (API 33); older recognisers ignore it.
-            .putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf(if (hi) "en-IN" else "hi-IN"))
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, speakPrompt)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-    }
-    val canSpeak = remember(voiceIntent) {
-        runCatching { context.packageManager.queryIntentActivities(voiceIntent, 0).isNotEmpty() }.getOrDefault(false)
-    }
-    val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
-    ) { r ->
-        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            ?.takeIf { it.isNotBlank() }?.let { query = it }
-    }
-    fun speak() { runCatching { voiceLauncher.launch(voiceIntent) } }
-
     val opened = ott?.openedInSearch?.collectAsState()?.value
     val fieldFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    // The words appear in the field while they are spoken; then on a TV the focus goes to the first result.
+    var spoken by remember { mutableIntStateOf(0) }
+    val voiceControl = rememberVoiceControl(onStart = { keyboard?.hide(); query = "" }) { text, final -> query = text; if (final) spoken++ }
+    val voice = voiceControl.voice
+    val canSpeak = voiceControl.available
+    fun speak() = voiceControl.toggle()
+    LaunchedEffect(spoken) {
+        if (spoken == 0 || !isTv) return@LaunchedEffect
+        kotlinx.coroutines.delay(400) // the results are filtered and laid out first
+        runCatching { firstResultFocus.requestFocus() }
+    }
     // Opened by the remote's Search / mic key (from Home or the player): listen instead of typing. Keyed on
     // the request, so it also fires when the Search tab is already on screen (phone), and only once.
     val voiceReq = viewModel.voiceRequestAt.longValue
@@ -215,7 +204,14 @@ fun SearchScreen(
         Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) {
                 StageField(
-                    query, { query = it }, Modifier.focusRequester(fieldFocus), placeholder = stringResource(if (inOtt) R.string.ott_search_placeholder else R.string.search_placeholder),
+                    query, { voice.stop(); query = it }, Modifier.focusRequester(fieldFocus),
+                    placeholder = stringResource(when {
+                        voice.phase == VoicePhase.Listening -> R.string.search_speak_prompt
+                        voice.active -> R.string.search_voice_wait
+                        voice.problem != null -> voice.problem!!
+                        inOtt -> R.string.ott_search_placeholder
+                        else -> R.string.search_placeholder
+                    }),
                     // "Search" on the keyboard closes it and moves to the first result.
                     keyboard = KeyboardOptions(imeAction = ImeAction.Search),
                     actions = KeyboardActions(onSearch = {
@@ -224,12 +220,15 @@ fun SearchScreen(
                     }),
                     openKeyboard = false,
                     leading = {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = c.t2, modifier = Modifier.size(24.dp))
+                        if (voice.active) Icon(ImageVector.vectorResource(R.drawable.ic_mic), contentDescription = null, tint = c.tx,
+                            // It grows with the voice: a sign that it hears.
+                            modifier = Modifier.size(24.dp).graphicsLayer { val s = 1f + 0.35f * voice.level; scaleX = s; scaleY = s })
+                        else Icon(Icons.Default.Search, contentDescription = null, tint = c.t2, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(12.dp))
                     },
                 )
             }
-            if (canSpeak) JtvButton(stringResource(R.string.search_speak), { speak() }, icon = ImageVector.vectorResource(R.drawable.ic_mic))
+            if (canSpeak) JtvButton(stringResource(if (voice.active) R.string.search_voice_stop else R.string.search_speak), { speak() }, icon = ImageVector.vectorResource(R.drawable.ic_mic))
         }
         Spacer(Modifier.height(8.dp))
         // Every channel Jio has, only the languages chosen in Settings, or the videos of the OTT services.

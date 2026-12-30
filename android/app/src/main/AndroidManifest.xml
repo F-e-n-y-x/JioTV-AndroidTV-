@@ -20,6 +20,9 @@
          prompt on a TV remote. -->
     <!-- Android TV home screen "Watch Next" entry (data/WatchNext.kt); unused on boxes without a TV provider. -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+    <!-- Voice search in JTV's own search field; asked for when Speak is pressed the first time. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Android TV features -->
     <uses-feature
         android:name="android.software.leanback"
@@ -35,6 +38,9 @@
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 

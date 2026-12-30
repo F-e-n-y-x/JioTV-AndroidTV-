@@ -7,4 +7,9 @@
     <string name="search_show_next">%1$s, %2$s से शुरू</string>
     <string name="search_key_search">सर्च बटन</string>
     <string name="search_hint_speak">बोलें</string>
+    <string name="search_voice_stop">रोकें</string>
+    <string name="search_voice_wait">एक पल…</string>
+    <string name="search_voice_not_heard">सुनाई नहीं दिया। फिर से कोशिश के लिए बोलें दबाएँ।</string>
+    <string name="search_voice_no_internet">बोलकर खोजने के लिए इंटरनेट चाहिए।</string>
+    <string name="search_voice_not_working">इस डिवाइस पर अभी बोलकर खोजना काम नहीं कर रहा। लिखकर खोजें।</string>
 </resources>
