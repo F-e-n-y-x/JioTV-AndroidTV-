@@ -145,17 +145,26 @@ New TV access codes must be **6–12** characters; older 4–5 character codes k
 
 ## Web dashboard
 
-- **Channels** — searchable grid, category sidebar with icons, language filter, favourites (⭐, shared
-  across all TVs).
-- **Guide** — per-channel Now/Next across a category, **paginated (15/page)**, with a language filter.
-- **Watch** — embedded 16:9 player with **quality + audio-track** menus, a programme guide, and
-  **catch-up** (click a past show to replay it).
-- **Account & settings** — Jio account details + token status, browser OTP login, TV access codes,
-  **M3U playlist builder**, EPG source, HTTPS info, and password/no-password toggle.
+- **Live TV**: every channel with what's on now, by category, with favourites (⭐, shared across all TVs).
+- **Guide**: a time grid with a line at the current time, for past and coming days.
+- **OTT**: films, shows and sports from the services on your Jio plan, with search. Protected videos need
+  the HTTPS address, like protected channels.
+- **Search**: channels and OTT together.
+- **Player**: quality and audio menus, the programme list and **catch-up** (choose a past show to replay it).
+- **Settings**: the Jio account, OTT logins, TVs and access codes, the playlist link, the guide source,
+  colours and quality, password and HTTPS, and problem reports.
+
+### OTT logins
+
+The server's own Jio number is used for OTT first. Under **Settings → OTT logins** you can add more Jio
+numbers, for example a family member's with a bigger plan, and choose which one each service uses. On
+**Automatic** the server tries the others when one number's plan doesn't include a video. These are Jio
+numbers: a SonyLIV or ZEE5 account of its own can't be added. Only the dashboard plays OTT; TV access
+codes and the playlist don't open it.
 
 ## M3U playlist (external players)
 
-Build a playlist URL under **Account → M3U playlist** with filters for **language, category, max
+Build a playlist URL under **Settings → Playlist link** with filters for **language, category, max
 quality, favourites-only, EPG guide and catch-up**, then paste it into your player (or download the
 `.m3u`). The same options work directly on the API:
 
@@ -201,6 +210,11 @@ Machine/player endpoints use a **TV access code** (bearer header or `?code=`).
 | GET  | `/api/play/:id` | cookie | Manifest URL + DRM flags for the player |
 | GET  | `/api/proxy` | cookie | Manifest/segment/key proxy (token injected) |
 | POST | `/api/play/:id/license` | cookie | Widevine license proxy |
+| GET  | `/api/ott` | cookie | OTT services on the plan, and the logins |
+| POST/DELETE | `/api/ott/logins/send` · `/verify` · `/:id` | cookie | Add or remove an extra Jio number |
+| PUT  | `/api/ott/services/:id/login` | cookie | Which number a service uses |
+| GET  | `/api/ott/services/:id/items` · `/api/ott/search` | cookie | Browse and search |
+| POST | `/api/ott/services/:id/play` | cookie | Playback address for a video |
 | GET  | `/api/favorites` · `/tv/favorites` | cookie / code | Shared favourites |
 | GET  | `/api/credentials` | **code** | **TVs pull the shared AuthData here** |
 | GET  | `/playlist.m3u` | **code** | M3U playlist for external players |
@@ -211,7 +225,7 @@ Machine/player endpoints use a **TV access code** (bearer header or `?code=`).
 | POST | `/license/:id` | **code** | Widevine license proxy for external players (raw challenge in/out, 60/min) |
 | GET  | `/epg.xml` · `/epg.xml.gz` | **code** | XMLTV guide for external players (native guide streamed from `DATA_DIR/epg.xml.gz`) |
 | POST | `/api/reports` | **code** | TV app uploads a crash / ANR report (redacted again on receipt) |
-| GET/DELETE | `/api/admin/reports…` | cookie | Last 50 problem reports (also shown on the Account page) |
+| GET/DELETE | `/api/admin/reports…` | cookie | Last 50 problem reports (also under Settings, Problem reports) |
 
 ### Playlist options worth knowing
 

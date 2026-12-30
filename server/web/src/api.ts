@@ -27,7 +27,23 @@ export interface EpgProgram {
   showId?: string;
   showtime?: string;
   catchup?: boolean;
+  poster?: string;
+  episodeNum?: number;
+  rating?: string;
 }
+
+/* ── OTT ── */
+export interface OttLogin { id: string; mobile: string; main: boolean; expired: boolean; services: number }
+export interface OttService { id: string; name: string; image: string | null; free: boolean; logins: string[]; choice: string | null }
+export interface OttState { signedIn: boolean; logins: OttLogin[]; services: OttService[]; error?: string }
+export interface OttItem {
+  id: string; title: string; subtitle?: string | null; description?: string | null; image?: string | null; wide?: string | null; year?: string | null;
+  duration?: string | null; language?: string | null; genres?: string[]; rating?: string | null; type?: string | null; playable: boolean;
+}
+export interface OttFilter { name: string; values: { key: string; label: string }[] }
+export interface OttPage { items: OttItem[]; page: number; hasMore: boolean; filters: OttFilter[] }
+export type OttFound = OttItem & { service: string; serviceName: string };
+export type OttPlay = { ok: true; key: string; title: string } | { ok: false; reason: string; message: string; link?: string };
 
 export interface AccessCode {
   code: string;
@@ -55,7 +71,7 @@ export interface ProblemReport {
 
 export const api = {
   status: () => req<{ ok: boolean; hasCredentials: boolean }>("/api/status"),
-  setupState: () => req<{ needsSetup: boolean; authEnabled: boolean }>("/api/setup/state"),
+  setupState: () => req<{ needsSetup: boolean; authEnabled: boolean; codesNeeded: boolean }>("/api/setup/state"),
   setup: (body: { password?: string; disableAuth?: boolean }) =>
     req<{ ok: boolean }>("/api/setup", { method: "POST", body: JSON.stringify(body) }),
   setPassword: (password: string) => req("/api/admin/set-password", { method: "POST", body: JSON.stringify({ password }) }),
@@ -81,8 +97,18 @@ export const api = {
   logoutJio: () => req("/api/admin/logout-jio", { method: "POST", body: "{}" }),
   channels: () => req<{ channels: Channel[] }>("/api/channels"),
   playInfo: (id: string) => req<PlaybackInfo>(`/api/play/${encodeURIComponent(id)}`),
-  epg: (id: string) => req<{ programs: EpgProgram[] }>(`/api/epg/${encodeURIComponent(id)}`),
+  epg: (id: string, today = false) => req<{ programs: EpgProgram[] }>(`/api/epg/${encodeURIComponent(id)}${today ? "?today=1" : ""}`),
   favorites: () => req<{ ids: string[] }>("/api/favorites"),
   toggleFavorite: (id: string) =>
     req<{ favorited: boolean }>(`/api/favorites/${encodeURIComponent(id)}/toggle`, { method: "POST", body: "{}" }),
+
+  ott: (refresh = false) => req<OttState>(`/api/ott${refresh ? "?refresh=1" : ""}`),
+  ottSend: (mobile: string) => req("/api/ott/logins/send", { method: "POST", body: JSON.stringify({ mobile }) }),
+  ottVerify: (mobile: string, otp: string) => req<{ id: string }>("/api/ott/logins/verify", { method: "POST", body: JSON.stringify({ mobile, otp }) }),
+  ottRemove: (id: string) => req(`/api/ott/logins/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  ottChoose: (service: string, login: string | null) => req(`/api/ott/services/${encodeURIComponent(service)}/login`, { method: "PUT", body: JSON.stringify({ login }) }),
+  ottItems: (service: string, page = 0, filters: Record<string, string> = {}) =>
+    req<OttPage>(`/api/ott/services/${encodeURIComponent(service)}/items?${new URLSearchParams({ ...filters, page: String(page) })}`),
+  ottSearch: (q: string) => req<{ items: OttFound[] }>(`/api/ott/search?q=${encodeURIComponent(q)}`),
+  ottPlay: (service: string, item: string) => req<OttPlay>(`/api/ott/services/${encodeURIComponent(service)}/play`, { method: "POST", body: JSON.stringify({ item }) }),
 };

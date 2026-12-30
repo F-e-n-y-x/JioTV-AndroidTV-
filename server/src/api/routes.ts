@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { maskMobile } from "../ott/logins";
 import { sendOtp, verifyOtp } from "../jio/auth";
 import {
   getStoredCredentials, saveCredentials, clearCredentials,
   listCodes, addCode, deleteCode, hasCode,
 } from "../store/db";
 import {
-  isAdminConfigured, isDashboardLocked, verifyAdminPassword, setAdminPassword, disableAuth,
+  isAdminConfigured, isAuthEnabled, isDashboardLocked, verifyAdminPassword, setAdminPassword, disableAuth,
 } from "../store/settings";
 import { generateCode, normalizeCode, CODE_MIN, CODE_MAX } from "../util/code";
 import { hasCert, generateCert } from "../https";
@@ -47,6 +48,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     needsSetup: !isAdminConfigured(),
     // Drives whether the SPA shows the login gate — locked when a master key is set (or a password).
     authEnabled: isDashboardLocked(),
+    codesNeeded: isAuthEnabled(),
   }));
 
   // First run only. Either set a password, or choose "no password" (disableAuth) for an open LAN box.
@@ -105,7 +107,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const c = getStoredCredentials();
     return {
       loggedIn: !!c,
-      mobile: c?.mobile ?? "",
+      mobile: c?.mobile ? maskMobile(c.mobile) : "",
       updatedAt: c?.updatedAt ?? 0,
       // Non-secret account identifiers (safe to show the account owner); tokens are never exposed.
       crmid: c?.crmid ?? "",

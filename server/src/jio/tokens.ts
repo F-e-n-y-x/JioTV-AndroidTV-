@@ -2,6 +2,27 @@ import { jio } from "../config";
 import { jioRequest } from "./http";
 import type { AuthData } from "./types";
 
+const REFRESH_LEAD_MS = 2 * 60 * 60 * 1000; // refresh when < 2 h of the 12 h token remain
+const FALLBACK_MAX_AGE_MS = 6 * 60 * 60 * 1000; // token without a readable exp: refresh every 6 h
+
+/** `exp` (ms) of a JWT, or 0 when it can't be read. */
+export function jwtExpiryMs(token: string): number {
+  try {
+    const part = token.split(".")[1] ?? "";
+    const json = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+    return typeof json.exp === "number" ? json.exp * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Is it time to renew this token? */
+export function needsRefresh(authToken: string, updatedAt: number, now: number): boolean {
+  const exp = jwtExpiryMs(authToken);
+  if (exp > 0) return exp - now < REFRESH_LEAD_MS;
+  return now - updatedAt > FALLBACK_MAX_AGE_MS;
+}
+
 /**
  * Refreshes the auth/SSO tokens. Jio's refreshtoken endpoint requires the `refreshToken` (captured at
  * login — a DIFFERENT value from authToken) in the JSON body; without it Jio returns
