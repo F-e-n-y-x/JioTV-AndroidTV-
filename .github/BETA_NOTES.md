@@ -29,6 +29,7 @@ It also has everything in 2.0 beta 46, and more:
 - **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it does for Jio channels. Links that carry a login are never opened early.
 - **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
 - **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it does for Jio channels. Links that carry a login are never opened early.
+- **More kinds of playlist links play.** SmoothStreaming (`.ism`) and RTSP links now work. If a link turns out to be a different format than its name says, JTV opens it again the right way.
 - **No more endless loading (playlists).** A channel whose link is dead now says so after a few seconds. Links without a file ending (.m3u8, .ts) are opened once instead of twice, which logins for one viewer refused.
 - **No more silent black screens (playlists).** Radio stations, locked channels and pictures your device can't show now say so on screen.
 - **More locked channels play (playlists).** Some streams don't say which key they need. If your playlist gives the key, they now play.
