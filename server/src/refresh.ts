@@ -25,6 +25,8 @@ let timer: NodeJS.Timeout | null = null;
 let inflight: Promise<{ ok: boolean; error?: string }> | null = null;
 /** Jio rejected the refresh token; stop retrying until credentials change (a new sign-in). */
 let rejectedForAuthToken: string | null = null;
+/** Jio ended the server's sign-in: only a new code helps. */
+export const mainRejected = (): boolean => !!rejectedForAuthToken && getStoredCredentials()?.authToken === rejectedForAuthToken;
 
 /**
  * Refreshes the stored tokens if needed. `force` skips the "still fresh" check (admin button, or the

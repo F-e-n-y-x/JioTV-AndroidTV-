@@ -128,7 +128,7 @@ function headersIn(o: Obj, ...keys: string[]): Record<string, string> {
   return {};
 }
 
-function mayCarryToken(url: string, s: Pick<OttStream, "token" | "tokenHost">): boolean {
+export function mayCarryToken(url: string, s: Pick<OttStream, "token" | "tokenHost">): boolean {
   return !!s.token && (isTrustedJio(url) || hostOf(url) === s.tokenHost);
 }
 
@@ -144,7 +144,7 @@ export function streamHeadersFor(url: string, s: OttStream): Record<string, stri
 /** Headers for a licence or key at [url]: the login's tokens for Jio's servers, only the partner's own headers for the partner's. */
 export function licenseHeadersFor(url: string, s: OttStream, auth: AuthData): Record<string, string> {
   const own = hostOf(url) === hostOf(s.licenseUrl) ? s.licenseHeaders : {};
-  const cookie = s.token && (isTrustedJio(url) || hostOf(url) === hostOf(s.url)) && mayCarryToken(url, s) ? { Cookie: `__hdnea__=${s.token}` } : {};
+  const cookie: Record<string, string> = s.token && (isTrustedJio(url) || hostOf(url) === hostOf(s.url)) && mayCarryToken(url, s) ? { Cookie: `__hdnea__=${s.token}` } : {};
   if (!isTrustedJio(url)) return { "Content-Type": "application/octet-stream", ...own, ...cookie };
   return {
     "Content-Type": "application/octet-stream", ...own,

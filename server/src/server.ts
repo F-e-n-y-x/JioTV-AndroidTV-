@@ -8,6 +8,7 @@ import { config } from "./config";
 import { registerRoutes } from "./api/routes";
 import { registerPlayRoutes } from "./api/play";
 import { registerPlaylistRoutes } from "./api/playlist";
+import { registerOttRoutes } from "./api/ott";
 import { startRefreshScheduler, stopRefreshScheduler } from "./refresh";
 import { initExtraChannels, stopExtraChannelsScheduler } from "./jio/extraChannels";
 import { isAdminConfigured } from "./store/settings";
@@ -75,6 +76,7 @@ async function buildApp(extra?: Record<string, unknown>): Promise<FastifyInstanc
   await registerRoutes(app);
   await registerPlayRoutes(app);
   await registerPlaylistRoutes(app);
+  await registerOttRoutes(app);
 
   const webRoot = path.join(__dirname, "..", "web", "dist");
   await app.register(fastifyStatic, {

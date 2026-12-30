@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { sendOtp, verifyOtp } from "../jio/auth";
 import { needsRefresh, recoverSession, refreshTokens } from "../jio/tokens";
 import type { AuthData } from "../jio/types";
@@ -15,7 +16,9 @@ export const MAIN = "main";
 /** Jio calls, replaceable in tests. */
 export const jioLogin = { sendOtp, verifyOtp, refreshTokens, recoverSession };
 
-export const loginId = (mobile: string): string => "m" + mobile.replace(/\D/g, "").slice(-10);
+const digits = (mobile: string): string => mobile.replace(/\D/g, "").slice(-10);
+/** The login of a number, or a new id. Not made from the number: ids are in the dashboard's answers and in the request log. */
+const loginId = (mobile: string): string => listOttLogins().find((l) => digits(l.mobile) === digits(mobile))?.id ?? "m" + randomBytes(6).toString("hex");
 export const maskMobile = (mobile: string): string => "••••••" + mobile.replace(/\D/g, "").slice(-4);
 
 /** The 10 digits of an Indian mobile number, or "" when it isn't one. */
@@ -25,7 +28,7 @@ export function cleanMobile(raw: unknown): string {
 }
 export function isMainNumber(mobile: string): boolean {
   const main = getStoredCredentials()?.mobile;
-  return !!main && loginId(main) === loginId(mobile);
+  return !!main && digits(main) === digits(mobile);
 }
 
 export const keepLogin = (mobile: string, auth: AuthData, nowMs: number): string => {

@@ -4,6 +4,7 @@ import { extractHdneaToken, extractTokenExpiryEpochSec } from "../jio/hdnea";
 import { refreshNow } from "../refresh";
 import { getStoredCredentials, saveStreamMode } from "../store/db";
 import { isExtraChannel, getExtraChannel } from "../jio/extraChannels";
+import { isOttKey, licenseOtt, ottPlaybackInfo, proxyOtt } from "../ott/play";
 
 interface CachedStream {
   key: string;
@@ -270,6 +271,7 @@ export async function proxyUpstream(
   targetUrl: string,
   rangeHeader?: string
 ): Promise<Response> {
+  if (isOttKey(channelId)) return proxyOtt(channelId, targetUrl, rangeHeader);
   if (!isValidStreamKey(channelId)) throw new Error("Invalid channel id");
   const extra = isExtraChannel(channelId);
   // Third-party hosts are only for extra channels; a Jio channel's request carries the account's tokens.
@@ -301,6 +303,7 @@ export async function proxyUpstream(
 
 /** Forwards a Widevine license challenge to Jio's license server with the correct headers. */
 export async function proxyLicense(channelId: string, challenge: Buffer): Promise<Buffer> {
+  if (isOttKey(channelId)) return licenseOtt(channelId, challenge);
   const c = await getStream(channelId);
   if (!c.data.licenseUrl) throw new Error("Channel has no DRM license URL");
   // The license headers carry ssoToken/Accesstoken: only ever to a Jio host, every redirect checked.
@@ -442,6 +445,7 @@ export function rewriteMpdForPlayer(body: string, manifestUrl: string, proxyDir:
 
 /** The real manifest URL + DRM flags the web player needs to configure Shaka. `key` is the cid. */
 export async function getPlaybackInfo(key: string) {
+  if (isOttKey(key)) return ottPlaybackInfo(key);
   if (isExtraChannel(key)) {
     const ch = await getExtraChannel(key);
     if (ch) {
