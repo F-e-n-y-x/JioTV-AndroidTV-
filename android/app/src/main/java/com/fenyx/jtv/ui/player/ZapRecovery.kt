@@ -123,9 +123,9 @@ internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Bool
 /**
  * #97: may a neighbour be opened ahead while this channel plays? Not one of the same own playlist: many
  * providers allow one stream per login, and cut the channel being watched when a second one is opened.
- * [playing] and [neighbour] are channel sources ("" = JioTV).
+ * [playing] and [neighbour] are channel sources ("" = JioTV); a [public] link has no login, so no such limit.
  */
-internal fun mayOpenNeighbour(playing: String, neighbour: String): Boolean = neighbour.isEmpty() || neighbour != playing
+internal fun mayOpenNeighbour(playing: String, neighbour: String, public: Boolean = false): Boolean = public || neighbour.isEmpty() || neighbour != playing
 
 /** A playlist stream that plays this long without showing a picture is opened again. */
 internal const val NoPictureMs = 10_000L
