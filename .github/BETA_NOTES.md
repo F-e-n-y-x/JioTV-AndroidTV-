@@ -11,9 +11,9 @@
 - **Settings are easier to find.** They are grouped by what you want to do, each with an icon.
 
 It also has everything in 2.0 beta 44:
-- **Choose Stable or Beta (new).** Settings → About → **Stable or beta**. Stable is what you have now. Choose Beta to get new versions early, such as the coming 3.0 with its new look. Nobody moves to 3.0 beta without choosing it.
+- **Choose Stable or Beta.** **Settings → About → Stable or beta.** On a 3.0 beta it starts on Beta, so you get the next betas. Choose Stable to stay on this one until a newer stable version is out.
 - **9XM and the other 9X channels should stop buffering (#84).** Jio sends these from a slower place, so in high quality the video sometimes arrived too late. JTV now keeps more video ready for them, so they play about 36 seconds behind live, and it reconnects much sooner if the video runs out.
-- **Picture size per channel (#82).** Change it while watching (Options → **Aspect**) and it is kept for that channel only. Settings → **Picture size** is the usual size for all other channels.
+- **Picture size per channel (#82).** Change it while watching (Options → **Picture size**) and it is kept for that channel only. Settings → **Picture size** is the usual size for all other channels.
 - **Channels start again when the internet is back.** If the internet drops while you watch, JTV says so and plays on by itself once it returns.
 - **Playlist channels reconnect (#97).** When a playlist's server ends the stream, JTV opens it again instead of stopping.
 - **Replays play in the language you chose.** Playlist channels that freeze also recover sooner, after about 6 seconds instead of 24.
