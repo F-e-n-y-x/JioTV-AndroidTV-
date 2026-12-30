@@ -119,3 +119,10 @@ private val INTERNET_ERRORS = setOf(
     com.fenyx.jtv.R.string.player_err_ott_did_not_load, com.fenyx.jtv.R.string.player_err_ott_timeout,
 )
 internal fun endsWithInternet(@androidx.annotation.StringRes message: Int): Boolean = message in INTERNET_ERRORS
+
+/**
+ * #97: may a neighbour be opened ahead while this channel plays? Not one of the same own playlist: many
+ * providers allow one stream per login, and cut the channel being watched when a second one is opened.
+ * [playing] and [neighbour] are channel sources ("" = JioTV).
+ */
+internal fun mayOpenNeighbour(playing: String, neighbour: String): Boolean = neighbour.isEmpty() || neighbour != playing

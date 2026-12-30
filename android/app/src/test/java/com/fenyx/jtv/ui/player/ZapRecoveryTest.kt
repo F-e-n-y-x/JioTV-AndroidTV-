@@ -186,4 +186,13 @@ class ZapRecoveryTest {
         assertEquals(12_000L, stuckAfterMs(started = true, opening = true))
         assertEquals(12_000L, stuckAfterMs(started = false, opening = false))
     }
+
+    @Test
+    fun neighboursOfTheSamePlaylistAreNotOpenedAhead() {
+        assertFalse(mayOpenNeighbour("aaaa", "aaaa"))
+        assertTrue(mayOpenNeighbour("aaaa", "bbbb"))
+        assertTrue(mayOpenNeighbour("aaaa", ""))
+        assertTrue(mayOpenNeighbour("", ""))
+        assertTrue(mayOpenNeighbour("", "aaaa"))
+    }
 }
