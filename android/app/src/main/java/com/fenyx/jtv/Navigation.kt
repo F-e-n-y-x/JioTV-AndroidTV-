@@ -46,6 +46,8 @@ import com.fenyx.jtv.ui.login.LoginScreen
 import com.fenyx.jtv.ui.main.MainScreen
 import com.fenyx.jtv.ui.main.MainViewModel
 import com.fenyx.jtv.ui.main.PhoneTab
+import com.fenyx.jtv.ui.main.groupsOf
+import com.fenyx.jtv.ui.main.ofSource
 import com.fenyx.jtv.ui.settings.SettingsScreen
 import com.fenyx.jtv.ui.player.TvPlayerScreen
 import kotlinx.coroutines.flow.collectLatest
@@ -568,30 +570,29 @@ private fun PlayerForChannel(
     // the category list follow the user's own favorites order. The order is snapshotted
     // per channel-list change (NOT keyed on favorites): toggling a favorite mid-playback
     // would otherwise reshuffle the zapping list under the current index and jump channels.
-    val channels = remember(group, allChannels) {
+    val whole = remember(group, allChannels) {
         if (group != null) mainViewModel.getChannelsByGroup(group)
         else allChannels
     }
+    // [channelIndex] counts in the whole list; what the player then offers is the channel's own source only
+    // (JioTV with JiotvPlus, or that playlist). Kept while this channel's player is open: the lists can change.
+    val opened = remember(channelIndex, group, openToken) { arrayOfNulls<com.fenyx.jtv.data.Channel>(1) }
+    val target = (if (group == MainViewModel.GROUP_FAVORITES || group == MainViewModel.GROUP_ALL_GLOBAL) whole else allChannels).getOrNull(channelIndex)
+    if (opened[0] == null) opened[0] = target
+    val source = opened[0]?.source
+    val channels = remember(whole, source) { whole.ofSource(source) }
     val catPrefs by mainViewModel.categoryPrefs.collectAsState()
-    val playerGroups = remember(groups, allChannels, catPrefs) {
-        val base = if (mainViewModel.favoriteOrder.value.isEmpty()) groups else listOf(MainViewModel.GROUP_FAVORITES) + groups
+    val playerGroups = remember(groups, allChannels, catPrefs, source) {
+        val own = groupsOf(source, groups)
+        val base = if (mainViewModel.favoriteOrder.value.isEmpty()) own else listOf(MainViewModel.GROUP_FAVORITES) + own
         catPrefs.arrange(base, MainViewModel.GROUP_ALL)
     }
-    val allChannelsByGroup = remember(playerGroups, allChannels) {
-        playerGroups.associateWith { g -> mainViewModel.getChannelsByGroup(g) }
+    val allChannelsByGroup = remember(playerGroups, allChannels, source) {
+        playerGroups.associateWith { g -> mainViewModel.getChannelsByGroup(g).ofSource(source) }
     }
-    val filteredIndex = remember(channels, allChannels, channelIndex, group) {
-        if (group == MainViewModel.GROUP_FAVORITES || group == MainViewModel.GROUP_ALL_GLOBAL) {
-            channelIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
-        } else {
-            val targetChannel = allChannels.getOrNull(channelIndex)
-            if (targetChannel != null) {
-                val idx = channels.indexOf(targetChannel)
-                if (idx >= 0) idx else channelIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
-            } else {
-                channelIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
-            }
-        }
+    val openedId = opened[0]?.id
+    val filteredIndex = remember(channels, openedId) {
+        channels.indexOfFirst { it.id == openedId }.takeIf { it >= 0 } ?: channelIndex.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
     }
     val variantsFor = remember(mainViewModel) { { id: String -> mainViewModel.variantsFor(id) } }
 
@@ -604,6 +605,7 @@ private fun PlayerForChannel(
         onSettings = onSettings,
         variantsFor = variantsFor,
         initialGroup = group,
+        source = source,
         modifier = modifier,
         mini = mini,
         onMinimize = onMinimize,

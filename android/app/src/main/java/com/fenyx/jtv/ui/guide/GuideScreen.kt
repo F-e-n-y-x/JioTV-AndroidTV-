@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -95,6 +96,7 @@ import com.fenyx.jtv.ui.components.formatTime
 import com.fenyx.jtv.ui.components.numberStyle
 import com.fenyx.jtv.ui.components.rememberMinuteClock
 import com.fenyx.jtv.ui.components.textStyle
+import com.fenyx.jtv.ui.main.ofSource
 import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -158,23 +160,35 @@ fun GuideScreen(
     var category by rememberSaveable { mutableStateOf(MainViewModel.GROUP_ALL) }
     val catPrefs by viewModel.categoryPrefs.collectAsState()
     val playlistGuides by com.fenyx.jtv.data.CustomPlaylist.guides.collectAsState()
-    val categories = remember(groups, favoriteOrder.isEmpty(), catPrefs, playlistGuides.keys) {
+    // Sources, as on Live TV: JioTV, then own playlists; a playlist only when it has a guide of its own (#82).
+    val playlists by settings.playlistsFlow.collectAsState(initial = emptyList())
+    val homeSource by viewModel.pickedSource.collectAsState()
+    val jioOn by settings.jioEnabledFlow.collectAsState(initial = true)
+    val jioName = stringResource(if (jioOn) R.string.playlist_jiotv else R.string.playlist_jiotvplus)
+    val sources = remember(groups, playlists, playlistGuides.keys, jioName) {
+        com.fenyx.jtv.ui.main.homeSources(groups, playlists).filter { it.isEmpty() || it in playlistGuides }
+            .map { id -> id to (playlists.firstOrNull { it.id == id }?.name ?: jioName) }
+    }
+    val source = com.fenyx.jtv.ui.main.shownSource(homeSource, MainViewModel.GROUP_ALL, sources.map { it.first })
+    val categories = remember(groups, favoriteOrder, allChannels, catPrefs, source) {
+        val own = com.fenyx.jtv.ui.main.groupsOf(source, groups)
+        val here = allChannels.ofSource(source)
         buildList {
             add(MainViewModel.GROUP_ALL)
             // Only the channels Jio lets you replay (about 6 in 10), so they're easy to find.
-            if (groups.any { !com.fenyx.jtv.data.CustomPlaylist.isPlaylistGroup(it) }) add(GROUP_REPLAY)
-            if (favoriteOrder.isNotEmpty()) add(MainViewModel.GROUP_FAVORITES)
-            // An own playlist's categories only when it has a guide of its own (#82).
-            addAll(groups.filter { g -> com.fenyx.jtv.data.CustomPlaylist.playlistOfGroup(g)?.let { it in playlistGuides } ?: true })
+            if (here.any { it.isCatchup }) add(GROUP_REPLAY)
+            val favs = favoriteOrder.toHashSet()
+            if (here.any { it.id in favs }) add(MainViewModel.GROUP_FAVORITES)
+            addAll(own.filter { g -> g != MainViewModel.GROUP_HD || here.any { com.fenyx.jtv.ui.main.isHdName(it.name) } })
         }.let { catPrefs.arrange(it, MainViewModel.GROUP_ALL) }
     }
     LaunchedEffect(categories) { if (category !in categories) category = MainViewModel.GROUP_ALL }
-    val channels = remember(category, allChannels, favoriteOrder, playlistGuides.keys) {
-        if (category == GROUP_REPLAY) viewModel.getChannelsByGroup(MainViewModel.GROUP_ALL).filter { it.isCatchup }.distinctBy { it.id }
-        else viewModel.getChannelsByGroup(category).filter { it.source.isEmpty() || it.source in playlistGuides }.distinctBy { it.id }
+    val channels = remember(category, allChannels, favoriteOrder, source) {
+        if (category == GROUP_REPLAY) viewModel.getChannelsByGroup(MainViewModel.GROUP_ALL).ofSource(source).filter { it.isCatchup }.distinctBy { it.id }
+        else viewModel.getChannelsByGroup(category).ofSource(source).distinctBy { it.id }
     }
     val playGroup = category.takeIf { it != MainViewModel.GROUP_ALL && it != GROUP_REPLAY }
-    val indexOf = { id: String -> com.fenyx.jtv.ui.main.playIndex(id, playGroup, channels, allChannels) }
+    val indexOf = { id: String -> com.fenyx.jtv.ui.main.playIndex(id, playGroup, viewModel.getChannelsByGroup(playGroup), allChannels) }
     val maxBack = remember(channels) { if (channels.any { it.isCatchup }) Catchup.WINDOW_MS else MAX_BACK }
     // "Replay earlier shows" from a channel's options: open on that channel (see below).
     val focusChannelId by viewModel.guideFocusChannel.collectAsState()
@@ -232,6 +246,16 @@ fun GuideScreen(
         Spacer(Modifier.height(if (isTv) 10.dp else 8.dp))
         CategoryChips(
             categories = categories,
+            sources = sources.takeIf { it.size > 1 }.orEmpty(),
+            source = source,
+            onSource = {
+                if (it != source) {
+                    viewModel.pickSource(it)
+                    category = MainViewModel.GROUP_ALL
+                    focusRow = 0
+                    scope.launch { listState.scrollToItem(0) }
+                }
+            },
             selected = category,
             onSelect = {
                 if (it != category) {
@@ -629,6 +653,9 @@ private fun GuideOff(onTurnOn: () -> Unit, onOpenSettings: () -> Unit) {
 @Composable
 private fun CategoryChips(
     categories: List<String>,
+    sources: List<Pair<String, String>>,
+    source: String,
+    onSource: (String) -> Unit,
     selected: String,
     onSelect: (String) -> Unit,
     selectedFocus: FocusRequester,
@@ -643,30 +670,37 @@ private fun CategoryChips(
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        sources.forEach { (id, name) ->
+            Chip(name, id == source, { onSource(id) }, Modifier.focusProperties { down = downTarget }.border(1.dp, if (id == source) c.t2 else c.line, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)))
+        }
         categories.forEach { cat ->
             val isSel = cat == selected
-            JtvClickable(
-                onClick = { onSelect(cat) },
-                modifier = Modifier
-                    .heightIn(min = if (isTv) 40.dp else 56.dp)
-                    .then(if (isSel) Modifier.focusRequester(selectedFocus) else Modifier)
-                    .focusProperties { down = downTarget },
-                container = if (isSel) c.s2 else androidx.compose.ui.graphics.Color.Transparent,
-                focusedScale = 1.03f,
-            ) { focused ->
-                Text(
-                    categoryLabel(cat),
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 14.dp, vertical = 6.dp),
-                    style = textStyle(16.sp, if (isSel) FontWeight.SemiBold else FontWeight.Normal),
-                    color = when {
-                        focused -> c.invTx
-                        isSel -> c.tx
-                        else -> c.t2
-                    },
-                    maxLines = 1,
-                )
-            }
+            Chip(categoryLabel(cat), isSel, { onSelect(cat) },
+                Modifier.then(if (isSel) Modifier.focusRequester(selectedFocus) else Modifier).focusProperties { down = downTarget })
         }
+    }
+}
+
+@Composable
+private fun Chip(label: String, current: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val c = Jtv.colors
+    JtvClickable(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = if (Jtv.isTv) 40.dp else 56.dp),
+        container = if (current) c.s2 else androidx.compose.ui.graphics.Color.Transparent,
+        focusedScale = 1.03f,
+    ) { focused ->
+        Text(
+            label,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 14.dp, vertical = 6.dp),
+            style = textStyle(16.sp, if (current) FontWeight.SemiBold else FontWeight.Normal),
+            color = when {
+                focused -> c.invTx
+                current -> c.tx
+                else -> c.t2
+            },
+            maxLines = 1,
+        )
     }
 }
 

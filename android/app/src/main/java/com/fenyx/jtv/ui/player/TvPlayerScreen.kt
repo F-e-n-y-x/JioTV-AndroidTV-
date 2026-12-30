@@ -70,6 +70,7 @@ import com.fenyx.jtv.theme.Jtv
 import com.fenyx.jtv.theme.JtvDarkOnly
 import com.fenyx.jtv.theme.LocalJtvColors
 import com.fenyx.jtv.ui.main.MainViewModel
+import com.fenyx.jtv.ui.main.ofSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -99,6 +100,8 @@ fun TvPlayerScreen(
     onSettings: () -> Unit = {},
     variantsFor: (String) -> List<com.fenyx.jtv.data.ChannelLanguage.Variant> = { emptyList() },
     initialGroup: String? = null,
+    /** The only source whose channels are offered here ("" = JioTV, else a playlist's id); null = any. */
+    source: String? = null,
     modifier: Modifier = Modifier,
     /** Phone/tablet: drawn as the in-app mini player (bar / card). Overlays, keys and focus are off. */
     mini: Boolean = false,
@@ -142,9 +145,9 @@ fun TvPlayerScreen(
     fun resolveGroup(g: String?): List<Channel> = when {
         g == null -> channels
         g == initialGroup -> allChannelsByGroup[g] ?: channels
-        else -> allChannelsByGroup[g] ?: vm?.getChannelsByGroup(g) ?: emptyList()
+        else -> allChannelsByGroup[g] ?: vm?.getChannelsByGroup(g)?.ofSource(source) ?: emptyList()
     }
-    val currentChannels = remember(currentGroup, allChannelsByGroup, channels) { resolveGroup(currentGroup) }
+    val currentChannels = remember(currentGroup, allChannelsByGroup, channels, source) { resolveGroup(currentGroup) }
     // The list can change under the saved index (a favourite removed, a language hidden, a refresh):
     // stay on the channel being watched; the old index is kept only when that channel is gone.
     var playingId by rememberSaveable { mutableStateOf<String?>(null) }

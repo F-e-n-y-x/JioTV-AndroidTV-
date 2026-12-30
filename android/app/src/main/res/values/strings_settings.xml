@@ -398,6 +398,7 @@
     <string name="playlist_jiotv">JioTV</string>
     <string name="playlist_jiotv_on_desc">Jio channels, guide and replays. Turn off to use only your own playlists</string>
     <string name="playlist_jiotv_off_desc">Off. Turn on to sign in and add the Jio channels; your playlists stay</string>
+    <string name="playlist_jiotvplus">JiotvPlus</string>
     <string name="playlist_off">Off</string>
     <string name="playlist_needs_password">Password needed</string>
     <string name="playlist_failed_short">Couldn\'t load</string>
