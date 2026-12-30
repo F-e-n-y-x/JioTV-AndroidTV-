@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { getChannels, type Channel } from "../jio/channels";
 import { getNativeEpg } from "../jio/epg";
-import { getPlaybackInfo, proxyUpstream, proxyLicense, rewriteManifest, rewriteMpdForPlayer, manifestDir } from "../proxy/streamProxy";
+import { KeyRefused, getPlaybackInfo, proxyUpstream, proxyLicense, rewriteManifest, rewriteMpdForPlayer, manifestDir } from "../proxy/streamProxy";
 import { isExtraChannel, getExtraChannelSync, getExtraChannel } from "../jio/extraChannels";
 import { getFavorites, hasCode, getDrmOnlyChannelIds, getStreamMode } from "../store/db";
 import { filterPlaylistChannels, needsWidevine } from "./playlistFilter";
@@ -32,6 +32,9 @@ function codeValid(raw: string): boolean {
   const env = envServerToken();
   return (!!env && code === env) || hasCode(code) || hasCode(code.toUpperCase());
 }
+
+/** 404 for a key these routes don't serve (OTT videos are for the dashboard only), else Jio's side failed. */
+const statusOf = (err: unknown): number => (err instanceof KeyRefused ? err.statusCode : 502);
 
 function requireCode(req: FastifyRequest, reply: FastifyReply, done: () => void) {
   if (!codeOk(req)) {
@@ -213,7 +216,7 @@ export async function registerPlaylistRoutes(app: FastifyInstance): Promise<void
       reply.header("content-type", "application/vnd.apple.mpegurl");
       return reply.send(rewritten);
     } catch (err) {
-      return reply.code(502).send(`# ${(err as Error).message}`);
+      return reply.code(statusOf(err)).send(`# ${(err as Error).message}`);
     }
   });
 
@@ -223,7 +226,7 @@ export async function registerPlaylistRoutes(app: FastifyInstance): Promise<void
     const code = String((req.query as Record<string, unknown>).code ?? "").trim();
     if (!cid || !u) return reply.code(400).send({ error: "cid and u are required" });
     try {
-      const target = decodeURIComponent(u);
+      const target = u; // already decoded once by Fastify; again would change a signature's %2B
       const isManifestUrl = /\.(mpd|m3u8)(\?|$)/i.test(target);
       const upstream = await proxyUpstream(cid, target, isManifestUrl ? undefined : (req.headers["range"] as string | undefined));
       // Upstream bytes are served from our origin: never let a text/html answer run script here.
@@ -247,7 +250,7 @@ export async function registerPlaylistRoutes(app: FastifyInstance): Promise<void
 
       return pipeUpstream(reply, upstream);
     } catch (err) {
-      return reply.code(502).send({ error: (err as Error).message });
+      return reply.code(statusOf(err)).send({ error: (err as Error).message });
     }
   });
 
@@ -271,7 +274,7 @@ export async function registerPlaylistRoutes(app: FastifyInstance): Promise<void
       reply.header("content-security-policy", "sandbox");
       return pipeUpstream(reply, upstream);
     } catch (err) {
-      return reply.code(502).send({ error: (err as Error).message });
+      return reply.code(statusOf(err)).send({ error: (err as Error).message });
     }
   });
 
@@ -288,10 +291,11 @@ export async function registerPlaylistRoutes(app: FastifyInstance): Promise<void
       }
       if (isExtraChannel(req.params.key)) return reply.code(404).send({ error: "Not a Jio DRM channel" });
       try {
+        const license = await proxyLicense(req.params.key, challenge);
         reply.header("content-type", "application/octet-stream");
-        return reply.send(await proxyLicense(req.params.key, challenge));
+        return reply.send(license);
       } catch (err) {
-        return reply.code(502).send({ error: (err as Error).message });
+        return reply.code(statusOf(err)).send({ error: (err as Error).message });
       }
     }
   );

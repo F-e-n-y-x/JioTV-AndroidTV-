@@ -59,30 +59,16 @@ export const IconList = ({ className, size }: P) => (
   <svg {...base(size)} className={className}><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
 );
 
-/* category icons */
-const News = (p: P) => <svg {...base(p.size)} className={p.className}><path d="M4 4h13v16H6a2 2 0 0 1-2-2V4z" /><path d="M17 8h3v10a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h5" /></svg>;
-const Film = (p: P) => <svg {...base(p.size)} className={p.className}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" /></svg>;
-const Music = (p: P) => <svg {...base(p.size)} className={p.className}><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>;
-const Sports = (p: P) => <svg {...base(p.size)} className={p.className}><circle cx="12" cy="12" r="9" /><path d="M12 3v18M3 12h18M6 6l12 12M18 6 6 18" /></svg>;
-const Kids = (p: P) => <svg {...base(p.size)} className={p.className}><circle cx="12" cy="10" r="7" /><path d="M9 9h.01M15 9h.01M9 13a4 4 0 0 0 6 0M12 17v4" /></svg>;
-const Sparkle = (p: P) => <svg {...base(p.size)} className={p.className}><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5z" /></svg>;
-const Book = (p: P) => <svg {...base(p.size)} className={p.className}><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19a2 2 0 0 0 2 2h13" /></svg>;
-const Bag = (p: P) => <svg {...base(p.size)} className={p.className}><path d="M6 7h12l1 13H5L6 7z" /><path d="M9 7a3 3 0 0 1 6 0" /></svg>;
-const Business = (p: P) => <svg {...base(p.size)} className={p.className}><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>;
-const Heart = (p: P) => <svg {...base(p.size)} className={p.className}><path d="M20.8 5.6a5 5 0 0 0-7.1 0L12 7.3l-1.7-1.7a5 5 0 1 0-7.1 7.1L12 21l8.8-8.3a5 5 0 0 0 0-7.1z" /></svg>;
-const Globe = (p: P) => <svg {...base(p.size)} className={p.className}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></svg>;
-
-/** Returns an icon component for a category name (keyword match). */
-export function categoryIcon(name: string): (p: P) => JSX.Element {
-  const n = name.toLowerCase();
-  if (n.includes("news") || n.includes("business")) return n.includes("business") ? Business : News;
-  if (n.includes("sport")) return Sports;
-  if (n.includes("movie") || n.includes("film") || n.includes("cinema")) return Film;
-  if (n.includes("music")) return Music;
-  if (n.includes("kid") || n.includes("child")) return Kids;
-  if (n.includes("entertain")) return Sparkle;
-  if (n.includes("educat") || n.includes("knowledge") || n.includes("info")) return Book;
-  if (n.includes("shop")) return Bag;
-  if (n.includes("devot") || n.includes("spiritual") || n.includes("lifestyle")) return Heart;
-  return Globe;
-}
+const icon = (d: string) => ({ className, size }: P) => <svg {...base(size)} className={className} aria-hidden="true"><path d={d} /></svg>;
+export const IconChevronRight = icon("m9 6 6 6-6 6");
+export const IconBack = icon("M19 12H5M12 19l-7-7 7-7");
+export const IconPlayCircle = icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8.5v7l5.5-3.5z");
+export const IconSettings = icon("M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4");
+export const IconPhone = icon("M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2");
+export const IconLock = icon("M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM8 11V7a4 4 0 0 1 8 0v4");
+export const IconPalette = icon("M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2 0-1.5-1-1.5-1-3 0-1 1-2 2-2h2a4 4 0 0 0 4-4c0-4-4-7-9-7zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01");
+export const IconAlert = icon("M12 3 2 20h20L12 3zM12 10v4M12 17h.01");
+export const IconLink = icon("M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1");
+export const IconLanguage = icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18");
+export const IconQuality = icon("M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM7 9v6M11 9v6M7 12h4M14 9v6h1.5a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2z");
+export const IconClock = icon("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2");
