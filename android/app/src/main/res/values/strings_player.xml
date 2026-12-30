@@ -133,6 +133,7 @@
     <string name="player_err_all_refused_server">Jio is refusing every channel from the JTV server. Check the Jio number has an active plan with JioTV, the server is on an Indian network without a VPN, or sign in to Jio again on the server.</string>
     <string name="player_err_source_down">This channel\'s source is down right now. Jio\'s own stream for it shows a different channel, so JTV won\'t play that. It comes back when the source does.</string>
     <string name="player_err_offline">This channel is offline at Jio right now.</string>
+    <string name="player_err_no_internet">No internet. The channel starts again when it\'s back.</string>
     <string name="player_err_did_not_load">This channel didn\'t load.</string>
     <string name="player_err_ott_subscription_denied">The plan of this login doesn\'t include this title. You can add another Jio number under OTT logins.</string>
     <string name="player_err_ott_content_unavailable">This title is currently unavailable.</string>
