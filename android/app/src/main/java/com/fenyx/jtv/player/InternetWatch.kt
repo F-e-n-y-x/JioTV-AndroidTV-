@@ -41,6 +41,12 @@ internal fun internetUsable(context: Context): Flow<Boolean> = callbackFlow {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             state.network(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)); trySend(state.usable)
         }
+        // Before Android 8 a new network's capabilities are not always reported on their own.
+        override fun onAvailable(network: Network) {
+            if (android.os.Build.VERSION.SDK_INT >= 26) return
+            state.network(runCatching { cm.getNetworkCapabilities(network) }.getOrNull()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+            trySend(state.usable)
+        }
         override fun onLost(network: Network) { state.lost(); trySend(state.usable) }
         // Android 10+: a data saver or firewall holds the app back.
         override fun onBlockedStatusChanged(network: Network, blocked: Boolean) { state.blocked(blocked); trySend(state.usable) }
