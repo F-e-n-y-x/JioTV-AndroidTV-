@@ -2376,6 +2376,8 @@ object OttRepository {
                 host = outcome.host,
                 hasNativeDeepLink = outcome.hasNativeDeepLink,
                 message = outcome.message,
+                nativeDeepLinkUrl = outcome.nativeDeepLinkUrl,
+                deepLinkUrl = outcome.deepLinkUrl,
             )
         )
         is OttPlaybackResolution.EntitlementDenied -> OttResult.Failure(
@@ -2514,11 +2516,17 @@ object OttRepository {
         val primaryDeepLink = firstNonBlank(nativeDeepLinkRaw, deepLinkRaw)
         if (primaryDeepLink != null) {
             val (scheme, host) = extractSafeSchemeAndHost(primaryDeepLink)
+            // Jio uses algorithm 10 for ZEE5. Other partner errors keep no launch URI.
+            val zee5 = root.optIntVal("algoNumber") == 10
+            val safeNative = nativeDeepLinkRaw?.trim()?.takeIf { zee5 && isValidZee5DeepLink(it) }
+            val safeDeep = deepLinkRaw?.trim()?.takeIf { zee5 && isValidZee5DeepLink(it) }
             return OttPlaybackResolution.PartnerDeepLink(
                 scheme = scheme,
                 host = host,
                 hasNativeDeepLink = !nativeDeepLinkRaw.isNullOrBlank(),
                 message = "This title requires its official partner app",
+                nativeDeepLinkUrl = safeNative,
+                deepLinkUrl = safeDeep,
             )
         }
 
@@ -2535,6 +2543,18 @@ object OttRepository {
         auth: JioApiClient.AuthData,
         isVod: Boolean,
     ): OttResult<OttPlaybackResult> = outcomeToResult(parsePlaybackOutcome(rawJson, auth, isVod))
+
+    internal fun isValidZee5DeepLink(rawUrl: String?): Boolean {
+        val trimmed = rawUrl?.trim().takeIf { !it.isNullOrEmpty() } ?: return false
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase()?.trimEnd('.')
+        return when (scheme) {
+            "zee5" -> host.isNullOrBlank() || host == "www.zee5.com" || host == "zee5.com"
+            "https", "http" -> host == "www.zee5.com" || host == "zee5.com" || host == "zee5.onelink.me"
+            else -> false
+        }
+    }
 
     internal fun isTrustedJioCredentialHost(rawUrl: String): Boolean {
         val uri = runCatching { java.net.URI(rawUrl.trim()) }.getOrNull() ?: return false

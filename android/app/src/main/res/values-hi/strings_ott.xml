@@ -81,4 +81,8 @@
     <string name="ott_logins_again">फिर से साइन इन करें</string>
     <string name="ott_logins_remove">यह नंबर हटाएँ</string>
     <string name="ott_logins_note">नंबर सिर्फ़ इसी डिवाइस पर रहते हैं।</string>
+    <string name="ott_zee5_play">ZEE5 में चलाएँ</string>
+    <string name="ott_zee5_intro">यह वीडियो ZEE5 में खुलेगा। अगर ऐप इंस्टॉल नहीं है, तो Play Store पर उसका पेज खुलेगा।</string>
+    <string name="ott_zee5_unavailable">यह वीडियो ZEE5 में नहीं खुल सका।</string>
+    <string name="ott_zee5_store_error">Play Store नहीं खुल सका। अपने डिवाइस पर ZEE5 खोजें।</string>
 </resources>

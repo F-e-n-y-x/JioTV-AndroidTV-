@@ -81,4 +81,8 @@
     <string name="ott_logins_again">Sign in again</string>
     <string name="ott_logins_remove">Remove this number</string>
     <string name="ott_logins_note">Numbers are kept on this device only.</string>
+    <string name="ott_zee5_play">Play in ZEE5</string>
+    <string name="ott_zee5_intro">This title opens in ZEE5. If you don’t have the app, we’ll open its Play Store page.</string>
+    <string name="ott_zee5_unavailable">Could not open this title in ZEE5.</string>
+    <string name="ott_zee5_store_error">Could not open the Play Store. Search for ZEE5 on your device.</string>
 </resources>
