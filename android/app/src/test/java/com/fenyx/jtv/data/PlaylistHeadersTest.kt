@@ -55,4 +55,13 @@ class PlaylistHeadersTest {
         assertEquals("UA 1", CustomPlaylist.streamHeaders(one("#EXTINF:-1,A\n#EXTVLCOPT:http-user-agent=UA\u200b 1é\nhttps://cdn.example/a.m3u8"))["User-Agent"])
         assertEquals("a b", Playlist.cleanHeader(" a\n b\u00e9 "))
     }
+
+    @Test fun jioLinkInOwnPlaylistGetsNoExtraHeaders() {
+        fun m3u(extra: String) = "#EXTM3U\n#EXTINF:-1,History\n${extra}https://jiotvmblive.cdn.jio.com/bpk-tv/History_HD_MOB/WDVLive/index.mpd?__hdnea__=st=1~exp=2~acl=/*~hmac=ab"
+        val plain = CustomPlaylist.streamHeaders(ZeeRepository.parseM3u(m3u(""), raw = true).single())
+        org.junit.Assert.assertNull(plain["Referer"])
+        org.junit.Assert.assertNull(plain["Origin"])
+        val asked = CustomPlaylist.streamHeaders(ZeeRepository.parseM3u(m3u("#EXTVLCOPT:http-referrer=https://a.example/\n"), raw = true).single())
+        org.junit.Assert.assertEquals("https://a.example/", asked["Referer"])
+    }
 }

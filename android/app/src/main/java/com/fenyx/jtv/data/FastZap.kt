@@ -43,9 +43,9 @@ object FastZap {
     }
 
     /**
-     * Jio-style live streams only: not ClearKey (`jwk:`), not own-playlist links whose format is
+     * Jio-style live streams only: not own-playlist links whose format is
      * detected at play time, and not per-programme schedule files.
      */
     fun canPreload(sd: JioApiClient.StreamData): Boolean =
-        !sd.detectType && !sd.licenseUrl.startsWith("jwk:") && StreamUrlCache.isCacheable(sd.streamUrl)
+        !sd.detectType && StreamUrlCache.isCacheable(sd.streamUrl)
 }

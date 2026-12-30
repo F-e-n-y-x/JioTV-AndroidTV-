@@ -777,7 +777,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private suspend fun preloadRested(channelId: String) {
         val app = getApplication<android.app.Application>()
-        val auth = settingsManager.authDataFlow.first() ?: return
+        val own = com.fenyx.jtv.data.CustomPlaylist.isCustom(channelId)
+        val auth = settingsManager.authDataFlow.first() ?: if (own) null else return
         val mode = settingsManager.fastZapModeFlow.first()
         if (!com.fenyx.jtv.data.FastZap.mayPreloadNow(mode, com.fenyx.jtv.player.ZapPreloader.meteredNow(app))) return
         val config = com.fenyx.jtv.player.WarmPlayer.Config(settingsManager.tunnelingFlow.first(),
@@ -785,9 +786,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val quality = settingsManager.defaultQualityFlow.first()
         val language = settingsManager.defaultLanguageFlow.first()
         val feed = feedToPlay(channelId)
+        val ownData = if (own) com.fenyx.jtv.data.CustomPlaylist.preloadData(app, feed) else null
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
             if (!com.fenyx.jtv.player.WarmPlayer.prepare(app, config, quality, language)) return@withContext
-            val sd = JioApiClient.peekPrefetched(feed, auth) ?: return@withContext com.fenyx.jtv.player.WarmPlayer.dropPreload()
+            val sd = (if (own) ownData else auth?.let { JioApiClient.peekPrefetched(feed, it) }) ?: return@withContext com.fenyx.jtv.player.WarmPlayer.dropPreload()
             com.fenyx.jtv.player.WarmPlayer.preload(app, feed, displayChannels.value.firstOrNull { it.id == channelId }?.name.orEmpty(), sd)
             kotlinx.coroutines.delay(com.fenyx.jtv.player.WarmPlayer.KEEP_MS)
             com.fenyx.jtv.player.WarmPlayer.dropPreload()
