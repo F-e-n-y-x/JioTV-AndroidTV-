@@ -13,15 +13,18 @@
   - **Groups:** hide the ones you don't watch.
   - **Reload by itself:** a different time for each playlist, or never.
   - If a playlist doesn't load, the page says why. For an Xtream login it also shows until when it is valid and how many connections are in use.
+- **Playlists stay separate.** When you choose one of your playlists, All channels, Favourites, Recent, the player's list and the guide show only that playlist. Jio channels stay under JioTV.
+- **Guides inside playlists are found more often.** If your playlist names its guide, what's on now appears on Live TV by itself.
 - **Voice search inside JTV.** Press **Speak** and your words appear in the search field. Android asks for the microphone the first time.
 - **Settings are easier to find.** They are grouped by what you want to do, each with an icon.
+- **New dashboard for the JTV server.** If you run the full server yourself, its web page has the same new look, an OTT page, and OTT logins for more Jio numbers. The Lite server is unchanged.
 
-It also has everything in 2.0 beta 44:
+It also has everything in 2.0 beta 44, and more:
 - **Choose Stable or Beta.** **Settings → About → Stable or beta.** On a 3.0 beta it starts on Beta, so you get the next betas. Choose Stable to stay on this one until a newer stable version is out.
 - **9XM and the other 9X channels should stop buffering (#84).** Jio sends these from a slower place, so in high quality the video sometimes arrived too late. JTV now keeps more video ready for them, so they play about 36 seconds behind live, and it reconnects much sooner if the video runs out.
 - **Picture size per channel (#82).** Change it while watching (Options → **Picture size**) and it is kept for that channel only. Settings → **Picture size** is the usual size for all other channels.
 - **Channels start again when the internet is back.** If the internet drops while you watch, JTV says so and plays on by itself once it returns.
-- **Playlist channels reconnect (#97).** When a playlist's server ends the stream, JTV opens it again instead of stopping.
+- **Playlist channels come back (#97).** When a playlist's server cuts the stream, JTV keeps trying for about 90 seconds with the last picture on screen. It also no longer opens a second stream from the same playlist, which some providers don't allow.
 - **Replays play in the language you chose.** Playlist channels that freeze also recover sooner, after about 6 seconds instead of 24.
 - **Fix:** "All channels" is listed only once.
 
