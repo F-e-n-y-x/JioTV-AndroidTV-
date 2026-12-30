@@ -84,8 +84,27 @@ internal fun playerGroups(groups: List<String>, current: String?): List<String> 
     current?.let { if (it !in this && it != MainViewModel.GROUP_ALL) add(0, it) }
 }
 
-/** #97: open an ended playlist stream again? Not after five tries without steady playback in between. */
-internal fun reopenEnded(tries: Int): Boolean = tries < 5
+/** #97: a playlist channel that was playing is opened again for this long before the error is shown. */
+internal const val ReopenForMs = 90_000L
+
+/** Seconds before each new try; the last one repeats. The first is at once: many servers simply end the stream. */
+private val REOPEN_WAITS_S = longArrayOf(0, 1, 2, 3, 5, 8, 10)
+
+/**
+ * #97: a playlist channel's stream ended, failed or went quiet. How long to wait before opening its link again,
+ * or null to stop and show the error. [tries] and [troubleMs] (since the first of them) count from the last
+ * steady playback. A server that cuts the stream often refuses new connections for several seconds, so five
+ * quick tries were used up before it answered again. A channel that never [played] is most likely dead:
+ * five tries, as for any other channel.
+ */
+internal fun reopenWaitMs(tries: Int, troubleMs: Long, played: Boolean): Long? = when {
+    !played -> if (tries < 5) 800L * (tries + 1) else null
+    troubleMs >= ReopenForMs -> null
+    else -> REOPEN_WAITS_S[tries.coerceIn(0, REOPEN_WAITS_S.lastIndex)] * 1_000
+}
+
+/** How long an empty player may load before it counts as stuck: longer while it is still starting (or opening again). */
+internal fun stuckAfterMs(started: Boolean, opening: Boolean): Long = if (started && !opening) 6_000 else 12_000
 
 /**
  * Playback this long counts as recovered, so the next drop gets all its tries again. Short for playlist
