@@ -17,7 +17,7 @@ if [ "${VER%%.*}" -ge 3 ]; then TAG="beta-v$VER"; KIND=(--prerelease --latest=fa
 [ -z "$(git status --porcelain)" ] || { echo "Commit or stash your changes first" >&2; exit 1; }
 BRANCH=$(git branch --show-current)
 
-./gradlew assembleRelease -q
+bash ./gradlew assembleRelease -q
 APK=app/build/outputs/apk/release/app-release.apk
 SDK=${ANDROID_HOME:-$(sed -n 's/^sdk.dir=//p' local.properties 2>/dev/null)}
 BT=$(ls -d "${SDK:-/opt/android-sdk}"/build-tools/*/ | sort -V | tail -1)
