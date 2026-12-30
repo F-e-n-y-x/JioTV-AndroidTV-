@@ -161,7 +161,8 @@ fun MainScreen(
     val sourceIds = remember(groups, playlists) { homeSources(groups, playlists) }
     val pickedSource by viewModel.pickedSource.collectAsState()
     val source = shownSource(pickedSource, group, sourceIds)
-    fun selectSource(s: String) { if (s != source) viewModel.pickSource(s) }
+    // A lambda, not a local fun: a `::selectSource` counts as unchanged, so the rows kept the one from start-up with its old [source].
+    val selectSource: (String) -> Unit = { s -> if (s != source) viewModel.pickSource(s) }
     // null = there is only one, nothing to keep apart.
     val only = source.takeIf { sourceIds.size > 1 }
     val displayChannels = remember(everyChannel, only) { everyChannel.ofSource(only) }
@@ -511,7 +512,7 @@ fun MainScreen(
             if (wide) {
                 WideHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
+                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) }, selectOnFocus = Jtv.isTv && movingId == null,
                     onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
                     movingName = movingId?.let { id -> shown.firstOrNull { it.id == id }?.name },
@@ -558,7 +559,7 @@ fun MainScreen(
             } else {
                 PhoneHome(
                     categories = categories, selected = group, count = displayChannels.size, simple = simple,
-                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = ::selectSource,
+                    sources = sources, source = source, sourceCounts = sourceCounts, onSource = selectSource,
                     onSelect = { viewModel.setSelectedGroup(it) },
                     onSearch = onSearchClick, onGuide = onGuideClick, onSettings = onSettingsClick,
                     grid = grid, onViewSelect = onViewSelect,
