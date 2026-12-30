@@ -306,9 +306,12 @@ internal fun NumberEntry(digits: String, match: Channel?, miss: String?, modifie
 
 // ───────────────────────── Status: buffering, paused, error ─────────────────────────
 
+<<<<<<< HEAD
 /** Corners of the paused, error and end-of-replay cards. */
 internal val StatusShape = RoundedCornerShape(20.dp)
 
+=======
+>>>>>>> origin/main
 /** Shown only when loading takes a moment: most channels start sooner, and a flash of it makes them look slow. */
 @Composable
 internal fun BufferingIndicator(name: String?, modifier: Modifier = Modifier) {
