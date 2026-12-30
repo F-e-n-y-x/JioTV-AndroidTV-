@@ -1,5 +1,5 @@
 import type { AuthData } from "../jio/types";
-import { getStoredCredentials, listOttLogins, type OttService } from "../store/db";
+import { getOttLogin, getStoredCredentials, listOttLogins, type OttService } from "../store/db";
 import { isFree } from "./free";
 import { isTrustedJio, mayFetch } from "./hosts";
 import { forgetLastGood, MAIN, orderNow, setLastGood } from "./logins";
@@ -61,10 +61,10 @@ export async function playWith<T>(logins: string[], play: (login: string) => Pro
   throw first ?? new OttError("signin", "Sign in to Jio first.");
 }
 
-/** Free videos play with any sign-in: the main one, or another when there is none. */
+/** Free videos play with any sign-in: the main one, or another when that one has ended. */
 function loginsFor(service: OttService & { onMain: boolean }): string[] {
   if (!isFree(service.ids[0])) return orderNow(service.ids[0], service.onMain);
-  return getStoredCredentials() ? [MAIN] : listOttLogins().filter((l) => !l.expired).map((l) => l.id);
+  return [...(getStoredCredentials() ? [MAIN] : []), ...listOttLogins().filter((l) => !l.expired).map((l) => l.id)];
 }
 
 /** The video behind a key; asks Jio again shortly before its link ends. */
@@ -72,7 +72,7 @@ export function streamOf(key: string, afresh = false): Promise<Playing> {
   const ref = parseOttKey(key);
   if (!ref) return Promise.reject(new Error("Invalid video id"));
   const c = afresh ? undefined : streams.get(key);
-  if (c && Date.now() < c.stream.expiresAtMs - RENEW_BEFORE_MS) return Promise.resolve(c);
+  if (c && Date.now() < c.stream.expiresAtMs - RENEW_BEFORE_MS && (c.login === MAIN || getOttLogin(c.login))) return Promise.resolve(c);
   return once(key, async () => {
     const service = await findService(ref.provider);
     if (!service) throw new OttError("plan", "None of your Jio numbers has this service.");

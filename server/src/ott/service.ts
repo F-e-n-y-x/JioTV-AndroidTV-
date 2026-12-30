@@ -205,7 +205,7 @@ export const checkServices = (id: string, refresh = false): Promise<boolean> => 
 });
 
 export interface ServiceView { id: string; name: string; image: string | null; free: boolean; logins: string[]; choice: string | null }
-interface Known { all: (OttService & { free: boolean })[]; main: OttService[]; error?: string }
+interface Known { all: (OttService & { free: boolean })[]; main: OttService[]; error?: OttError }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export const hasId = (s: OttService, id: string): boolean => s.ids.some((i) => same(i, id));
@@ -215,9 +215,9 @@ export async function known(refresh = false): Promise<Known> {
   const logins = listOttLogins();
   if (!getStoredCredentials() && !logins.length) return { all: [], main: [] };
   const due = logins.filter((l) => refresh || (!l.expired && !l.checkedAt));
-  let error: string | undefined;
+  let error: OttError | undefined;
   const [main] = await Promise.all([
-    servicesOnMain(refresh).catch((e) => { error = messageOf(e); return []; }),
+    servicesOnMain(refresh).catch((e) => { error = e instanceof OttError ? e : new OttError("unavailable", "Something went wrong. Try again."); return []; }),
     ...due.map((l) => checkServices(l.id, refresh)),
   ]);
   // Looked at some hours ago: read again for the next visit, without waiting.
@@ -236,6 +236,7 @@ export async function known(refresh = false): Promise<Known> {
 export async function findService(id: string): Promise<(OttService & { free: boolean; onMain: boolean }) | null> {
   const k = await known();
   const s = k.all.find((x) => hasId(x, id));
+  if (!s && k.error) throw k.error;
   return s ? { ...s, onMain: k.main.some((m) => hasId(m, id)) } : null;
 }
 
@@ -257,11 +258,9 @@ export async function overview(refresh = false) {
       ...logins.map((l) => ({ id: l.id, mobile: maskMobile(l.mobile), main: false, expired: l.expired, services: l.services.length })),
     ],
     services,
-    ...(k.error ? { error: k.error } : {}),
+    ...(k.error ? { error: k.error.message } : {}),
   };
 }
-
-export const messageOf = (e: unknown): string => (e instanceof OttError ? e.message : "Something went wrong. Try again.");
 
 // ── Catalogues ──
 
@@ -328,7 +327,7 @@ export const titleOf = (itemId: string): string | undefined => {
 export async function search(q: string): Promise<(ItemView & { service: string; serviceName: string })[]> {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const { all, error } = await known();
-  if (!all.length && error) throw busy(error);
+  if (!all.length && error) throw error;
   const todo = all.flatMap((s) => s.ids);
   const until = Date.now() + SEARCH_MS;
   const worker = async () => { while (todo.length && Date.now() < until) await page(todo.shift()!, 0, {}).catch(() => null); };
