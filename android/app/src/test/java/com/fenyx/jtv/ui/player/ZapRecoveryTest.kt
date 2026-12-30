@@ -207,6 +207,8 @@ class ZapRecoveryTest {
         assertEquals(0, c.kindOf("\uFEFF#EXTM3U\n"))
         assertEquals(1, c.kindOf("<?xml version=\"1.0\"?><MPD>"))
         assertEquals(2, c.kindOf("G@\u0000"))
+        assertEquals(3, c.kindOf("<?xml version=\"1.0\"?><SmoothStreamingMedia MajorVersion=\"2\">"))
+        assertEquals("UTF-16", 3, c.kindOf("\uFFFD\uFFFD" + "<?xml?><SmoothStreamingMedia".map { "$it\u0000" }.joinToString("")))
         assertEquals("a refusal page is no stream type", null, c.kindOf("<!DOCTYPE html><html>"))
         assertEquals(null, c.kindOf(""))
         for (u in listOf("http://a.example:8080/user/pass/202148", "http://a.example/live/user/pass/7")) assertEquals(u, true, c.isLoginLink(u))

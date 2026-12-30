@@ -64,4 +64,20 @@ class PlaylistHeadersTest {
         val asked = CustomPlaylist.streamHeaders(ZeeRepository.parseM3u(m3u("#EXTVLCOPT:http-referrer=https://a.example/\n"), raw = true).single())
         org.junit.Assert.assertEquals("https://a.example/", asked["Referer"])
     }
+
+    @Test fun streamTypeFromTheEntry() {
+        fun kind(link: String, type: String = ""): Int? {
+            val tag = if (type.isEmpty()) "" else "#KODIPROP:inputstream.adaptive.manifest_type=$type\n"
+            return CustomPlaylist.linkKind(ZeeRepository.parseM3u("#EXTM3U\n#EXTINF:-1,A\n$tag$link", raw = true).single())
+        }
+        org.junit.Assert.assertEquals(0, kind("https://a.example/x.m3u8"))
+        org.junit.Assert.assertEquals(0, kind("https://a.example/play", "hls"))
+        org.junit.Assert.assertEquals(1, kind("https://a.example/play", "dash"))
+        org.junit.Assert.assertEquals(1, kind("https://a.example/a.isml/.mpd"))
+        org.junit.Assert.assertEquals(3, kind("https://a.example/play", "ism"))
+        for (u in listOf("https://a.example/a.ism/Manifest", "https://a.example/a.isml", "rtsp://a.example/live", "http://a.example/1.ts")) org.junit.Assert.assertEquals(u, 2, kind(u))
+        org.junit.Assert.assertNull(kind("https://a.example/play"))
+        org.junit.Assert.assertTrue(CustomPlaylist.keepLive(sequenceOf("#EXTM3U", "#EXTINF:-1,A", "rtsp://a.example/live"))!!.contains("rtsp://"))
+        org.junit.Assert.assertTrue("only in own playlists", ZeeRepository.parseM3u("#EXTM3U\n#EXTINF:-1,A\nrtsp://a.example/live").isEmpty())
+    }
 }
