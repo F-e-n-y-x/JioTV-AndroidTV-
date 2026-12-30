@@ -1,5 +1,5 @@
 module jtv-lite
 
-go 1.27.2
+go 1.27.5
 
-require golang.org/x/net v0.61.0
+require golang.org/x/net v0.65.0
