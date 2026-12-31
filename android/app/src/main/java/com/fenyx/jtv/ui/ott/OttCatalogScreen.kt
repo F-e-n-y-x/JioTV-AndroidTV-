@@ -945,9 +945,12 @@ internal fun OttDetails(
     val audioChoices = remember(item, audioPref, isPartnerOnly) {
         OttHistory.resolveAudioLanguages(item, audioPref?.learned.orEmpty(), isPartnerOnly)
     }
-    val selectedAudio = remember(audioChoices, audioPref) {
-        OttHistory.effectiveAudioSelection(audioChoices, audioPref?.selectedCode)
-    }
+    val selectedAudio = if (audioChoices.size >= 2) {
+        val context = LocalContext.current
+        val defaults = remember(context) { com.fenyx.jtv.data.SettingsManager(context).defaultLanguageFlow }
+        val defaultCode by defaults.collectAsState(initial = "hi")
+        OttHistory.preferredAudio(item, audioPref, defaultCode)
+    } else null
     // Priority: 1) learned Media3 tracks, 2) explicit multi-audio metadata, 3) metadata API primary, 4) catalogue primary.
     val displayLanguage = remember(audioChoices, metaLangInfo, item.language) {
         audioChoices.firstOrNull()?.label

@@ -291,7 +291,12 @@ fun TvPlayerScreen(
     var prefsLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         quality = settingsManager.defaultQualityFlow.first()
-        language = ottItem?.let { com.fenyx.jtv.data.OttHistory.selectedAudioOf(it) } ?: settingsManager.defaultLanguageFlow.first()
+        val defaultCode = settingsManager.defaultLanguageFlow.first()
+        language = ottItem?.let { item ->
+            with(com.fenyx.jtv.data.OttHistory) {
+                preferredAudio(item, audio.value[audioKey(item)], defaultCode)
+            }
+        } ?: defaultCode
         pictureSizes = settingsManager.pictureSizesFlow.first()
         prefsLoaded = true
     }
@@ -567,6 +572,14 @@ fun TvPlayerScreen(
     // Listen for errors (keyed on exoPlayer so a rebuilt player gets its own listener)
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (ottItem == null || !player.isPlaying || player.isPlayingAd) return
+                if (!events.contains(Player.EVENT_IS_PLAYING_CHANGED) &&
+                    !events.contains(Player.EVENT_TRACKS_CHANGED)) return
+                val code = audioTracks.firstOrNull { it.selected && it.supported }?.language ?: return
+                com.fenyx.jtv.data.OttHistory.selectAudio(ottItem, code)
+            }
+
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 if (!tracks.isEmpty) noPicture = noPictureNote(
                     video = tracks.containsType(androidx.media3.common.C.TRACK_TYPE_VIDEO),

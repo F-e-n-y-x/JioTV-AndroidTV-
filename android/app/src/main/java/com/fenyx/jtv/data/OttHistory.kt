@@ -116,6 +116,13 @@ object OttHistory {
         else -> AudioDisplayMode.Hidden
     }
 
+    internal fun preferredAudio(item: OttCatalogItem, pref: AudioPref?, defaultCode: String): String {
+        if (pref?.partnerOnly == true) return defaultCode
+        val code = pref?.selectedCode ?: defaultCode
+        val choices = resolveAudioLanguages(item, pref?.learned.orEmpty(), false)
+        return effectiveAudioSelection(choices, code) ?: code
+    }
+
     fun selectedAudioOf(item: OttCatalogItem): String? =
         _audio.value[audioKey(item)]?.takeIf { !it.partnerOnly }?.selectedCode
 
