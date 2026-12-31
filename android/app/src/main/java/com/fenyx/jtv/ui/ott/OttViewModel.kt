@@ -1072,6 +1072,7 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     internal suspend fun searchSuggestions(query: String): OttResult<List<String>>? =
         searchFlow.onTyping(query)
     internal fun cancelSuggestions() = searchFlow.cancelSuggestions()
+    internal fun cancelGlobalSearch() = searchFlow.cancelGlobal()
     internal suspend fun enrichSearchItem(item: OttCatalogItem): OttCatalogItem = OttRepository.enrichItemMetadata(item)
 
     /** The video opened from Search, kept while it plays so that Back returns to it. */

@@ -50,6 +50,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/** Terminal-safe busy state for submitted OTT search (avoids spinning forever when providers are empty or failed). */
+internal fun isOttSearchBusy(
+    hasSubmitted: Boolean,
+    isLoadingProviders: Boolean,
+    hasServices: Boolean,
+    remoteBusy: Boolean,
+    fallbackActive: Boolean,
+    localSearching: Boolean,
+    matchesCurrentSubmission: Boolean,
+): Boolean {
+    if (!hasSubmitted) return false
+    if (isLoadingProviders) return true
+    if (!hasServices) return false
+    return remoteBusy || (fallbackActive && localSearching) || !matchesCurrentSubmission
+}
+
 /** Search's "OTT" choice: videos of every service on the plan. Before anything is typed, what was left halfway. */
 @Composable
 internal fun OttResults(
@@ -57,6 +73,8 @@ internal fun OttResults(
     query: String,
     submittedQuery: String,
     submitSeq: Int,
+    focusSubmitSeq: Int,
+    onFocusConsumed: () -> Unit,
     firstFocus: FocusRequester,
     modifier: Modifier,
     onSelectQuery: (String) -> Unit = {},
@@ -103,12 +121,20 @@ internal fun OttResults(
     // Global search runs strictly on explicit submit (Enter/Search, suggestion click, or final voice).
     LaunchedEffect(submittedQuery, submitSeq, services) {
         if (submittedQuery.isEmpty()) {
+            vm.cancelGlobalSearch()
             found = null
             remoteBusy = false
             fallbackLocal = null
             return@LaunchedEffect
         }
-        if (services.isEmpty()) { remoteBusy = false; return@LaunchedEffect }
+        if (services.isEmpty()) {
+            remoteBusy = false
+            fallbackLocal = null
+            found = null
+            return@LaunchedEffect
+        }
+        found = null
+        fallbackLocal = null
         remoteBusy = true
         val res = vm.searchGlobal(submittedQuery, services) ?: return@LaunchedEffect
         remoteBusy = false
@@ -118,8 +144,13 @@ internal fun OttResults(
                 found = Triple(submitSeq, submittedQuery, res.data)
             }
             is com.fenyx.jtv.data.OttResult.Failure -> {
-                fallbackLocal = submitSeq to submittedQuery
-                vm.loadForSearch(services)
+                if (res.error is com.fenyx.jtv.data.OttError.AuthExpired) {
+                    fallbackLocal = null
+                    found = Triple(submitSeq, submittedQuery, emptyList())
+                } else {
+                    fallbackLocal = submitSeq to submittedQuery
+                    vm.loadForSearch(services)
+                }
             }
         }
     }
@@ -131,12 +162,21 @@ internal fun OttResults(
         })
     }
     val hasSubmitted = submittedQuery.isNotEmpty()
+    val matchesSubmission = found?.first == submitSeq && found?.second == submittedQuery
     val hits = when {
         query.isEmpty() -> history.map { it.item }
-        hasSubmitted -> found?.third.orEmpty()
+        hasSubmitted && matchesSubmission -> found?.third.orEmpty()
         else -> emptyList()
     }
-    val busy = hasSubmitted && (remoteBusy || (fallbackLocal == (submitSeq to submittedQuery) && searching) || state.isLoadingProviders || found?.first != submitSeq)
+    val busy = isOttSearchBusy(
+        hasSubmitted = hasSubmitted,
+        isLoadingProviders = state.isLoadingProviders,
+        hasServices = services.isNotEmpty(),
+        remoteBusy = remoteBusy,
+        fallbackActive = fallbackLocal == (submitSeq to submittedQuery),
+        localSearching = searching,
+        matchesCurrentSubmission = matchesSubmission,
+    )
     val c = Jtv.colors
     val tv = Jtv.isTv
     val inset = RingRoom
@@ -156,6 +196,19 @@ internal fun OttResults(
         grid.scrollToItem(if (at < 5) 0 else at + 1)
         if (tv) repeat(3) { withFrameNanos { }; if (runCatching { backFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect }
     }
+    // Move TV focus to the first rendered result only after the submitted query resolves and user hasn't resumed typing.
+    LaunchedEffect(focusSubmitSeq, hasSubmitted, submitSeq, submittedQuery, busy, hits.size, query, vm.searchReturn) {
+        if (!tv || focusSubmitSeq == 0 || focusSubmitSeq != submitSeq || !hasSubmitted || busy || hits.isEmpty() || vm.searchReturn != null) return@LaunchedEffect
+        if (!matchesSubmission || query != submittedQuery) return@LaunchedEffect
+        repeat(3) {
+            withFrameNanos { }
+            if (runCatching { firstFocus.requestFocus() }.getOrDefault(false)) {
+                onFocusConsumed()
+                return@LaunchedEffect
+            }
+        }
+        onFocusConsumed()
+    }
     Column(modifier) {
         if (query.isNotEmpty() && suggestions.isNotEmpty()) {
             LazyRow(
@@ -166,11 +219,7 @@ internal fun OttResults(
                 rowItemsIndexed(suggestions, key = { _, s -> "sug:$s" }) { i, s ->
                     JtvButton(
                         s,
-                        onClick = {
-                            vm.cancelSuggestions()
-                            suggestions = emptyList()
-                            onSelectQuery(s)
-                        },
+                        onClick = { suggestions = emptyList(); onSelectQuery(s) },
                         modifier = Modifier.widthIn(max = 280.dp)
                             .then(if (i == 0 && hits.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier),
                         icon = Icons.Default.Search,
@@ -181,7 +230,11 @@ internal fun OttResults(
         val note = when {
             query.isEmpty() -> if (hits.isEmpty()) stringResource(R.string.ott_search_hint) else null
             !hasSubmitted -> if (suggestions.isEmpty()) stringResource(R.string.ott_search_hint) else null
-            hits.isEmpty() -> if (busy) stringResource(R.string.ott_searching) else stringResource(R.string.search_no_match, submittedQuery)
+            hits.isEmpty() -> when {
+                busy -> stringResource(R.string.ott_searching)
+                services.isEmpty() -> state.error?.let { formatOttError(it).first } ?: stringResource(R.string.ott_no_providers_title)
+                else -> stringResource(R.string.search_no_match, submittedQuery)
+            }
             else -> null
         }
         if (note != null) { Text(note, style = textStyle(17.sp), color = c.t2, modifier = Modifier.padding(top = 20.dp)); return@Column }

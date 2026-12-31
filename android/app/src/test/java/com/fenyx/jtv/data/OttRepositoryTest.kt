@@ -2312,5 +2312,129 @@ class OttRepositoryTest {
         newJob.join()
         assertNull(oldResult)
         assertEquals(listOf(newItem), (newResult as OttResult.Success).data)
+
+        // 5. Editing after submission cancels the in-flight global search so late replies are dropped.
+        val editedPending = CompletableDeferred<OttResult<List<OttCatalogItem>>>()
+        val cancelFlow = OttRepository.SearchFlow(
+            fetchSuggestions = { OttResult.Success(emptyList()) },
+            fetchGlobal = { _, _ -> editedPending.await() },
+        )
+        var droppedAfterEdit: OttResult<List<OttCatalogItem>>? = OttResult.Success(emptyList())
+        val submitJob = launch { droppedAfterEdit = cancelFlow.onSubmit("spider", services) }
+        testScheduler.runCurrent()
+        cancelFlow.cancelGlobal()
+        editedPending.complete(OttResult.Success(listOf(newItem)))
+        submitJob.join()
+        assertNull(droppedAfterEdit)
+    }
+
+    @Test
+    fun unicodeSearchNormalization_preservesIndicScripts_andLeavesProviderNormalizationAlone() {
+        // Provider-name normalization stays ASCII-only.
+        assertEquals("sonylivplus", OttRepository.normalizeProviderName("SonyLIV+"))
+        assertEquals("", OttRepository.normalizeProviderName("हिंदी"))
+
+        // Search normalization keeps Unicode letters, combining marks, and digits (NFC normalized).
+        val decomposed = java.text.Normalizer.normalize("पुष्पा 2: The Rule!", java.text.Normalizer.Form.NFD)
+        assertEquals("पुष्पा2therule", OttRepository.normalizeSearchText(decomposed))
+        assertEquals("पुष्पा2therule", OttRepository.normalizeSearchText("पुष्पा 2 The Rule"))
+        assertEquals("ஜெயிலர்", OttRepository.normalizeSearchText("ஜெயிலர்!"))
+        assertEquals("పుష్ప2", OttRepository.normalizeSearchText("పుష్ప-2"))
+
+        val services = listOf(OttProvider("ent-sony", "200200", "SonyLIV", null))
+        val searchJson = """
+            {
+              "code": 200,
+              "data": {
+                "movies": [
+                  {"contentId":"hi-1","clip_name":"पुष्पा 2: The Rule","provider":"SonyLIV","bussinessType":"svod","contentType":"Movie"},
+                  {"contentId":"ta-1","clip_name":"ஜெயிலர் 2","provider":"SonyLIV","bussinessType":"svod","contentType":"Movie"},
+                  {"contentId":"te-1","clip_name":"సలార్","provider":"SonyLIV","bussinessType":"svod","contentType":"Movie"}
+                ]
+              }
+            }
+        """.trimIndent()
+        val hiRes = OttRepository.parseGlobalSearchResponse(searchJson, "पुष्पा 2", services) as OttResult.Success
+        assertEquals(listOf("hi-1"), hiRes.data.map { it.contentId })
+        val mixRes = OttRepository.parseGlobalSearchResponse(searchJson, "पुष्पा rule", services) as OttResult.Success
+        assertEquals(listOf("hi-1"), mixRes.data.map { it.contentId })
+        val taRes = OttRepository.parseGlobalSearchResponse(searchJson, "ஜெயிலர்", services) as OttResult.Success
+        assertEquals(listOf("ta-1"), taRes.data.map { it.contentId })
+        val teRes = OttRepository.parseGlobalSearchResponse(searchJson, "సలార్", services) as OttResult.Success
+        assertEquals(listOf("te-1"), teRes.data.map { it.contentId })
+
+        val autoJson = """
+            {
+              "code": 200,
+              "data": {
+                "items": [
+                  {"name":"पुष्पा 2: The Rule","is_svod":1,"bussinessType":"svod"},
+                  {"name":"జైలర్","is_svod":1,"bussinessType":"svod"},
+                  {"name":"Sony Hindi","type":"Channel Name","channel_id":99}
+                ]
+              }
+            }
+        """.trimIndent()
+        val autoRes = OttRepository.parseSearchSuggestionsResponse(autoJson, "पुष्पा") as OttResult.Success
+        assertEquals(listOf("पुष्पा 2: The Rule", "జైలర్"), autoRes.data)
+    }
+
+    @Test
+    fun searchCaches_doNotRepopulateAfterAccountChange() = runTest {
+        val services = listOf(OttProvider("ent-sony", "200200", "SonyLIV", null))
+        val searchStarted = CompletableDeferred<Unit>()
+        val suggestStarted = CompletableDeferred<Unit>()
+        val searchGate = CompletableDeferred<OttRepository.HttpResponse>()
+        val suggestGate = CompletableDeferred<OttRepository.HttpResponse>()
+        var searchCalls = 0
+        var suggestCalls = 0
+        val searchJson = """{"code":200,"data":{"movies":[{"contentId":"m1","clip_name":"Shelter","provider":"SonyLIV","bussinessType":"svod"}]}}"""
+        val suggestJson = """{"code":200,"data":{"items":[{"name":"Shelter","is_svod":1,"bussinessType":"svod"}]}}"""
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                return if (url.contains("searchauto")) {
+                    suggestCalls++
+                    if (suggestCalls == 1) { suggestStarted.complete(Unit); suggestGate.await() }
+                    else OttRepository.HttpResponse(200, suggestJson)
+                } else {
+                    searchCalls++
+                    if (searchCalls == 1) { searchStarted.complete(Unit); searchGate.await() }
+                    else OttRepository.HttpResponse(200, searchJson)
+                }
+            }
+        }
+        OttRepository.clearAccountCache()
+        val staleSearch = async { OttRepository.searchGlobalCatalog("Shelter", services, transport) }
+        val staleSuggest = async { OttRepository.searchSuggestions("Shelter", transport) }
+        searchStarted.await()
+        suggestStarted.await()
+
+        // Account clears/switches while both requests are in flight.
+        OttRepository.clearAccountCache()
+        searchGate.complete(OttRepository.HttpResponse(200, searchJson))
+        suggestGate.complete(OttRepository.HttpResponse(200, suggestJson))
+        assertTrue((staleSearch.await() as OttResult.Failure).error is OttError.AuthExpired)
+        assertTrue((staleSuggest.await() as OttResult.Failure).error is OttError.AuthExpired)
+
+        // Neither cache was repopulated by the stale account's response.
+        val nextSearch = OttRepository.searchGlobalCatalog("Shelter", services, transport) as OttResult.Success
+        val nextSuggest = OttRepository.searchSuggestions("Shelter", transport) as OttResult.Success
+        assertFalse(nextSearch.fromCache)
+        assertFalse(nextSuggest.fromCache)
+        assertEquals(2, searchCalls)
+        assertEquals(2, suggestCalls)
+    }
+
+    @Test
+    fun isOttSearchBusy_reachesTerminalStateForEmptyAndLoadingProviders() {
+        // Still loading providers: busy.
+        assertTrue(com.fenyx.jtv.ui.ott.isOttSearchBusy(true, true, false, false, false, false, false))
+        // Providers loaded (or failed) with zero services: NOT busy (terminal state).
+        assertFalse(com.fenyx.jtv.ui.ott.isOttSearchBusy(true, false, false, false, false, false, false))
+        // Not submitted: NOT busy.
+        assertFalse(com.fenyx.jtv.ui.ott.isOttSearchBusy(false, false, true, true, false, false, false))
+        // Active remote request with services: busy until matched.
+        assertTrue(com.fenyx.jtv.ui.ott.isOttSearchBusy(true, false, true, true, false, false, false))
+        assertFalse(com.fenyx.jtv.ui.ott.isOttSearchBusy(true, false, true, false, false, false, true))
     }
 }

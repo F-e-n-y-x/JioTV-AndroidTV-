@@ -1894,6 +1894,7 @@ object OttRepository {
         private val globalToken = LatestToken()
 
         fun cancelSuggestions() { suggestToken.next() }
+        fun cancelGlobal() { globalToken.next() }
 
         suspend fun onTyping(query: String): OttResult<List<String>>? {
             val token = suggestToken.next()
@@ -1909,15 +1910,50 @@ object OttRepository {
         }
     }
 
-    internal fun buildGlobalSearchUrl(query: String): String {
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20")
-        return "$GLOBAL_SEARCH_URL?query=$encoded"
+    private val SEARCH_STRIP = Regex("[^\\p{L}\\p{M}\\p{N}]")
+
+    /** Unicode-aware punctuation-insensitive normalizer for search queries and titles (preserves Indic scripts and combining marks). */
+    internal fun normalizeSearchText(raw: String): String =
+        java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC)
+            .lowercase(java.util.Locale.ROOT)
+            .replace(SEARCH_STRIP, "")
+
+    private fun searchTokens(query: String): List<String> =
+        query.trim().split(Regex("\\s+")).map(::normalizeSearchText).filter { it.isNotEmpty() }
+
+    private fun encodeQueryPart(raw: String): String =
+        URLEncoder.encode(raw.trim(), "UTF-8").replace("+", "%20")
+
+    private fun resolveOttBusinessType(raw: Map<String, Any?>): String {
+        // API returns "bussinessType" (double 's'); also accept standard spellings and is_svod=1.
+        val biz = firstNonBlank(
+            raw.optString("bussinessType", "businessType"),
+            raw.optString("business_type"),
+        )?.lowercase().orEmpty()
+        val isSvod = raw["is_svod"]?.toString()?.trim() == "1" || raw["is_svod"] == true
+        return biz.ifEmpty { if (isSvod) "svod" else "" }
     }
 
-    internal fun buildSearchAutoUrl(query: String): String {
-        val encoded = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20")
-        return "$GLOBAL_SEARCH_AUTO_URL?query=$encoded"
+    private fun searchErrorForCode(code: Int, retryAfterSeconds: Int?, label: String): OttError? = when {
+        code == 429 -> OttError.RateLimited(retryAfterSeconds, "Rate limited")
+        code >= 500 -> OttError.UpstreamUnavailable(code, "$label unavailable ($code)")
+        else -> null
     }
+
+    private fun searchHttpFailure(response: HttpResponse, label: String): OttResult.Failure =
+        OttResult.Failure(
+            searchErrorForCode(response.code, response.retryAfterSeconds, label)
+                ?: OttError.UpstreamUnavailable(response.code, "$label unavailable (${response.code})")
+        )
+
+    private fun isAccountGenerationCurrent(gen: Long): Boolean =
+        synchronized(cacheLock) { accountGeneration == gen }
+
+    internal fun buildGlobalSearchUrl(query: String): String =
+        "$GLOBAL_SEARCH_URL?query=${encodeQueryPart(query)}"
+
+    internal fun buildSearchAutoUrl(query: String): String =
+        "$GLOBAL_SEARCH_AUTO_URL?query=${encodeQueryPart(query)}"
 
     internal fun buildGlobalSearchHeaders(maturityRating: String = GLOBAL_SEARCH_MATURITY_RATING): Map<String, String> = mapOf(
         "Accept" to "application/json",
@@ -1941,13 +1977,12 @@ object OttRepository {
         services: List<OttProvider>,
         maxResults: Int = 100,
     ): OttResult<List<OttCatalogItem>> {
-        val words = query.trim().split(Regex("\\s+")).map(::normalizeProviderName).filter { it.isNotEmpty() }
+        val words = searchTokens(query)
         if (words.isEmpty()) return OttResult.Success(emptyList())
         val root = parseJsonObject(rawJson)
             ?: return OttResult.Failure(OttError.InvalidResponse("Malformed search JSON"))
-        val code = root.optIntVal("code", "Code", default = 200)
-        if (code >= 500) return OttResult.Failure(OttError.UpstreamUnavailable(code, "Search service unavailable"))
-        if (code == 429) return OttResult.Failure(OttError.RateLimited(null, "Rate limited"))
+        searchErrorForCode(root.optIntVal("code", "Code", default = 200), null, "Search service")
+            ?.let { return OttResult.Failure(it) }
         val data = root.optObject("data", "Data") ?: return OttResult.Success(emptyList())
 
         val seen = HashSet<String>()
@@ -1966,13 +2001,13 @@ object OttRepository {
         // Jio's search returns noisy fuzzy hits; require every query token in title/meta (punctuation-insensitive).
         val serviceNames = services.associate { (it.primaryBrowsableId ?: "").lowercase() to it.name }
         val (inTitle, others) = mapped.filter { i ->
-            val hay = normalizeProviderName(
+            val hay = normalizeSearchText(
                 (listOf(i.title, i.subtitle, i.description, i.language, serviceNames[i.providerId.lowercase()]) + i.genres + i.tags)
                     .filterNotNull().joinToString(" ")
             )
             words.all { it in hay }
         }.partition { i ->
-            val t = normalizeProviderName(i.title)
+            val t = normalizeSearchText(i.title)
             words.all { it in t }
         }
         return OttResult.Success((inTitle + others).take(maxResults))
@@ -1988,13 +2023,7 @@ object OttRepository {
         val providerId = matched.primaryBrowsableId ?: return null
         val title = plainText(firstNonBlank(raw.optString("clip_name", "showname", "name", "title")) ?: return null)
         val subCategoryId = firstNonBlank(raw.optString("sub_category_id", "subCategoryId"))
-        // API returns "bussinessType" (double 's'); also accept standard spellings and is_svod=1.
-        val rawBusiness = firstNonBlank(
-            raw.optString("bussinessType", "businessType"),
-            raw.optString("business_type"),
-        )?.lowercase().orEmpty()
-        val isSvodFlag = raw["is_svod"]?.toString()?.trim() == "1" || raw["is_svod"] == true
-        val businessType = rawBusiness.ifEmpty { if (isSvodFlag) "svod" else "" }
+        val businessType = resolveOttBusinessType(raw)
         val streamType: OttStreamType
         val channelId: String?
         if (subCategoryId == null && (businessType == "svod" || businessType == "avod" || businessType.isEmpty())) {
@@ -2046,26 +2075,27 @@ object OttRepository {
     ): OttResult<List<OttCatalogItem>> = withContext(Dispatchers.IO) {
         val trimmed = query.trim()
         if (trimmed.isEmpty() || services.isEmpty()) return@withContext OttResult.Success(emptyList())
+        val gen = synchronized(cacheLock) { accountGeneration }
         val serviceKey = services.mapNotNull { it.primaryBrowsableId?.lowercase() }.sorted().joinToString(",")
-        val cacheKey = "${trimmed.lowercase()}|$maturityRating|$serviceKey"
+        val cacheKey = "${normalizeSearchText(trimmed)}|$maturityRating|$serviceKey"
         synchronized(cacheLock) { globalSearchCache[cacheKey] }?.let { return@withContext OttResult.Success(it, fromCache = true) }
-        val url = buildGlobalSearchUrl(trimmed)
         val response = try {
-            transport.get(url, buildGlobalSearchHeaders(maturityRating))
+            transport.get(buildGlobalSearchUrl(trimmed), buildGlobalSearchHeaders(maturityRating))
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             return@withContext OttResult.Failure(OttError.NetworkFailure(t.message ?: "Search request failed"))
         }
-        if (response.code !in 200..299) {
-            return@withContext OttResult.Failure(
-                if (response.code == 429) OttError.RateLimited(response.retryAfterSeconds, "Rate limited")
-                else OttError.UpstreamUnavailable(response.code, "Search unavailable (${response.code})")
-            )
+        if (!isAccountGenerationCurrent(gen)) {
+            return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
         }
+        if (response.code !in 200..299) return@withContext searchHttpFailure(response, "Search")
         val parsed = parseGlobalSearchResponse(response.body, trimmed, services)
         if (parsed is OttResult.Success) {
-            synchronized(cacheLock) { globalSearchCache[cacheKey] = parsed.data }
+            synchronized(cacheLock) {
+                if (accountGeneration != gen) return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
+                globalSearchCache[cacheKey] = parsed.data
+            }
         }
         parsed
     }
@@ -2075,14 +2105,13 @@ object OttRepository {
         query: String,
         maxSuggestions: Int = 8,
     ): OttResult<List<String>> {
-        val normQuery = normalizeProviderName(query.trim())
+        val normQuery = normalizeSearchText(query)
         if (normQuery.isEmpty()) return OttResult.Success(emptyList())
-        val words = query.trim().split(Regex("\\s+")).map(::normalizeProviderName).filter { it.isNotEmpty() }
+        val words = searchTokens(query)
         val root = parseJsonObject(rawJson)
             ?: return OttResult.Failure(OttError.InvalidResponse("Malformed suggestion JSON"))
-        val code = root.optIntVal("code", "Code", default = 200)
-        if (code >= 500) return OttResult.Failure(OttError.UpstreamUnavailable(code, "Suggestion service unavailable"))
-        if (code == 429) return OttResult.Failure(OttError.RateLimited(null, "Rate limited"))
+        searchErrorForCode(root.optIntVal("code", "Code", default = 200), null, "Suggestion service")
+            ?.let { return OttResult.Failure(it) }
         val items = root.optObject("data", "Data")?.optArray("items") ?: return OttResult.Success(emptyList())
 
         val seen = HashSet<String>()
@@ -2091,22 +2120,18 @@ object OttRepository {
             val raw = elem as? Map<*, *> ?: continue
             @Suppress("UNCHECKED_CAST")
             val obj = raw as Map<String, Any?>
-            val biz = firstNonBlank(
-                obj.optString("bussinessType", "businessType"),
-                obj.optString("business_type"),
-            )?.lowercase().orEmpty()
-            val isSvod = obj["is_svod"]?.toString()?.trim() == "1" || obj["is_svod"] == true
             // Keep only OTT entries; drop live TV channels and EPG programme hits.
-            if (!isSvod && biz != "svod" && biz != "avod") continue
+            val biz = resolveOttBusinessType(obj)
+            if (biz != "svod" && biz != "avod") continue
             val name = plainText(obj.optString("name")?.trim().orEmpty())
             if (name.isEmpty()) continue
-            val norm = normalizeProviderName(name)
+            val norm = normalizeSearchText(name)
             if (norm.isEmpty() || !seen.add(norm)) continue
             candidates.add(name)
         }
-        val (prefix, rest) = candidates.partition { normalizeProviderName(it).startsWith(normQuery) }
+        val (prefix, rest) = candidates.partition { normalizeSearchText(it).startsWith(normQuery) }
         val (tokenMatch, tail) = rest.partition { c ->
-            val n = normalizeProviderName(c)
+            val n = normalizeSearchText(c)
             words.all { it in n }
         }
         return OttResult.Success((prefix + tokenMatch + tail).take(maxSuggestions))
@@ -2120,7 +2145,8 @@ object OttRepository {
         val trimmed = query.trim()
         // Single-character queries return hundreds of noisy channel/title hits from searchauto.
         if (trimmed.length < 2) return@withContext OttResult.Success(emptyList())
-        val cacheKey = "${trimmed.lowercase()}|$maturityRating"
+        val gen = synchronized(cacheLock) { accountGeneration }
+        val cacheKey = "${normalizeSearchText(trimmed)}|$maturityRating"
         synchronized(cacheLock) { globalSuggestCache[cacheKey] }?.let { return@withContext OttResult.Success(it, fromCache = true) }
         val response = try {
             transport.get(buildSearchAutoUrl(trimmed), buildGlobalSearchHeaders(maturityRating))
@@ -2129,15 +2155,16 @@ object OttRepository {
         } catch (t: Throwable) {
             return@withContext OttResult.Failure(OttError.NetworkFailure(t.message ?: "Suggestion request failed"))
         }
-        if (response.code !in 200..299) {
-            return@withContext OttResult.Failure(
-                if (response.code == 429) OttError.RateLimited(response.retryAfterSeconds, "Rate limited")
-                else OttError.UpstreamUnavailable(response.code, "Suggestions unavailable (${response.code})")
-            )
+        if (!isAccountGenerationCurrent(gen)) {
+            return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
         }
+        if (response.code !in 200..299) return@withContext searchHttpFailure(response, "Suggestions")
         val parsed = parseSearchSuggestionsResponse(response.body, trimmed)
         if (parsed is OttResult.Success) {
-            synchronized(cacheLock) { globalSuggestCache[cacheKey] = parsed.data }
+            synchronized(cacheLock) {
+                if (accountGeneration != gen) return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
+                globalSuggestCache[cacheKey] = parsed.data
+            }
         }
         parsed
     }
@@ -2148,9 +2175,8 @@ object OttRepository {
         transport: HttpTransport = defaultTransport,
     ): OttCatalogItem = withContext(Dispatchers.IO) {
         val cid = item.contentId?.takeIf { it.isNotBlank() } ?: return@withContext item
-        val encoded = URLEncoder.encode(cid, "UTF-8").replace("+", "%20")
         val response = try {
-            transport.get("$METADATA_BASE_URL$encoded", buildGlobalSearchHeaders() + ("versioncode" to "296"))
+            transport.get("$METADATA_BASE_URL${encodeQueryPart(cid)}", buildGlobalSearchHeaders() + ("versioncode" to "296"))
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Throwable) {

@@ -116,12 +116,14 @@ fun SearchScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var ottSubmittedQuery by rememberSaveable { mutableStateOf("") }
     var ottSubmitSeq by rememberSaveable { mutableIntStateOf(0) }
+    var ottFocusSubmitSeq by rememberSaveable { mutableIntStateOf(0) }
     fun submitOtt(raw: String) {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return
         ott?.cancelSuggestions()
         ottSubmittedQuery = trimmed
         ottSubmitSeq++
+        if (isTv) ottFocusSubmitSeq = ottSubmitSeq
     }
     // A search from outside the app (assistant "search JTV for …", #34): its words go in the field.
     val askedQuery = com.fenyx.jtv.AppSearch.query.value
@@ -158,11 +160,10 @@ fun SearchScreen(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     // The words appear in the field while they are spoken; then on a TV the focus goes to the first result.
     var spoken by remember { mutableIntStateOf(0) }
-    val voiceControl = rememberVoiceControl(onStart = { keyboard?.hide(); query = ""; ottSubmittedQuery = ""; ott?.cancelSuggestions() }) { text, final ->
+    val voiceControl = rememberVoiceControl(onStart = { keyboard?.hide(); query = ""; ottSubmittedQuery = ""; ottFocusSubmitSeq = 0; ott?.cancelSuggestions() }) { text, final ->
         query = text
         if (final) {
-            if (inOtt) submitOtt(text)
-            spoken++
+            if (inOtt) submitOtt(text) else spoken++
         }
     }
     val voice = voiceControl.voice
@@ -224,13 +225,16 @@ fun SearchScreen(
         Row(Modifier.widthIn(max = 720.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.weight(1f)) {
                 StageField(
-                    query, { voice.stop(); query = it; if (it.isBlank()) { ottSubmittedQuery = ""; ott?.cancelSuggestions() } },
+                    query, {
+                        voice.stop()
+                        if (it != query) { ottSubmittedQuery = ""; ottFocusSubmitSeq = 0 }
+                        query = it
+                    },
                     Modifier.focusRequester(fieldFocus).onPreviewKeyEvent { e ->
                         if (!inOtt || (e.key != Key.Enter && e.key != Key.NumPadEnter)) return@onPreviewKeyEvent false
                         if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) {
                             keyboard?.hide()
                             submitOtt(query)
-                            if (q.isNotEmpty()) runCatching { firstResultFocus.requestFocus() }
                         }
                         true
                     },
@@ -245,12 +249,8 @@ fun SearchScreen(
                     keyboard = KeyboardOptions(imeAction = ImeAction.Search),
                     actions = KeyboardActions(onSearch = {
                         keyboard?.hide()
-                        if (inOtt) {
-                            submitOtt(query)
-                            if (q.isNotEmpty()) runCatching { firstResultFocus.requestFocus() }
-                        } else if (firstKey != null) {
-                            runCatching { firstResultFocus.requestFocus() }
-                        }
+                        if (inOtt) submitOtt(query)
+                        else if (firstKey != null) runCatching { firstResultFocus.requestFocus() }
                     }),
                     openKeyboard = false,
                     leading = {
@@ -273,7 +273,8 @@ fun SearchScreen(
         )
         if (inOtt) {
             com.fenyx.jtv.ui.ott.OttResults(
-                ott, q, ottSubmittedQuery, ottSubmitSeq, firstResultFocus, Modifier.weight(1f).fillMaxWidth(),
+                ott, q, ottSubmittedQuery, ottSubmitSeq, ottFocusSubmitSeq, { ottFocusSubmitSeq = 0 },
+                firstResultFocus, Modifier.weight(1f).fillMaxWidth(),
                 onSelectQuery = { s -> voice.stop(); query = s; submitOtt(s) },
             )
             return@StagePage
