@@ -32,6 +32,7 @@ object OttRepository {
     private const val PROVIDER_DIR_URL = "https://api-jiotv.media.jio.com/cnf/provider"
     private const val CATALOG_BASE_URL = "https://content-jiotv.media.jio.com/apis/browse/provider"
     private const val PLAYBACK_URL = "https://jiotvapi.media.jio.com/playback/apis/v1.1/geturl?langId=6"
+    private const val METADATA_BASE_URL = "https://api-jiotv.media.jio.com/metadata/apis/v1/"
     private const val IMAGE_BASE_URL = "https://img.media.jio.com/"
 
     private val NON_CONTENT_ENTITLEMENTS = setOf(
@@ -251,6 +252,7 @@ object OttRepository {
             directoryCache = null
             filterCache.clear()
             catalogCache.clear()
+            metadataLangCache.clear()
             inFlightRequests.clear()
         }
         if (dirToClean != null && dirToClean.exists()) {
@@ -2096,6 +2098,61 @@ object OttRepository {
         codes.mapNotNull { normalizeOttLanguage(it) }
             .groupBy { it.first }
             .map { (code, pairs) -> OttAudioLanguage(code, pairs.first().second, isOriginal = false, trackCount = pairs.size) }
+
+    internal data class MetadataLanguageInfo(
+        val language: String?,
+        val isPartnerDeepLink: Boolean,
+    )
+
+    private val metadataLangCache = object : LinkedHashMap<String, MetadataLanguageInfo>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MetadataLanguageInfo>?): Boolean = size > 64
+    }
+
+    internal fun cachedMetadataLanguage(contentId: String?): MetadataLanguageInfo? {
+        val cid = contentId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return synchronized(cacheLock) { metadataLangCache[cid] }
+    }
+
+    /** Lazy, cached, in-flight-deduplicated fetch of public title metadata for scalar primary language and partner-deeplink classification. */
+    internal suspend fun fetchMetadataLanguage(
+        contentId: String?,
+        transport: HttpTransport = defaultTransport,
+    ): MetadataLanguageInfo? = withContext(Dispatchers.IO) {
+        val cid = contentId?.trim()?.takeIf { it.isNotEmpty() } ?: return@withContext null
+        synchronized(cacheLock) { metadataLangCache[cid] }?.let { return@withContext it }
+        val gen = synchronized(cacheLock) { accountGeneration }
+        val res = deduplicateInFlight(gen, "meta_lang:$cid") {
+            val encoded = URLEncoder.encode(cid, "UTF-8").replace("+", "%20")
+            val headers = mapOf(
+                "Accept" to "application/json",
+                "devicetype" to "web",
+                "os" to "web",
+                "versioncode" to "296",
+            )
+            val response = try {
+                transport.get("$METADATA_BASE_URL$encoded", headers)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                return@deduplicateInFlight OttResult.Failure(OttError.NetworkFailure("Metadata request failed"))
+            }
+            if (response.code !in 200..299) {
+                return@deduplicateInFlight OttResult.Failure(OttError.UpstreamUnavailable(response.code, "Metadata unavailable"))
+            }
+            val root = parseJsonObject(response.body)
+                ?: return@deduplicateInFlight OttResult.Failure(OttError.InvalidResponse("Malformed metadata JSON"))
+            val rawLang = root.optString("language")?.trim()?.takeIf { it.isNotEmpty() }
+            val info = MetadataLanguageInfo(
+                language = rawLang?.let { normalizeOttLanguage(it)?.second ?: it },
+                isPartnerDeepLink = root.optString("playbackType").equals("deeplink", ignoreCase = true),
+            )
+            synchronized(cacheLock) {
+                if (accountGeneration == gen) metadataLangCache[cid] = info
+            }
+            OttResult.Success(info)
+        }
+        (res as? OttResult.Success)?.data
+    }
 
     internal fun buildCatalogUrl(
         providerId: String,

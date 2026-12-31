@@ -43,6 +43,8 @@
     <string name="ott_retry">फिर कोशिश करें</string>
 
     <string name="ott_not_directly_playable">ज़रूरी प्लेबैक जानकारी उपलब्ध न होने से यह सामग्री सीधे नहीं चल सकती।</string>
+    <string name="ott_audio_language">ऑडियो भाषा</string>
+    <string name="ott_audio_more_hint">प्लेबैक के दौरान अतिरिक्त ऑडियो भाषाएँ उपलब्ध हो सकती हैं।</string>
     <string name="ott_starting">शुरू हो रहा है…</string>
     <string name="ott_watch_now">अभी देखें</string>
 

@@ -252,7 +252,9 @@ fun TvPlayerScreen(
     val epg = remember(vm, ottItem) { EpgSource(if (ottItem != null) null else vm, epgModeState) }
 
     var quality by remember { mutableStateOf("auto") }
-    var language by remember { mutableStateOf("hi") }
+    var language by remember(ottItem?.providerId, ottItem?.contentId, ottItem?.id) {
+        mutableStateOf(ottItem?.let { com.fenyx.jtv.data.OttHistory.selectedAudioOf(it) } ?: "hi")
+    }
     // Picture size: the channel's own, else the usual one. [sizeId] is the channel whose stream is loaded
     // (set when the old picture is cleared), so holding CH+/CH- never resizes the picture still on screen.
     var pictureSizes by remember { mutableStateOf(PictureSizes()) }
@@ -289,7 +291,7 @@ fun TvPlayerScreen(
     var prefsLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         quality = settingsManager.defaultQualityFlow.first()
-        language = settingsManager.defaultLanguageFlow.first()
+        language = ottItem?.let { com.fenyx.jtv.data.OttHistory.selectedAudioOf(it) } ?: settingsManager.defaultLanguageFlow.first()
         pictureSizes = settingsManager.pictureSizesFlow.first()
         prefsLoaded = true
     }
@@ -594,7 +596,12 @@ fun TvPlayerScreen(
                 android.util.Log.d("TvPlayerAudio", "audio tracks (${opts.size}):$diag")
                 // Offer only tracks the device can play, unless none are (then offer all, so the
                 // language never looks "missing"; the log above says which codec failed).
-                audioTracks = opts.filter { it.supported }.ifEmpty { opts }
+                val usableAudio = opts.filter { it.supported }.ifEmpty { opts }
+                audioTracks = usableAudio
+                if (ottItem != null && usableAudio.isNotEmpty()) {
+                    val discoveredCodes = usableAudio.mapNotNull { it.language?.takeIf(String::isNotBlank) }
+                    if (discoveredCodes.isNotEmpty()) com.fenyx.jtv.data.OttHistory.recordLearnedAudio(ottItem, discoveredCodes)
+                }
 
                 // Diagnostic: which VIDEO rendition did ABR actually pick? Filter logcat by tag
                 // "TvPlayerVideo" to confirm the quality setting is being honoured (the selected line
@@ -1011,6 +1018,7 @@ fun TvPlayerScreen(
                             }
                             is com.fenyx.jtv.data.OttError.PartnerAppRequired -> {
                                 ottSession.retryJob?.cancel()
+                                com.fenyx.jtv.data.OttHistory.markPartnerOnly(ottItem)
                                 zee5NativeDeepLink = ottErr.nativeDeepLinkUrl
                                 zee5DeepLink = ottErr.deepLinkUrl
                                 isBuffering = false
@@ -2097,6 +2105,7 @@ fun TvPlayerScreen(
                         .build()
                     language = code
                     if (ottItem == null) scope.launch { settingsManager.setDefaultLanguage(code) }
+                    else com.fenyx.jtv.data.OttHistory.selectAudio(ottItem, code)
                 }
                 value.startsWith(LANG_TRACK) -> {
                     // Unnamed track: only an override can tell them apart.

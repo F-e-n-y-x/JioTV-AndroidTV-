@@ -43,6 +43,8 @@
     <string name="ott_retry">Retry</string>
 
     <string name="ott_not_directly_playable">This item cannot be played directly because required playback identifiers are unavailable.</string>
+    <string name="ott_audio_language">Audio language</string>
+    <string name="ott_audio_more_hint">Additional audio languages may be available during playback.</string>
     <string name="ott_starting">Starting…</string>
     <string name="ott_watch_now">Watch now</string>
 

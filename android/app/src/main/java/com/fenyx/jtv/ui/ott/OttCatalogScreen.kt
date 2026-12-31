@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
@@ -64,6 +66,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -123,6 +126,7 @@ import com.fenyx.jtv.ui.stage.TabInset
 import com.fenyx.jtv.ui.stage.WordTab
 import com.fenyx.jtv.ui.stage.cardRequest
 import com.fenyx.jtv.ui.stage.fadeLastWord
+import com.fenyx.jtv.ui.stage.hang
 import com.fenyx.jtv.ui.stage.isWideForm
 import com.fenyx.jtv.ui.stage.pageGutter
 import com.fenyx.jtv.ui.stage.stageGround
@@ -533,17 +537,60 @@ private fun OttArt(item: OttCatalogItem, modifier: Modifier, posterRoom: Padding
     }
 }
 
+/** "2026 · U/A 13+ · 2h 16m · Hindi · Tamil": only what is known, no stray separators. */
+internal fun formatOttHeroFacts(item: OttCatalogItem, audioLabels: List<String>): String =
+    (listOfNotNull(item.part, item.releaseYear, item.contentRating, item.durationText) + audioLabels)
+        .map(String::trim)
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(" · ")
+
+private fun resolveHeroAudioLabels(
+    item: OttCatalogItem,
+    audioPref: OttHistory.AudioPref?,
+    metaLang: String?,
+): List<String> {
+    if (!audioPref?.learned.isNullOrEmpty()) {
+        return OttHistory.resolveAudioLanguages(item, audioPref.learned, false).map { it.label }
+    }
+    val fromCatalog = OttHistory.resolveAudioLanguages(item, emptyList(), false).map { it.label }
+    return when {
+        fromCatalog.isNotEmpty() -> fromCatalog
+        !item.language.isNullOrBlank() -> listOf(com.fenyx.jtv.data.OttRepository.normalizeOttLanguage(item.language)?.second ?: item.language)
+        !metaLang.isNullOrBlank() -> listOf(metaLang)
+        else -> emptyList()
+    }
+}
+
 /** Service, title, facts and what it is about, beside the picture. */
 @Composable
 private fun OttInfo(item: OttCatalogItem, provider: String?, modifier: Modifier) {
     val c = Jtv.colors
+    val audioPrefs by OttHistory.audio.collectAsState()
+    val audioPref = audioPrefs[OttHistory.audioKey(item)]
+    val hasVerifiedLearned = !audioPref?.learned.isNullOrEmpty()
+    val hasCatalogLang = item.audioLanguages.isNotEmpty() || !item.language.isNullOrBlank()
+    var metaLangInfo by remember(item.contentId, item.providerId) {
+        mutableStateOf(com.fenyx.jtv.data.OttRepository.cachedMetadataLanguage(item.contentId))
+    }
+    LaunchedEffect(item.contentId, item.providerId, hasVerifiedLearned, hasCatalogLang, audioPref?.partnerOnly) {
+        if (hasVerifiedLearned || hasCatalogLang || audioPref?.partnerOnly == true || metaLangInfo != null) return@LaunchedEffect
+        val cid = item.contentId ?: return@LaunchedEffect
+        delay(350)
+        val info = com.fenyx.jtv.data.OttRepository.fetchMetadataLanguage(cid) ?: return@LaunchedEffect
+        metaLangInfo = info
+        if (info.isPartnerDeepLink) OttHistory.markPartnerOnly(item)
+    }
+    val heroFacts = remember(item, audioPref, metaLangInfo) {
+        formatOttHeroFacts(item, resolveHeroAudioLabels(item, audioPref, metaLangInfo?.language))
+    }
     Column(modifier) {
         if (!provider.isNullOrBlank()) {
             Text(provider, style = textStyle(15.sp, FontWeight.SemiBold), color = c.tx.copy(alpha = 0.76f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
         }
         Text(item.name, style = textStyle(26.sp, FontWeight.Bold).copy(lineHeight = 30.sp, letterSpacing = (-0.4).sp), color = c.tx, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        if (item.facts.isNotEmpty()) Text(item.facts, style = textStyle(14.sp, FontWeight.Medium), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (heroFacts.isNotEmpty()) Text(heroFacts, style = textStyle(14.sp, FontWeight.Medium), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp))
         val about = item.description?.takeIf { it.isNotBlank() && it != item.title } ?: item.subtitle?.takeIf { it.isNotBlank() && it != item.title }
         if (about != null) Text(about, style = textStyle(14.sp), color = c.tx.copy(alpha = 0.76f), maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -844,6 +891,31 @@ private fun RoundButton(label: String, onClick: () -> Unit, modifier: Modifier =
 }
 
 @Composable
+private fun AudioLanguageChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val c = Jtv.colors
+    val white = selected && !Jtv.isTv
+    JtvClickable(
+        onClick,
+        Modifier.heightIn(min = if (Jtv.isTv) 36.dp else 40.dp),
+        shape = StageShape.Round,
+        container = if (white) c.inv else c.s2,
+        focusedContainer = c.inv,
+    ) { focused ->
+        val fg = if (focused || white) c.invTx else c.tx
+        Row(
+            Modifier.align(Alignment.Center).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) {
+                Icon(Icons.Default.Check, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(label, style = textStyle(13.sp, FontWeight.SemiBold), color = fg, maxLines = 1)
+        }
+    }
+}
+
+@Composable
 internal fun OttDetails(
     item: OttCatalogItem, provider: String?,
     /** Other videos, under this one (phone). */
@@ -857,15 +929,80 @@ internal fun OttDetails(
     // As it was when the page opened: pressing a button must not change the others.
     val leftNow = leftAt(item)
     val left = remember(item.id) { leftNow }
+    val audioPrefs by OttHistory.audio.collectAsState()
+    val audioPref = audioPrefs[OttHistory.audioKey(item)]
+    val hasVerifiedLearned = !audioPref?.learned.isNullOrEmpty()
+    var metaLangInfo by remember(item.contentId, item.providerId) {
+        mutableStateOf(com.fenyx.jtv.data.OttRepository.cachedMetadataLanguage(item.contentId))
+    }
+    LaunchedEffect(item.contentId, item.providerId, hasVerifiedLearned, audioPref?.partnerOnly) {
+        if (hasVerifiedLearned || audioPref?.partnerOnly == true || item.audioLanguages.size >= 2 || metaLangInfo != null) return@LaunchedEffect
+        val info = com.fenyx.jtv.data.OttRepository.fetchMetadataLanguage(item.contentId) ?: return@LaunchedEffect
+        metaLangInfo = info
+        if (info.isPartnerDeepLink) OttHistory.markPartnerOnly(item)
+    }
+    val isPartnerOnly = audioPref?.partnerOnly == true || metaLangInfo?.isPartnerDeepLink == true
+    val audioChoices = remember(item, audioPref, isPartnerOnly) {
+        OttHistory.resolveAudioLanguages(item, audioPref?.learned.orEmpty(), isPartnerOnly)
+    }
+    val selectedAudio = remember(audioChoices, audioPref) {
+        OttHistory.effectiveAudioSelection(audioChoices, audioPref?.selectedCode)
+    }
+    // Priority: 1) learned Media3 tracks, 2) explicit multi-audio metadata, 3) metadata API primary, 4) catalogue primary.
+    val displayLanguage = remember(audioChoices, metaLangInfo, item.language) {
+        audioChoices.firstOrNull()?.label
+            ?: metaLangInfo?.language?.takeIf { it.isNotBlank() }
+            ?: item.language?.takeIf { it.isNotBlank() }?.let { com.fenyx.jtv.data.OttRepository.normalizeOttLanguage(it)?.second ?: it }
+    }
+    val audioMode = remember(audioChoices.size, hasVerifiedLearned, isPartnerOnly, displayLanguage) {
+        OttHistory.audioDisplayMode(
+            choicesCount = audioChoices.size,
+            hasVerifiedLearned = hasVerifiedLearned,
+            partnerOnly = isPartnerOnly,
+            hasPrimaryLanguage = !displayLanguage.isNullOrBlank(),
+        )
+    }
     if (Jtv.isTv) LaunchedEffect(item.id) { withFrameNanos { }; runCatching { first.requestFocus() } }
 
-    val text: @Composable () -> Unit = {
+    val text: @Composable (Modifier) -> Unit = { copyMod ->
         val facts = listOf(provider.orEmpty(), item.facts).filter { it.isNotBlank() }.joinToString(", ")
-        Text(item.name, style = textStyle(if (wide) 30.sp else 26.sp, FontWeight.Bold).copy(lineHeight = if (wide) 34.sp else 30.sp), color = c.tx)
-        if (facts.isNotEmpty()) Text(facts, style = textStyle(16.sp, FontWeight.Medium), color = c.tx.copy(alpha = 0.8f))
+        val copy: @Composable () -> Unit = {
+            Text(item.name, style = textStyle(if (wide) 30.sp else 26.sp, FontWeight.Bold).copy(lineHeight = if (wide) 34.sp else 30.sp), color = c.tx)
+            if (facts.isNotEmpty()) Text(facts, style = textStyle(16.sp, FontWeight.Medium), color = c.tx.copy(alpha = 0.8f))
+        }
+        val audioSection: @Composable () -> Unit = {
+            when (audioMode) {
+                OttHistory.AudioDisplayMode.MultiSelect -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.ott_audio_language), style = textStyle(14.sp, FontWeight.Medium), color = c.t2)
+                    LazyRow(
+                        Modifier.fillMaxWidth().hang(RingRoom).focusRestorer(),
+                        contentPadding = PaddingValues(horizontal = RingRoom),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        itemsIndexed(audioChoices, key = { _, lang -> "aud:${lang.code}" }) { _, lang ->
+                            AudioLanguageChip(
+                                lang.label,
+                                selected = lang.code.equals(selectedAudio, ignoreCase = true),
+                                onClick = { OttHistory.selectAudio(item, lang.code) },
+                            )
+                        }
+                    }
+                }
+                OttHistory.AudioDisplayMode.SingleReadOnly, OttHistory.AudioDisplayMode.SingleWithHint -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.ott_audio_language), style = textStyle(14.sp, FontWeight.Medium), color = c.t2)
+                        Text(displayLanguage.orEmpty(), style = textStyle(16.sp, FontWeight.SemiBold), color = c.tx)
+                        if (audioMode == OttHistory.AudioDisplayMode.SingleWithHint) {
+                            Text(stringResource(R.string.ott_audio_more_hint), style = textStyle(12.sp), color = c.t2.copy(alpha = 0.78f))
+                        }
+                    }
+                }
+                OttHistory.AudioDisplayMode.Hidden -> Unit
+            }
+        }
         // The TV's text column is narrow: buttons that don't fit go to the next line instead of being cut (#44).
         val buttons: @Composable (@Composable RowScope.() -> Unit) -> Unit = { content ->
-            if (wide) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
+            if (wide) FlowRow(horizontalArrangement = Arrangement.spacedBy(if (left != null) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
             else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { content() }
         }
         val watch: @Composable () -> Unit = {
@@ -878,23 +1015,28 @@ internal fun OttDetails(
                 if (wide) RoundButton(stringResource(R.string.common_back), onBack, if (item.isDirectlyPlayable) Modifier else Modifier.focusRequester(first))
             }
         }
-        if (!wide) watch()
-        item.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = textStyle(if (Jtv.isTv) 15.sp else 16.sp).copy(lineHeight = 23.sp), color = c.tx.copy(alpha = 0.76f), maxLines = if (wide) 7 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis) }
-        if (item.genres.isNotEmpty()) Text(item.genres.joinToString(", "), style = textStyle(15.sp), color = c.t2)
-        if (!item.isDirectlyPlayable) Text(stringResource(R.string.ott_not_directly_playable), style = textStyle(15.sp), color = c.t2)
+        Column(copyMod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            copy()
+            if (!wide) watch()
+            item.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = textStyle(if (Jtv.isTv) 15.sp else 16.sp).copy(lineHeight = 23.sp), color = c.tx.copy(alpha = 0.76f), maxLines = if (wide) 7 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis) }
+            if (item.genres.isNotEmpty()) Text(item.genres.joinToString(", "), style = textStyle(15.sp), color = c.t2)
+            if (!item.isDirectlyPlayable) Text(stringResource(R.string.ott_not_directly_playable), style = textStyle(15.sp), color = c.t2)
+            audioSection()
+        }
         if (wide) watch()
     }
     if (wide) BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = min(maxWidth * 0.634f, maxHeight * 16f / 9f)
+        val textMax = (maxWidth * 0.42f - pageGutter).coerceAtLeast(0.dp)
         OttArt(item, Modifier.align(Alignment.TopEnd).size(w, w * 9f / 16f), PaddingValues(top = 48.dp, end = pageGutter, bottom = 40.dp))
         Column(
-            Modifier.align(Alignment.CenterStart).fillMaxWidth(0.42f).verticalScroll(rememberScrollState()).padding(start = pageGutter, top = 24.dp, bottom = 24.dp),
+            Modifier.align(Alignment.CenterStart).fillMaxWidth(0.54f).verticalScroll(rememberScrollState()).padding(start = pageGutter, top = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) { text() }
+        ) { text(Modifier.fillMaxWidth().widthIn(max = textMax)) }
     } else Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(remember(item.id) { ScrollState(0) })) {
             OttArt(item, Modifier.fillMaxWidth().aspectRatio(if (item.isPoster) 1.1f else 16f / 9f), PaddingValues(top = 48.dp, bottom = 16.dp), fullWidth = true)
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { text() }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { text(Modifier) }
             if (more.isNotEmpty()) StageHeading(stringResource(R.string.ott_more), Modifier.padding(horizontal = 16.dp))
             more.chunked(2).forEach { pair ->
                 Row(Modifier.padding(horizontal = 16.dp - RingRoom, vertical = 3.dp)) {
