@@ -6,15 +6,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed as rowItemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -34,6 +40,7 @@ import com.fenyx.jtv.R
 import com.fenyx.jtv.data.OttCatalogItem
 import com.fenyx.jtv.data.OttHistory
 import com.fenyx.jtv.theme.Jtv
+import com.fenyx.jtv.ui.components.JtvButton
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.stage.RingRoom
 import com.fenyx.jtv.ui.stage.StageHeading
@@ -45,7 +52,15 @@ import kotlinx.coroutines.withContext
 
 /** Search's "OTT" choice: videos of every service on the plan. Before anything is typed, what was left halfway. */
 @Composable
-internal fun OttResults(vm: OttViewModel, query: String, firstFocus: FocusRequester, modifier: Modifier) {
+internal fun OttResults(
+    vm: OttViewModel,
+    query: String,
+    submittedQuery: String,
+    submitSeq: Int,
+    firstFocus: FocusRequester,
+    modifier: Modifier,
+    onSelectQuery: (String) -> Unit = {},
+) {
     val state by vm.state.collectAsState()
     val batches by vm.batch.collectAsState()
     val searching by vm.searching.collectAsState()
@@ -53,24 +68,83 @@ internal fun OttResults(vm: OttViewModel, query: String, firstFocus: FocusReques
     val available by vm.isAvailable.collectAsState()
     val services = remember(state.providers) { state.services() }
     LaunchedEffect(available) { if (available) vm.loadProvidersIfNeeded() }
-    LaunchedEffect(services) { if (services.isNotEmpty()) vm.loadForSearch(services) }
 
-    var found by remember { mutableStateOf<Pair<String, List<OttCatalogItem>>?>(null) }
-    LaunchedEffect(query, batches, services) {
-        if (query.isEmpty()) { found = null; return@LaunchedEffect }
-        if (vm.searchReturn == null) delay(200)
-        found = query to withContext(Dispatchers.Default) {
-            OttShelves.match(batches.values.flatMap { it.items }, query, services::nameOf).distinctBy(OttController::itemKey).take(100)
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var handledSubmitSeq by rememberSaveable { mutableIntStateOf(submitSeq) }
+    var dismissedQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    // Typing triggers searchauto only; explicit submissions cancel/dismiss pending suggestions.
+    LaunchedEffect(query, submitSeq) {
+        if (submitSeq != handledSubmitSeq) {
+            handledSubmitSeq = submitSeq
+            dismissedQuery = submittedQuery.ifEmpty { query }
+            vm.cancelSuggestions()
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        if (query.length < 2) {
+            vm.cancelSuggestions()
+            suggestions = emptyList()
+            if (query.isEmpty()) dismissedQuery = null
+            return@LaunchedEffect
+        }
+        if (dismissedQuery == query || vm.searchReturn != null) {
+            suggestions = emptyList()
+            return@LaunchedEffect
+        }
+        if (dismissedQuery != null) dismissedQuery = null
+        delay(250)
+        val res = vm.searchSuggestions(query) ?: return@LaunchedEffect
+        suggestions = if (res is com.fenyx.jtv.data.OttResult.Success) res.data else emptyList()
+    }
+
+    var found by remember { mutableStateOf<Triple<Int, String, List<OttCatalogItem>>?>(null) }
+    var remoteBusy by remember { mutableStateOf(false) }
+    var fallbackLocal by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    // Global search runs strictly on explicit submit (Enter/Search, suggestion click, or final voice).
+    LaunchedEffect(submittedQuery, submitSeq, services) {
+        if (submittedQuery.isEmpty()) {
+            found = null
+            remoteBusy = false
+            fallbackLocal = null
+            return@LaunchedEffect
+        }
+        if (services.isEmpty()) { remoteBusy = false; return@LaunchedEffect }
+        remoteBusy = true
+        val res = vm.searchGlobal(submittedQuery, services) ?: return@LaunchedEffect
+        remoteBusy = false
+        when (res) {
+            is com.fenyx.jtv.data.OttResult.Success -> {
+                fallbackLocal = null
+                found = Triple(submitSeq, submittedQuery, res.data)
+            }
+            is com.fenyx.jtv.data.OttResult.Failure -> {
+                fallbackLocal = submitSeq to submittedQuery
+                vm.loadForSearch(services)
+            }
         }
     }
-    val hits = if (query.isEmpty()) history.map { it.item } else found?.second.orEmpty()
-    val busy = searching || state.isLoadingProviders || (query.isNotEmpty() && found?.first != query)
+    // Local progressive fallback only when the submitted remote global search request fails.
+    LaunchedEffect(submittedQuery, submitSeq, batches, services, fallbackLocal) {
+        if (submittedQuery.isEmpty() || fallbackLocal != (submitSeq to submittedQuery)) return@LaunchedEffect
+        found = Triple(submitSeq, submittedQuery, withContext(Dispatchers.Default) {
+            OttShelves.match(batches.values.flatMap { it.items }, submittedQuery, services::nameOf).distinctBy(OttController::itemKey).take(100)
+        })
+    }
+    val hasSubmitted = submittedQuery.isNotEmpty()
+    val hits = when {
+        query.isEmpty() -> history.map { it.item }
+        hasSubmitted -> found?.third.orEmpty()
+        else -> emptyList()
+    }
+    val busy = hasSubmitted && (remoteBusy || (fallbackLocal == (submitSeq to submittedQuery) && searching) || state.isLoadingProviders || found?.first != submitSeq)
     val c = Jtv.colors
     val tv = Jtv.isTv
     val inset = RingRoom
     val grid = rememberLazyGridState()
-    var shownQuery by rememberSaveable { mutableStateOf(query) }
-    LaunchedEffect(query) { if (query != shownQuery) { shownQuery = query; grid.scrollToItem(0) } }
+    var shownSubmit by rememberSaveable { mutableIntStateOf(submitSeq) }
+    LaunchedEffect(submitSeq, query.isEmpty()) {
+        if (query.isEmpty() || submitSeq != shownSubmit) { shownSubmit = submitSeq; grid.scrollToItem(0) }
+    }
     // Back from a video: to its card, not to the keyboard.
     var backTo by remember { mutableStateOf<String?>(null) }
     val backFocus = remember { FocusRequester() }
@@ -83,12 +157,35 @@ internal fun OttResults(vm: OttViewModel, query: String, firstFocus: FocusReques
         if (tv) repeat(3) { withFrameNanos { }; if (runCatching { backFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) return@LaunchedEffect }
     }
     Column(modifier) {
+        if (query.isNotEmpty() && suggestions.isNotEmpty()) {
+            LazyRow(
+                Modifier.fillMaxWidth().hang(inset).padding(top = 8.dp, bottom = 2.dp).focusRestorer(),
+                contentPadding = PaddingValues(horizontal = inset),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rowItemsIndexed(suggestions, key = { _, s -> "sug:$s" }) { i, s ->
+                    JtvButton(
+                        s,
+                        onClick = {
+                            vm.cancelSuggestions()
+                            suggestions = emptyList()
+                            onSelectQuery(s)
+                        },
+                        modifier = Modifier.widthIn(max = 280.dp)
+                            .then(if (i == 0 && hits.isEmpty()) Modifier.focusRequester(firstFocus) else Modifier),
+                        icon = Icons.Default.Search,
+                    )
+                }
+            }
+        }
         val note = when {
             query.isEmpty() -> if (hits.isEmpty()) stringResource(R.string.ott_search_hint) else null
-            hits.isEmpty() -> if (busy) stringResource(R.string.ott_searching) else stringResource(R.string.search_no_match, query)
+            !hasSubmitted -> if (suggestions.isEmpty()) stringResource(R.string.ott_search_hint) else null
+            hits.isEmpty() -> if (busy) stringResource(R.string.ott_searching) else stringResource(R.string.search_no_match, submittedQuery)
             else -> null
         }
         if (note != null) { Text(note, style = textStyle(17.sp), color = c.t2, modifier = Modifier.padding(top = 20.dp)); return@Column }
+        if (!hasSubmitted && query.isNotEmpty()) return@Column
         val title = when {
             query.isEmpty() -> stringResource(R.string.ott_continue)
             busy -> stringResource(R.string.ott_searching)
@@ -115,9 +212,16 @@ internal fun OttFound(vm: OttViewModel, onPlay: (OttCatalogItem) -> Unit): Boole
     val item by vm.openedInSearch.collectAsState()
     val state by vm.state.collectAsState()
     val v = item ?: return false
+    var detailed by remember(v.id, v.providerId) { mutableStateOf(v) }
+    LaunchedEffect(v.id, v.providerId) {
+        val enriched = vm.enrichSearchItem(v)
+        if (vm.openedInSearch.value?.id == v.id && vm.openedInSearch.value?.providerId == v.providerId) {
+            detailed = enriched
+        }
+    }
     androidx.activity.compose.BackHandler { vm.openedInSearch.value = null }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-        OttDetails(v, state.services().nameOf(v), emptyList(), {}, { onPlay(v) }, { vm.openedInSearch.value = null })
+        OttDetails(detailed, state.services().nameOf(detailed), emptyList(), {}, { onPlay(detailed) }, { vm.openedInSearch.value = null })
     }
     return true
 }

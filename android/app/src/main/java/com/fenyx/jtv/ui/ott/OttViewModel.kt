@@ -1066,6 +1066,13 @@ class OttViewModel(application: Application) : AndroidViewModel(application) {
     internal fun loadForSearch(providers: List<OttProvider>) = providers.partition { it.isFree }.let { (free, plan) ->
         shelves.loadForSearch(plan.mapNotNull { it.primaryBrowsableId }.distinct(), free.mapNotNull { it.primaryBrowsableId })
     }
+    private val searchFlow = OttRepository.SearchFlow()
+    internal suspend fun searchGlobal(query: String, services: List<OttProvider>): OttResult<List<OttCatalogItem>>? =
+        searchFlow.onSubmit(query, services)
+    internal suspend fun searchSuggestions(query: String): OttResult<List<String>>? =
+        searchFlow.onTyping(query)
+    internal fun cancelSuggestions() = searchFlow.cancelSuggestions()
+    internal suspend fun enrichSearchItem(item: OttCatalogItem): OttCatalogItem = OttRepository.enrichItemMetadata(item)
 
     /** The video opened from Search, kept while it plays so that Back returns to it. */
     internal val openedInSearch = MutableStateFlow<OttCatalogItem?>(null)

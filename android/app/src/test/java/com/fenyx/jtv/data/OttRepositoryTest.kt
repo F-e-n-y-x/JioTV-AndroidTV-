@@ -1948,4 +1948,369 @@ class OttRepositoryTest {
         assertEquals(tokenless, OttRepository.rewriteOttHdneaQueryParam(tokenless, "st=5~exp=999~hmac=z"))
         assertEquals(dbl, OttRepository.rewriteOttHdneaQueryParam(dbl, ""))
     }
+
+    @Test
+    fun globalSearch_parsesMoviesAndShows_handlesBussinessType_dedupes_andFiltersNoise() {
+        val services = listOf(
+            OttProvider("ent-sony", "200200", "SonyLIV", null, matchNames = listOf("Sony LIV")),
+            OttProvider("ent-lions", "200140", "LionsGate", null),
+        )
+        val raw = """
+            {
+              "code": 200,
+              "data": {
+                "channels": [{"channel_name": "Sony Ten 3"}],
+                "movies": [
+                  {
+                    "contentId": "af93e2dee224531aa19e307ac377473e",
+                    "clip_name": "Spider-Man 3",
+                    "subtitle": "Action,Superhero | English | 2007",
+                    "clip_thumbnail": "metadata/62a27937dbe4caa1a8d1e03b4b029bf0.jpg",
+                    "clip_language": "English",
+                    "is_svod": 1,
+                    "provider": "SonyLIV",
+                    "bussinessType": "svod",
+                    "contentType": "Movie"
+                  },
+                  {
+                    "contentId": "af93e2dee224531aa19e307ac377473e",
+                    "clip_name": "Spider-Man 3 Duplicate",
+                    "provider": "SonyLIV",
+                    "bussinessType": "svod",
+                    "contentType": "Movie"
+                  },
+                  {
+                    "contentId": "unsubscribed-1",
+                    "clip_name": "Spider-Man Unowned",
+                    "provider": "UnknownProvider",
+                    "bussinessType": "svod",
+                    "contentType": "Movie"
+                  },
+                  {
+                    "contentId": "noise-1",
+                    "clip_name": "Master Z",
+                    "provider": "LionsGate",
+                    "bussinessType": "svod",
+                    "contentType": "Movie"
+                  }
+                ],
+                "shows": [
+                  {
+                    "contentId": "show-spider-1",
+                    "showId": "show-spider-1",
+                    "showname": "Spider-Man Animated",
+                    "description": "Classic series",
+                    "clip_thumbnail": "metadata/show.jpg",
+                    "language": "English",
+                    "duration": 1800,
+                    "genres": ["Action", "Animation"],
+                    "provider": "Sony LIV",
+                    "businessType": "svod",
+                    "contentType": "Show",
+                    "showdate": "2024-01-01T00:00:00Z"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        // Punctuation-insensitive matching: "spiderman" matches "Spider-Man 3" & "Spider-Man Animated".
+        val res = OttRepository.parseGlobalSearchResponse(raw, "spiderman", services)
+        assertTrue(res is OttResult.Success)
+        val items = (res as OttResult.Success).data
+        assertEquals(2, items.size)
+
+        val movie = items[0]
+        assertEquals("af93e2dee224531aa19e307ac377473e", movie.contentId)
+        assertEquals("af93e2dee224531aa19e307ac377473e", movie.channelId)
+        assertEquals(OttStreamType.PROVIDER, movie.streamType)
+        assertTrue(movie.isDirectlyPlayable)
+        assertEquals("200200", movie.providerId)
+        assertEquals("2007", movie.releaseYear)
+        assertEquals(listOf("Action", "Superhero"), movie.genres)
+        assertEquals("https://img.media.jio.com/metadata/62a27937dbe4caa1a8d1e03b4b029bf0.jpg?width=480&optimize=high", movie.imageUrl)
+
+        val show = items[1]
+        assertEquals("show-spider-1", show.contentId)
+        assertEquals("show-spider-1", show.channelId)
+        assertEquals(OttStreamType.PROVIDER, show.streamType)
+        assertEquals("30 min", show.durationText)
+        assertEquals("2024", show.releaseYear)
+        assertEquals(listOf("Action", "Animation"), show.genres)
+    }
+
+    @Test
+    fun globalSearch_encoding_emptyQuery_failureFallback_multiAccount_andCache() = runTest {
+        assertEquals(
+            "https://tv.media.jio.com/apis/v2.3/search/search?query=Spider-Man%203%20%26%20Friends",
+            OttRepository.buildGlobalSearchUrl("  Spider-Man 3 & Friends  "),
+        )
+        val headers = OttRepository.buildGlobalSearchHeaders()
+        assertEquals("web", headers["devicetype"])
+        assertEquals("web", headers["os"])
+        assertEquals("100", headers["m-rating"])
+        assertEquals("tvYR7NSNn7rymo3F", headers["usergroup"])
+
+        var calls = 0
+        val main = listOf(OttProvider("ent-main", "200200", "SonyLIV", null))
+        val secondaryLogin = OttLogin(
+            id = "m9999999999",
+            mobile = "9999999999",
+            auth = JioApiClient.AuthData("sso", "tok", "crm", "uniq", "dev", "uid"),
+            services = listOf(OttProvider("ent-sec", "SEC-LIONS", "LionsGate", null)),
+        )
+        val merged = OttLogins.merge(main, listOf(secondaryLogin)) + FreeOtt.providers
+
+        // Empty query never calls transport.
+        val emptyTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                return OttRepository.HttpResponse(200, "{}")
+            }
+        }
+        val emptyRes = OttRepository.searchGlobalCatalog("   ", merged, emptyTransport)
+        assertTrue(emptyRes is OttResult.Success && emptyRes.data.isEmpty())
+        assertEquals(0, calls)
+
+        // Remote failure propagates cleanly so UI falls back to local progressive search.
+        val failTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse =
+                OttRepository.HttpResponse(503, "")
+        }
+        val failRes = OttRepository.searchGlobalCatalog("Shelter", merged, failTransport)
+        assertTrue(failRes is OttResult.Failure && failRes.error is OttError.UpstreamUnavailable)
+
+        // Multi-account provider match + in-memory cache reuse.
+        val okTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                return OttRepository.HttpResponse(
+                    200,
+                    """{"code":200,"data":{"movies":[{"contentId":"sh-1","clip_name":"Shelter","provider":"LionsGate","bussinessType":"svod","contentType":"Movie"}]}}""",
+                )
+            }
+        }
+        OttRepository.clearAccountCache()
+        val first = OttRepository.searchGlobalCatalog("Shelter", merged, okTransport)
+        val second = OttRepository.searchGlobalCatalog("Shelter", merged, okTransport)
+        assertTrue(first is OttResult.Success && first.data.single().providerId == "SEC-LIONS")
+        assertTrue(second is OttResult.Success && second.fromCache)
+        assertEquals(1, calls)
+
+        // Lazy metadata enrichment updates details without clobbering matched providerId/playback keys.
+        val metaTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse =
+                OttRepository.HttpResponse(
+                    200,
+                    """{"contentId":"sh-1","providerId":"200140","description":"Rich desc","year":"2026","totalDuration":6194,"maturityRating":"A","genres":["Action"],"banner":"metadata/b.jpg"}""",
+                )
+        }
+        val enriched = OttRepository.enrichItemMetadata((first as OttResult.Success).data.single(), metaTransport)
+        assertEquals("SEC-LIONS", enriched.providerId)
+        assertEquals("sh-1", enriched.channelId)
+        assertEquals("sh-1", enriched.contentId)
+        assertEquals("Rich desc", enriched.description)
+        assertEquals("2026", enriched.releaseYear)
+        assertEquals("103 min", enriched.durationText)
+        assertEquals("A", enriched.contentRating)
+    }
+
+    @Test
+    fun globalSearch_isSvodFallback_crossSectionDedupe_andClearCache() = runTest {
+        val services = listOf(OttProvider("ent-sony", "200200", "SonyLIV", null))
+        val raw = """
+            {
+              "code": 200,
+              "data": {
+                "movies": [{"contentId":"dup-1","clip_name":"Hanuman Ansh","provider":"SonyLIV","is_svod":1,"contentType":"Movie"}],
+                "shows":  [{"contentId":"dup-1","showname":"Hanuman Ansh","provider":"SonyLIV","bussinessType":"svod","contentType":"Show"}]
+              }
+            }
+        """.trimIndent()
+        val parsed = OttRepository.parseGlobalSearchResponse(raw, "Hanuman Ansh", services)
+        assertTrue(parsed is OttResult.Success)
+        val list = (parsed as OttResult.Success).data
+        assertEquals(1, list.size)
+        assertEquals(OttStreamType.PROVIDER, list[0].streamType)
+        assertEquals("dup-1", list[0].channelId)
+
+        var calls = 0
+        val transport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                return OttRepository.HttpResponse(200, raw)
+            }
+        }
+        OttRepository.clearAccountCache()
+        assertTrue(OttRepository.searchGlobalCatalog("Hanuman Ansh", services, transport) is OttResult.Success)
+        assertEquals(1, calls)
+        OttRepository.clearAccountCache()
+        assertTrue(OttRepository.searchGlobalCatalog("Hanuman Ansh", services, transport) is OttResult.Success)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun searchSuggestions_parsesOttOnly_dedupes_ranksPrefixFirst_andEncodes() {
+        assertEquals(
+            "https://tv.media.jio.com/apis/v2.3/search/searchauto?query=Spider-Man%203",
+            OttRepository.buildSearchAutoUrl("  Spider-Man 3  "),
+        )
+        val raw = """
+            {
+              "code": 200,
+              "data": {
+                "items": [
+                  {"name": "Sony Pix HD", "type": "Channel Name", "channel_id": 762, "preference": 1},
+                  {"name": "The Amazing Spider-Man 2", "type": "Feature Film", "channel_id": 151, "preference": 11},
+                  {"name": "Amazing Spider-Man", "type": "Movie", "channel_id": 1, "is_svod": 1, "bussinessType": "svod"},
+                  {"name": "Spider-Man 3", "type": "Movie", "channel_id": 1, "is_svod": 1, "bussinessType": "svod"},
+                  {"name": "spider-man 3", "type": "Movie", "channel_id": 1, "is_svod": 1, "bussinessType": "svod"},
+                  {"name": "Spider-Man: Across The Spider-Verse", "type": "Movie", "channel_id": 1, "is_svod": 1, "bussinessType": "svod"},
+                  {"name": "Hanuma Highlights", "type": "Video", "channel_id": 1, "bussinessType": "avod"},
+                  {"name": "   ", "type": "Movie", "channel_id": 1, "is_svod": 1},
+                  {"name": "Spondon", "type": "Channel Name", "channel_id": 2435, "preference": 1}
+                ]
+              }
+            }
+        """.trimIndent()
+        val res = OttRepository.parseSearchSuggestionsResponse(raw, "spiderman")
+        assertTrue(res is OttResult.Success)
+        val list = (res as OttResult.Success).data
+        assertEquals(
+            listOf(
+                "Spider-Man 3",
+                "Spider-Man: Across The Spider-Verse",
+                "Amazing Spider-Man",
+                "Hanuma Highlights",
+            ),
+            list,
+        )
+
+        val capped = OttRepository.parseSearchSuggestionsResponse(raw, "spiderman", maxSuggestions = 2)
+        assertEquals(2, (capped as OttResult.Success).data.size)
+        assertTrue(OttRepository.parseSearchSuggestionsResponse("{bad", "spider") is OttResult.Failure)
+    }
+
+    @Test
+    fun searchSuggestions_caches_skipsShort_handlesFailures_andClearsWithAccount() = runTest {
+        var calls = 0
+        val okJson = """{"code":200,"data":{"items":[{"name":"Gullak","type":"Show","is_svod":1,"bussinessType":"svod"}]}}"""
+        val okTransport = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse {
+                calls++
+                assertEquals("web", headers["devicetype"])
+                assertEquals("web", headers["os"])
+                assertEquals("100", headers["m-rating"])
+                assertEquals("tvYR7NSNn7rymo3F", headers["usergroup"])
+                return OttRepository.HttpResponse(200, okJson)
+            }
+        }
+        OttRepository.clearAccountCache()
+        // Empty and 1-char queries never hit the network.
+        assertTrue((OttRepository.searchSuggestions("", okTransport) as OttResult.Success).data.isEmpty())
+        assertTrue((OttRepository.searchSuggestions("g", okTransport) as OttResult.Success).data.isEmpty())
+        assertEquals(0, calls)
+
+        val first = OttRepository.searchSuggestions("gull", okTransport)
+        val second = OttRepository.searchSuggestions("GULL", okTransport)
+        assertEquals(listOf("Gullak"), (first as OttResult.Success).data)
+        assertFalse(first.fromCache)
+        assertTrue((second as OttResult.Success).fromCache)
+        assertEquals(1, calls)
+
+        OttRepository.clearAccountCache()
+        assertFalse((OttRepository.searchSuggestions("gull", okTransport) as OttResult.Success).fromCache)
+        assertEquals(2, calls)
+
+        // Network error, HTTP 503, and HTTP 429 propagate cleanly as Failure.
+        val netFail = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse =
+                throw java.io.IOException("offline")
+        }
+        assertTrue((OttRepository.searchSuggestions("scam", netFail) as OttResult.Failure).error is OttError.NetworkFailure)
+
+        val serverFail = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse =
+                OttRepository.HttpResponse(503, "")
+        }
+        assertTrue((OttRepository.searchSuggestions("scam", serverFail) as OttResult.Failure).error is OttError.UpstreamUnavailable)
+
+        val rateFail = object : OttRepository.HttpTransport {
+            override suspend fun get(url: String, headers: Map<String, String>): OttRepository.HttpResponse =
+                OttRepository.HttpResponse(429, "", retryAfterSeconds = 5)
+        }
+        assertTrue((OttRepository.searchSuggestions("scam", rateFail) as OttResult.Failure).error is OttError.RateLimited)
+    }
+
+    @Test
+    fun latestToken_rejectsOutOfOrderStaleResponses() {
+        val token = OttRepository.LatestToken()
+        val older = token.next()
+        assertTrue(token.isLatest(older))
+        val newer = token.next()
+        assertFalse(token.isLatest(older))
+        assertTrue(token.isLatest(newer))
+    }
+
+    @Test
+    fun searchFlow_typingNeverSearchesGlobally_submitRunsOnce_andCancelsStaleSuggestions() = runTest {
+        val services = listOf(OttProvider("ent-sony", "200200", "SonyLIV", null))
+        var suggestCalls = 0
+        var globalCalls = 0
+        val pendingSuggest = CompletableDeferred<OttResult<List<String>>>()
+        val olderGlobal = CompletableDeferred<OttResult<List<OttCatalogItem>>>()
+        val newerGlobal = CompletableDeferred<OttResult<List<OttCatalogItem>>>()
+        val flow = OttRepository.SearchFlow(
+            fetchSuggestions = { q ->
+                suggestCalls++
+                if (q == "in-flight") pendingSuggest.await()
+                else OttResult.Success(listOf("$q suggestion"))
+            },
+            fetchGlobal = { q, _ ->
+                globalCalls++
+                when (q) {
+                    "old" -> olderGlobal.await()
+                    "new" -> newerGlobal.await()
+                    else -> OttResult.Success(emptyList())
+                }
+            },
+        )
+
+        // 1. Typing calls autocomplete only; global search is never invoked.
+        val typed = flow.onTyping("spider")
+        assertEquals(listOf("spider suggestion"), (typed as OttResult.Success).data)
+        assertEquals(1, suggestCalls)
+        assertEquals(0, globalCalls)
+
+        // 2. Direct submission while autocomplete is still in flight runs global search once
+        //    and invalidates the pending suggestion response so it cannot reopen suggestions.
+        val inFlightTyping = launch {
+            assertNull(flow.onTyping("in-flight"))
+        }
+        testScheduler.runCurrent()
+        assertTrue(flow.onSubmit("Spider-Man 3", services) is OttResult.Success)
+        assertEquals(1, globalCalls)
+        pendingSuggest.complete(OttResult.Success(listOf("stale suggestion")))
+        inFlightTyping.join()
+
+        // 3. Repeated explicit submission of the same query executes exactly once per submit.
+        assertTrue(flow.onSubmit("Spider-Man 3", services) is OttResult.Success)
+        assertEquals(2, globalCalls)
+
+        // 4. Out-of-order stale global search response is ignored while the latest wins.
+        val oldItem = OttCatalogItem("old-1", "Old", null, null, null, OttStreamType.PROVIDER, "200200", channelId = "old-1", contentId = "old-1", subCategoryId = null)
+        val newItem = OttCatalogItem("new-1", "New", null, null, null, OttStreamType.PROVIDER, "200200", channelId = "new-1", contentId = "new-1", subCategoryId = null)
+        var oldResult: OttResult<List<OttCatalogItem>>? = OttResult.Success(emptyList())
+        var newResult: OttResult<List<OttCatalogItem>>? = null
+        val oldJob = launch { oldResult = flow.onSubmit("old", services) }
+        testScheduler.runCurrent()
+        val newJob = launch { newResult = flow.onSubmit("new", services) }
+        testScheduler.runCurrent()
+        newerGlobal.complete(OttResult.Success(listOf(newItem)))
+        olderGlobal.complete(OttResult.Success(listOf(oldItem)))
+        oldJob.join()
+        newJob.join()
+        assertNull(oldResult)
+        assertEquals(listOf(newItem), (newResult as OttResult.Success).data)
+    }
 }
