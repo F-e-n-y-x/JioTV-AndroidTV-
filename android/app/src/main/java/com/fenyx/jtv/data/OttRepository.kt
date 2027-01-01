@@ -32,6 +32,11 @@ object OttRepository {
     private const val PROVIDER_DIR_URL = "https://api-jiotv.media.jio.com/cnf/provider"
     private const val CATALOG_BASE_URL = "https://content-jiotv.media.jio.com/apis/browse/provider"
     private const val PLAYBACK_URL = "https://jiotvapi.media.jio.com/playback/apis/v1.1/geturl?langId=6"
+    private const val GLOBAL_SEARCH_URL = "https://tv.media.jio.com/apis/v2.3/search/search"
+    private const val GLOBAL_SEARCH_AUTO_URL = "https://tv.media.jio.com/apis/v2.3/search/searchauto"
+    private const val METADATA_BASE_URL = "https://api-jiotv.media.jio.com/metadata/apis/v1/"
+    private const val GLOBAL_SEARCH_USERGROUP = "tvYR7NSNn7rymo3F"
+    private const val GLOBAL_SEARCH_MATURITY_RATING = "100"
     private const val IMAGE_BASE_URL = "https://img.media.jio.com/"
 
     private val NON_CONTENT_ENTITLEMENTS = setOf(
@@ -251,6 +256,8 @@ object OttRepository {
             directoryCache = null
             filterCache.clear()
             catalogCache.clear()
+            globalSearchCache.clear()
+            globalSuggestCache.clear()
             inFlightRequests.clear()
         }
         if (dirToClean != null && dirToClean.exists()) {
@@ -269,6 +276,8 @@ object OttRepository {
                 directoryCache = null
                 filterCache.clear()
                 catalogCache.clear()
+                globalSearchCache.clear()
+                globalSuggestCache.clear()
                 inFlightRequests.clear()
             }
             activeAccountKey = accountKey
@@ -1856,6 +1865,336 @@ object OttRepository {
                 unsupportedCount = unsupportedCount,
                 hasMore = hasMore,
             )
+        )
+    }
+
+    private val globalSearchCache = object : LinkedHashMap<String, List<OttCatalogItem>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<OttCatalogItem>>?): Boolean =
+            size > 16
+    }
+
+    private val globalSuggestCache = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean =
+            size > 16
+    }
+
+    /** Tracks latest in-flight search/suggestion request so out-of-order responses are ignored. */
+    internal class LatestToken {
+        private val current = java.util.concurrent.atomic.AtomicLong(0L)
+        fun next(): Long = current.incrementAndGet()
+        fun isLatest(token: Long): Boolean = current.get() == token
+    }
+
+    /** Separates typing autocomplete from explicit global-search submission and invalidates stale replies. */
+    internal class SearchFlow(
+        private val fetchSuggestions: suspend (String) -> OttResult<List<String>> = { q -> searchSuggestions(q) },
+        private val fetchGlobal: suspend (String, List<OttProvider>) -> OttResult<List<OttCatalogItem>> = { q, s -> searchGlobalCatalog(q, s) },
+    ) {
+        private val suggestToken = LatestToken()
+        private val globalToken = LatestToken()
+
+        fun cancelSuggestions() { suggestToken.next() }
+        fun cancelGlobal() { globalToken.next() }
+
+        suspend fun onTyping(query: String): OttResult<List<String>>? {
+            val token = suggestToken.next()
+            val result = fetchSuggestions(query)
+            return if (suggestToken.isLatest(token)) result else null
+        }
+
+        suspend fun onSubmit(query: String, services: List<OttProvider>): OttResult<List<OttCatalogItem>>? {
+            suggestToken.next()
+            val token = globalToken.next()
+            val result = fetchGlobal(query, services)
+            return if (globalToken.isLatest(token)) result else null
+        }
+    }
+
+    private val SEARCH_STRIP = Regex("[^\\p{L}\\p{M}\\p{N}]")
+
+    /** Unicode-aware punctuation-insensitive normalizer for search queries and titles (preserves Indic scripts and combining marks). */
+    internal fun normalizeSearchText(raw: String): String =
+        java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC)
+            .lowercase(java.util.Locale.ROOT)
+            .replace(SEARCH_STRIP, "")
+
+    private fun searchTokens(query: String): List<String> =
+        query.trim().split(Regex("\\s+")).map(::normalizeSearchText).filter { it.isNotEmpty() }
+
+    private fun encodeQueryPart(raw: String): String =
+        URLEncoder.encode(raw.trim(), "UTF-8").replace("+", "%20")
+
+    private fun resolveOttBusinessType(raw: Map<String, Any?>): String {
+        // API returns "bussinessType" (double 's'); also accept standard spellings and is_svod=1.
+        val biz = firstNonBlank(
+            raw.optString("bussinessType", "businessType"),
+            raw.optString("business_type"),
+        )?.lowercase().orEmpty()
+        val isSvod = raw["is_svod"]?.toString()?.trim() == "1" || raw["is_svod"] == true
+        return biz.ifEmpty { if (isSvod) "svod" else "" }
+    }
+
+    private fun searchErrorForCode(code: Int, retryAfterSeconds: Int?, label: String): OttError? = when {
+        code == 429 -> OttError.RateLimited(retryAfterSeconds, "Rate limited")
+        code >= 500 -> OttError.UpstreamUnavailable(code, "$label unavailable ($code)")
+        else -> null
+    }
+
+    private fun searchHttpFailure(response: HttpResponse, label: String): OttResult.Failure =
+        OttResult.Failure(
+            searchErrorForCode(response.code, response.retryAfterSeconds, label)
+                ?: OttError.UpstreamUnavailable(response.code, "$label unavailable (${response.code})")
+        )
+
+    private fun isAccountGenerationCurrent(gen: Long): Boolean =
+        synchronized(cacheLock) { accountGeneration == gen }
+
+    internal fun buildGlobalSearchUrl(query: String): String =
+        "$GLOBAL_SEARCH_URL?query=${encodeQueryPart(query)}"
+
+    internal fun buildSearchAutoUrl(query: String): String =
+        "$GLOBAL_SEARCH_AUTO_URL?query=${encodeQueryPart(query)}"
+
+    internal fun buildGlobalSearchHeaders(maturityRating: String = GLOBAL_SEARCH_MATURITY_RATING): Map<String, String> = mapOf(
+        "Accept" to "application/json",
+        "devicetype" to "web",
+        "os" to "web",
+        "m-rating" to maturityRating,
+        "usergroup" to GLOBAL_SEARCH_USERGROUP,
+    )
+
+    internal fun matchProviderByName(rawProviderName: String?, services: List<OttProvider>): OttProvider? {
+        val targets = rawProviderName?.let(::providerNameCandidates)?.toSet().orEmpty()
+        if (targets.isEmpty()) return null
+        return services.firstOrNull { p ->
+            p.isBrowsable && (p.matchNames + p.name).flatMap(::providerNameCandidates).any { it in targets }
+        }
+    }
+
+    internal fun parseGlobalSearchResponse(
+        rawJson: String,
+        query: String,
+        services: List<OttProvider>,
+        maxResults: Int = 100,
+    ): OttResult<List<OttCatalogItem>> {
+        val words = searchTokens(query)
+        if (words.isEmpty()) return OttResult.Success(emptyList())
+        val root = parseJsonObject(rawJson)
+            ?: return OttResult.Failure(OttError.InvalidResponse("Malformed search JSON"))
+        searchErrorForCode(root.optIntVal("code", "Code", default = 200), null, "Search service")
+            ?.let { return OttResult.Failure(it) }
+        val data = root.optObject("data", "Data") ?: return OttResult.Success(emptyList())
+
+        val seen = HashSet<String>()
+        val mapped = ArrayList<OttCatalogItem>()
+        for ((sectionKey, defaultType) in listOf("movies" to "Movie", "shows" to "Show")) {
+            val arr = data.optArray(sectionKey) ?: continue
+            for (elem in arr) {
+                val raw = elem as? Map<*, *> ?: continue
+                @Suppress("UNCHECKED_CAST")
+                val obj = raw as Map<String, Any?>
+                val item = mapGlobalSearchItem(obj, defaultType, services) ?: continue
+                val key = "${item.providerId.lowercase()}:${(item.contentId ?: item.id).lowercase()}"
+                if (seen.add(key)) mapped.add(item)
+            }
+        }
+        // Jio's search returns noisy fuzzy hits; require every query token in title/meta (punctuation-insensitive).
+        val serviceNames = services.associate { (it.primaryBrowsableId ?: "").lowercase() to it.name }
+        val (inTitle, others) = mapped.filter { i ->
+            val hay = normalizeSearchText(
+                (listOf(i.title, i.subtitle, i.description, i.language, serviceNames[i.providerId.lowercase()]) + i.genres + i.tags)
+                    .filterNotNull().joinToString(" ")
+            )
+            words.all { it in hay }
+        }.partition { i ->
+            val t = normalizeSearchText(i.title)
+            words.all { it in t }
+        }
+        return OttResult.Success((inTitle + others).take(maxResults))
+    }
+
+    private fun mapGlobalSearchItem(
+        raw: Map<String, Any?>,
+        defaultContentType: String,
+        services: List<OttProvider>,
+    ): OttCatalogItem? {
+        val contentId = firstNonBlank(raw.optString("contentId", "content_id"), raw.optString("showId")) ?: return null
+        val matched = matchProviderByName(raw.optString("provider"), services) ?: return null
+        val providerId = matched.primaryBrowsableId ?: return null
+        val title = plainText(firstNonBlank(raw.optString("clip_name", "showname", "name", "title")) ?: return null)
+        val subCategoryId = firstNonBlank(raw.optString("sub_category_id", "subCategoryId"))
+        val businessType = resolveOttBusinessType(raw)
+        val streamType: OttStreamType
+        val channelId: String?
+        if (subCategoryId == null && (businessType == "svod" || businessType == "avod" || businessType.isEmpty())) {
+            channelId = contentId
+            streamType = OttStreamType.PROVIDER
+        } else {
+            channelId = null
+            streamType = OttStreamType.VOD
+        }
+
+        val subtitle = raw.optString("subtitle")
+        val subtitleParts = subtitle?.split("|")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val rawGenres = raw.optArray("genres")?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+        val genres = rawGenres.ifEmpty {
+            subtitleParts.firstOrNull()?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        }
+        val yearFromDate = raw.optString("showdate")?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val yearFromSub = subtitleParts.lastOrNull()?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+        val durationSec = raw.optIntVal("duration", default = 0)
+        val durationText = if (durationSec > 0) "${(durationSec / 60).coerceAtLeast(1)} min" else null
+        val tags = raw.optArray("keywords")?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+
+        return OttCatalogItem(
+            id = contentId,
+            title = title,
+            subtitle = subtitle,
+            description = firstNonBlank(raw.optString("description", "episode_desc")),
+            imageUrl = normalizeImageUrl(firstNonBlank(raw.optString("clip_thumbnail", "image", "thumbnail"))),
+            streamType = streamType,
+            providerId = providerId,
+            channelId = channelId,
+            contentId = contentId,
+            subCategoryId = subCategoryId,
+            releaseYear = yearFromDate ?: yearFromSub,
+            durationText = durationText,
+            language = firstNonBlank(raw.optString("clip_language", "language")),
+            genres = genres,
+            contentRating = raw.optString("rating"),
+            contentType = firstNonBlank(raw.optString("contentType")) ?: defaultContentType,
+            tags = tags,
+        )
+    }
+
+    internal suspend fun searchGlobalCatalog(
+        query: String,
+        services: List<OttProvider>,
+        transport: HttpTransport = defaultTransport,
+        maturityRating: String = GLOBAL_SEARCH_MATURITY_RATING,
+    ): OttResult<List<OttCatalogItem>> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || services.isEmpty()) return@withContext OttResult.Success(emptyList())
+        val gen = synchronized(cacheLock) { accountGeneration }
+        val serviceKey = services.mapNotNull { it.primaryBrowsableId?.lowercase() }.sorted().joinToString(",")
+        val cacheKey = "${normalizeSearchText(trimmed)}|$maturityRating|$serviceKey"
+        synchronized(cacheLock) { globalSearchCache[cacheKey] }?.let { return@withContext OttResult.Success(it, fromCache = true) }
+        val response = try {
+            transport.get(buildGlobalSearchUrl(trimmed), buildGlobalSearchHeaders(maturityRating))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            return@withContext OttResult.Failure(OttError.NetworkFailure(t.message ?: "Search request failed"))
+        }
+        if (!isAccountGenerationCurrent(gen)) {
+            return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
+        }
+        if (response.code !in 200..299) return@withContext searchHttpFailure(response, "Search")
+        val parsed = parseGlobalSearchResponse(response.body, trimmed, services)
+        if (parsed is OttResult.Success) {
+            synchronized(cacheLock) {
+                if (accountGeneration != gen) return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
+                globalSearchCache[cacheKey] = parsed.data
+            }
+        }
+        parsed
+    }
+
+    internal fun parseSearchSuggestionsResponse(
+        rawJson: String,
+        query: String,
+        maxSuggestions: Int = 8,
+    ): OttResult<List<String>> {
+        val normQuery = normalizeSearchText(query)
+        if (normQuery.isEmpty()) return OttResult.Success(emptyList())
+        val words = searchTokens(query)
+        val root = parseJsonObject(rawJson)
+            ?: return OttResult.Failure(OttError.InvalidResponse("Malformed suggestion JSON"))
+        searchErrorForCode(root.optIntVal("code", "Code", default = 200), null, "Suggestion service")
+            ?.let { return OttResult.Failure(it) }
+        val items = root.optObject("data", "Data")?.optArray("items") ?: return OttResult.Success(emptyList())
+
+        val seen = HashSet<String>()
+        val candidates = ArrayList<String>()
+        for (elem in items) {
+            val raw = elem as? Map<*, *> ?: continue
+            @Suppress("UNCHECKED_CAST")
+            val obj = raw as Map<String, Any?>
+            // Keep only OTT entries; drop live TV channels and EPG programme hits.
+            val biz = resolveOttBusinessType(obj)
+            if (biz != "svod" && biz != "avod") continue
+            val name = plainText(obj.optString("name")?.trim().orEmpty())
+            if (name.isEmpty()) continue
+            val norm = normalizeSearchText(name)
+            if (norm.isEmpty() || !seen.add(norm)) continue
+            candidates.add(name)
+        }
+        val (prefix, rest) = candidates.partition { normalizeSearchText(it).startsWith(normQuery) }
+        val (tokenMatch, tail) = rest.partition { c ->
+            val n = normalizeSearchText(c)
+            words.all { it in n }
+        }
+        return OttResult.Success((prefix + tokenMatch + tail).take(maxSuggestions))
+    }
+
+    internal suspend fun searchSuggestions(
+        query: String,
+        transport: HttpTransport = defaultTransport,
+        maturityRating: String = GLOBAL_SEARCH_MATURITY_RATING,
+    ): OttResult<List<String>> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        // Single-character queries return hundreds of noisy channel/title hits from searchauto.
+        if (trimmed.length < 2) return@withContext OttResult.Success(emptyList())
+        val gen = synchronized(cacheLock) { accountGeneration }
+        val cacheKey = "${normalizeSearchText(trimmed)}|$maturityRating"
+        synchronized(cacheLock) { globalSuggestCache[cacheKey] }?.let { return@withContext OttResult.Success(it, fromCache = true) }
+        val response = try {
+            transport.get(buildSearchAutoUrl(trimmed), buildGlobalSearchHeaders(maturityRating))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            return@withContext OttResult.Failure(OttError.NetworkFailure(t.message ?: "Suggestion request failed"))
+        }
+        if (!isAccountGenerationCurrent(gen)) {
+            return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
+        }
+        if (response.code !in 200..299) return@withContext searchHttpFailure(response, "Suggestions")
+        val parsed = parseSearchSuggestionsResponse(response.body, trimmed)
+        if (parsed is OttResult.Success) {
+            synchronized(cacheLock) {
+                if (accountGeneration != gen) return@withContext OttResult.Failure(OttError.AuthExpired("Account changed"))
+                globalSuggestCache[cacheKey] = parsed.data
+            }
+        }
+        parsed
+    }
+
+    /** Lazy metadata enrichment for a single selected search result (never called per search row). */
+    internal suspend fun enrichItemMetadata(
+        item: OttCatalogItem,
+        transport: HttpTransport = defaultTransport,
+    ): OttCatalogItem = withContext(Dispatchers.IO) {
+        val cid = item.contentId?.takeIf { it.isNotBlank() } ?: return@withContext item
+        val response = try {
+            transport.get("$METADATA_BASE_URL${encodeQueryPart(cid)}", buildGlobalSearchHeaders() + ("versioncode" to "296"))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            return@withContext item
+        }
+        if (response.code !in 200..299) return@withContext item
+        val root = parseJsonObject(response.body) ?: return@withContext item
+        val durSec = root.optIntVal("totalDuration", default = 0)
+        val genres = root.optArray("genres")?.mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+        item.copy(
+            description = firstNonBlank(root.optString("description"), item.description),
+            releaseYear = firstNonBlank(root.optString("year"), item.releaseYear),
+            durationText = if (durSec > 0) "${(durSec / 60).coerceAtLeast(1)} min" else item.durationText,
+            contentRating = firstNonBlank(root.optString("maturityRating"), item.contentRating),
+            language = firstNonBlank(root.optString("language"), item.language),
+            genres = genres.ifEmpty { item.genres },
+            landscapeImageUrl = normalizeImageUrl(root.optString("banner")) ?: item.landscapeImageUrl,
+            imageUrl = item.imageUrl ?: normalizeImageUrl(root.optString("image")),
         )
     }
 
