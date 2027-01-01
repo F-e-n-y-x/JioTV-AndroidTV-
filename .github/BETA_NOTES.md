@@ -1,5 +1,8 @@
 # JTV 3.0 beta 1
 
+## 🎉 Happy New Year 2027!
+JTV starts the year with a new look and OTT. Thank you for every test, report and idea that got it here.
+
 > **This is a beta.** It is new and can have bugs. Install `JTV-v3.0-beta.1.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (**Settings → Back up settings and favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
 
 ## New in 3.0
