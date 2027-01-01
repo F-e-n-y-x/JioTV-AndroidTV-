@@ -115,76 +115,50 @@ internal fun OttResults(
         suggestions = if (res is com.fenyx.jtv.data.OttResult.Success) res.data else emptyList()
     }
 
+    // What JTV has read of each service: shown while typing, and with Jio's results, which are films and shows only
+    // (clips, as of FanCode and the free services, are nowhere else).
+    LaunchedEffect(services) { if (services.isNotEmpty()) vm.loadForSearch(services) }
+    var local by remember { mutableStateOf<Pair<String, List<OttCatalogItem>>?>(null) }
+    LaunchedEffect(query, batches, services) {
+        if (query.isEmpty()) { local = null; return@LaunchedEffect }
+        if (vm.searchReturn == null) delay(200)
+        local = query to withContext(Dispatchers.Default) { OttShelves.match(batches.values.flatMap { it.items }, query, services::nameOf).take(100) }
+    }
     var found by remember { mutableStateOf<Triple<Int, String, List<OttCatalogItem>>?>(null) }
     var remoteBusy by remember { mutableStateOf(false) }
-    var fallbackLocal by remember { mutableStateOf<Pair<Int, String>?>(null) }
     // Global search runs strictly on explicit submit (Enter/Search, suggestion click, or final voice).
     LaunchedEffect(submittedQuery, submitSeq, services) {
-        if (submittedQuery.isEmpty()) {
-            vm.cancelGlobalSearch()
-            found = null
-            remoteBusy = false
-            fallbackLocal = null
-            return@LaunchedEffect
-        }
-        if (services.isEmpty()) {
-            remoteBusy = false
-            fallbackLocal = null
-            found = null
-            return@LaunchedEffect
-        }
         found = null
-        fallbackLocal = null
+        remoteBusy = false
+        if (submittedQuery.isEmpty()) vm.cancelGlobalSearch()
+        if (submittedQuery.isEmpty() || services.isEmpty()) return@LaunchedEffect
         remoteBusy = true
         val res = vm.searchGlobal(submittedQuery, services) ?: return@LaunchedEffect
         remoteBusy = false
-        when (res) {
-            is com.fenyx.jtv.data.OttResult.Success -> {
-                fallbackLocal = null
-                found = Triple(submitSeq, submittedQuery, res.data)
-            }
-            is com.fenyx.jtv.data.OttResult.Failure -> {
-                if (res.error is com.fenyx.jtv.data.OttError.AuthExpired) {
-                    fallbackLocal = null
-                    found = Triple(submitSeq, submittedQuery, emptyList())
-                } else {
-                    fallbackLocal = submitSeq to submittedQuery
-                    vm.loadForSearch(services)
-                }
-            }
-        }
-    }
-    // Local progressive fallback only when the submitted remote global search request fails.
-    LaunchedEffect(submittedQuery, submitSeq, batches, services, fallbackLocal) {
-        if (submittedQuery.isEmpty() || fallbackLocal != (submitSeq to submittedQuery)) return@LaunchedEffect
-        found = Triple(submitSeq, submittedQuery, withContext(Dispatchers.Default) {
-            OttShelves.match(batches.values.flatMap { it.items }, submittedQuery, services::nameOf).distinctBy(OttController::itemKey).take(100)
-        })
+        // When it fails, JTV's own list is still there.
+        found = Triple(submitSeq, submittedQuery, (res as? com.fenyx.jtv.data.OttResult.Success)?.data.orEmpty())
     }
     val hasSubmitted = submittedQuery.isNotEmpty()
     val matchesSubmission = found?.first == submitSeq && found?.second == submittedQuery
-    val hits = when {
-        query.isEmpty() -> history.map { it.item }
-        hasSubmitted && matchesSubmission -> found?.third.orEmpty()
-        else -> emptyList()
+    val hits = remember(query.isEmpty(), history, local, found, matchesSubmission) {
+        if (query.isEmpty()) history.map { it.item } else OttShelves.joined(if (matchesSubmission) found?.third.orEmpty() else emptyList(), local?.second.orEmpty())
     }
-    val busy = isOttSearchBusy(
-        hasSubmitted = hasSubmitted,
+    val busy = if (hasSubmitted) isOttSearchBusy(
+        hasSubmitted = true,
         isLoadingProviders = state.isLoadingProviders,
         hasServices = services.isNotEmpty(),
         remoteBusy = remoteBusy,
-        fallbackActive = fallbackLocal == (submitSeq to submittedQuery),
+        fallbackActive = hits.isEmpty(),
         localSearching = searching,
         matchesCurrentSubmission = matchesSubmission,
-    )
+    ) else searching || state.isLoadingProviders || (query.isNotEmpty() && local?.first != query)
     val c = Jtv.colors
     val tv = Jtv.isTv
     val inset = RingRoom
     val grid = rememberLazyGridState()
-    var shownSubmit by rememberSaveable { mutableIntStateOf(submitSeq) }
-    LaunchedEffect(submitSeq, query.isEmpty()) {
-        if (query.isEmpty() || submitSeq != shownSubmit) { shownSubmit = submitSeq; grid.scrollToItem(0) }
-    }
+    val showing = "$submitSeq $query"
+    var shown by rememberSaveable { mutableStateOf(showing) }
+    LaunchedEffect(showing) { if (showing != shown) { shown = showing; grid.scrollToItem(0) } }
     // Back from a video: to its card, not to the keyboard.
     var backTo by remember { mutableStateOf<String?>(null) }
     val backFocus = remember { FocusRequester() }
@@ -229,16 +203,17 @@ internal fun OttResults(
         }
         val note = when {
             query.isEmpty() -> if (hits.isEmpty()) stringResource(R.string.ott_search_hint) else null
-            !hasSubmitted -> if (suggestions.isEmpty()) stringResource(R.string.ott_search_hint) else null
             hits.isEmpty() -> when {
+                !hasSubmitted && suggestions.isNotEmpty() -> null
                 busy -> stringResource(R.string.ott_searching)
                 services.isEmpty() -> state.error?.let { formatOttError(it).first } ?: stringResource(R.string.ott_no_providers_title)
+                !hasSubmitted -> stringResource(R.string.ott_search_hint)
                 else -> stringResource(R.string.search_no_match, submittedQuery)
             }
             else -> null
         }
         if (note != null) { Text(note, style = textStyle(17.sp), color = c.t2, modifier = Modifier.padding(top = 20.dp)); return@Column }
-        if (!hasSubmitted && query.isNotEmpty()) return@Column
+        if (hits.isEmpty()) return@Column
         val title = when {
             query.isEmpty() -> stringResource(R.string.ott_continue)
             busy -> stringResource(R.string.ott_searching)

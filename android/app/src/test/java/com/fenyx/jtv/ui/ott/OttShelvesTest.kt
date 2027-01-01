@@ -107,4 +107,12 @@ class OttShelvesTest {
         val row = OttShelves.mix(listOf(listOf(v("a1"), v("a2"), v("a3")), emptyList(), listOf(v("b1"))), max = 3)
         assertEquals(listOf("a1", "b1", "a2"), row.map { it.id })
     }
+
+    @Test fun jioResultsAndOwnFindsAreOneListWithoutRepeats() {
+        fun v(id: String, content: String, service: String = "p") = OttCatalogItem(id, id, null, null, null, OttStreamType.PROVIDER, service, id, content, null)
+        val jio = listOf(v("c1", "c1"), v("c2", "c2"))
+        val own = listOf(v("p-c2", "c2"), v("clip", "c9"), v("q-c1", "c1", service = "q"))
+        assertEquals(listOf("c1", "c2", "clip", "q-c1"), OttShelves.joined(jio, own).map { it.id })
+        assertEquals(own, OttShelves.joined(emptyList(), own)) // Jio didn't answer
+    }
 }

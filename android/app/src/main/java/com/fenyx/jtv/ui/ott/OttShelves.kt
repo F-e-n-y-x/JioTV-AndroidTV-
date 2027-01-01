@@ -123,6 +123,10 @@ internal class OttShelves(private val source: OttDataSource, private val scope: 
         fun mix(rows: List<List<OttCatalogItem>>, max: Int = NEWEST): List<OttCatalogItem> =
             (0 until (rows.maxOfOrNull { it.size } ?: 0)).flatMap { i -> rows.mapNotNull { it.getOrNull(i) } }.distinctBy(OttController::itemKey).take(max)
 
+        /** Jio's results, then what JTV found itself; a video both have only once. */
+        fun joined(jio: List<OttCatalogItem>, own: List<OttCatalogItem>, max: Int = 100): List<OttCatalogItem> =
+            (jio + own).distinctBy { "${it.providerId}:${it.contentId ?: it.id}".lowercase() }.distinctBy(OttController::itemKey).take(max)
+
         /** Videos with every word of [query] in their title, tournament, keywords, genres or service; titles first. */
         fun match(items: List<OttCatalogItem>, query: String, serviceOf: (OttCatalogItem) -> String?): List<OttCatalogItem> {
             val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
