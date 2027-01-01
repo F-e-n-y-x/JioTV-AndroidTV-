@@ -410,17 +410,15 @@ internal fun StageRow(
     playing: Boolean = false,
     /** Says when a show found by search is on, in place of the channel's name. */
     note: String? = null,
-    /** Lower rows for the player's own list. */
-    compact: Boolean = false,
 ) {
     val c = Jtv.colors
     JtvClickable(
-        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().heightIn(min = if (compact) 64.dp else 84.dp),
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().heightIn(min = 84.dp),
         shape = StageShape.Row, container = if (isMoving) c.tx.copy(alpha = 0.16f) else Color.Transparent,
     ) { focused ->
         val fg = if (focused) c.invTx else c.tx
-        Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ShowArt(program?.posterUrl, channel.logoUrl, channel.name, Modifier.size(if (compact) 92.dp else 120.dp, if (compact) 52.dp else 68.dp))
+        Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ShowArt(program?.posterUrl, channel.logoUrl, channel.name, Modifier.size(120.dp, 68.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(program?.title ?: channel.name, style = textStyle(17.sp, FontWeight.SemiBold), color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -435,7 +433,57 @@ internal fun StageRow(
                     if (isFavorite) Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.home_favourite), tint = fg.copy(alpha = 0.72f),
                         modifier = Modifier.padding(start = 6.dp).size(14.dp))
                 }
-                if (program != null && now >= program.startMs) JtvProgress(program.progress(now), Modifier.padding(top = if (compact) 5.dp else 7.dp), color = fg, track = fg.copy(alpha = 0.22f))
+                if (program != null && now >= program.startMs) JtvProgress(program.progress(now), Modifier.padding(top = 7.dp), color = fg, track = fg.copy(alpha = 0.22f))
+            }
+        }
+    }
+}
+
+/**
+ * A channel as plain words: number, logo, name and what is on, no picture. Large enough to read from the sofa.
+ * [narrow] puts the show under the name, for the list beside the picture in the player.
+ */
+@Composable
+internal fun StageListRow(
+    channel: Channel, number: Int, program: EpgProgram?, now: Long, isFavorite: Boolean, isMoving: Boolean,
+    onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier,
+    playing: Boolean = false, narrow: Boolean = false,
+) {
+    val c = Jtv.colors
+    JtvClickable(
+        onClick = onClick, onLongClick = onLongClick, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = StageShape.Row, container = if (isMoving) c.tx.copy(alpha = 0.16f) else Color.Transparent,
+    ) { focused ->
+        val fg = if (focused) c.invTx else c.tx
+        val show = program?.title ?: groupLabel(channel.group)
+        Row(Modifier.align(Alignment.CenterStart).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (number > 0) number.toString() else "", style = textStyle(20.sp, FontWeight.Bold).copy(fontFeatureSettings = "tnum"), color = fg,
+                maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = if (narrow) 44.dp else 56.dp))
+            Spacer(Modifier.width(8.dp))
+            // Always on its own dark plate: white logos would vanish on the white of the focused row.
+            Box(Modifier.size(58.dp, 36.dp).background(PlateColor, StageShape.Picture).padding(horizontal = 5.dp, vertical = 4.dp)) {
+                BareLogo(channel.logoUrl, Modifier.fillMaxSize(), Alignment.Center, onPlate = true, small = true)
+            }
+            Spacer(Modifier.width(14.dp))
+            val name: @Composable (Modifier) -> Unit = { m ->
+                Row(m, verticalAlignment = Alignment.CenterVertically) {
+                    if (playing) Box(Modifier.padding(end = 7.dp).size(8.dp).background(fg, StageShape.Round))
+                    Text(channel.name, style = textStyle(if (narrow) 18.sp else 20.sp, FontWeight.SemiBold), color = fg, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (isFavorite) Icon(Icons.Filled.Star, contentDescription = stringResource(R.string.home_favourite), tint = fg.copy(alpha = 0.72f),
+                        modifier = Modifier.padding(start = 7.dp).size(16.dp))
+                }
+            }
+            if (narrow) Column(Modifier.weight(1f)) {
+                name(Modifier)
+                if (show.isNotBlank()) Text(show, style = textStyle(15.sp), color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                name(Modifier.weight(0.42f))
+                Spacer(Modifier.width(20.dp))
+                Text(show, style = textStyle(18.sp), color = fg.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(0.58f))
+                Box(Modifier.padding(start = 20.dp).width(96.dp)) {
+                    if (program != null && now >= program.startMs) JtvProgress(program.progress(now), color = fg, track = fg.copy(alpha = 0.22f))
+                }
             }
         }
     }

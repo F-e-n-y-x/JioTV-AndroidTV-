@@ -1,7 +1,6 @@
 package com.fenyx.jtv.ui.player
 
 import com.fenyx.jtv.ui.stage.focusFor
-import com.fenyx.jtv.ui.stage.stagePlate
 import com.fenyx.jtv.data.shownNo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,12 +12,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +31,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,15 +52,13 @@ import com.fenyx.jtv.ui.components.LocalNow
 import com.fenyx.jtv.ui.components.textStyle
 import com.fenyx.jtv.ui.main.MainViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /*
- * Two-pane channel browser for the TV player ("Option 2" mockup): categories on the left, channels on
- * the right, each with its picture. The old horizontal strip stays
- * in PlayerOverlays/PlayerStrap and is chosen by the `player_browser_style` setting.
+ * One slim, see-through column at the side of the picture (#82): the channels, and with Left the categories in
+ * their place. The horizontal strip in PlayerOverlays/PlayerStrap is the other style, chosen by the `player_browser_style` setting.
  *
- * Keys are handled here, in the two columns, not in the player's root handler (which lets arrows through
+ * Keys are handled here, in the column, not in the player's root handler (which lets arrows through
  * while the panel is open): Up/Down/Left/Right never leave the panel by accident.
  */
 
@@ -121,8 +116,10 @@ private data class CatItem(val id: String, val count: Int)
 
 private class JobSlot { var job: Job? = null }
 
-private val PanelWidth = 600.dp
-private val CatWidth = 176.dp
+private val PanelWidth = 400.dp
+
+/** Dark enough for white words over a white picture, light enough to follow the show behind it. */
+private val PanelGround = androidx.compose.ui.graphics.Color(0xCC0B0B0D)
 
 /** The left overlay plate. Put it at the start edge of the player; the video stays visible on the right. */
 @Composable
@@ -177,14 +174,14 @@ internal fun BrowsePanel(ui: PlayerUi, d: OverlayData, modifier: Modifier = Modi
     }
 
     fun route(key: PanelKey) {
-        // A category previewed < 120 ms ago is still pending: commit it first, so Right enters it.
+        // The category focus rests on opens now, not while passing over it.
         pending?.let { if (it != ui.browseGroup) commit(it) }
         val to = panelColumnAfter(col, key)
         if (to == col) return
         val g = ui.browseGroup ?: MainViewModel.GROUP_ALL
         if (to == BrowseCol.Categories) {
+            pending = null
             col = to
-            runCatching { catReq[g]?.requestFocus() }
         } else if (d.resolveGroup(g).isNotEmpty()) {
             col = to
             enterTok++
@@ -193,13 +190,16 @@ internal fun BrowsePanel(ui: PlayerUi, d: OverlayData, modifier: Modifier = Modi
 
     // Opening (and entering the channel column from the categories): focus + scroll the browsed row.
     LaunchedEffect(enterTok, ui.browseFocusToken) { focusChannel(open = true) }
-    // Previewing a category: the list follows focus after a short pause, so a quick run of Up/Down
-    // rebuilds it once, not on every key.
-    LaunchedEffect(pending) {
-        val g = pending ?: return@LaunchedEffect
-        if (g == ui.browseGroup) return@LaunchedEffect
-        delay(120)
-        commit(g)
+    // The categories take the channels' place: focus the one that is open.
+    LaunchedEffect(col) {
+        if (col != BrowseCol.Categories) return@LaunchedEffect
+        val i = cats.indexOfFirst { it.id == ui.browseGroup }.coerceAtLeast(0)
+        catIdx = i
+        catState.scrollToItem((i - 3).coerceAtLeast(0))
+        repeat(4) {
+            withFrameNanos { }
+            if (runCatching { catReq[cats[i].id]?.requestFocus() ?: false }.getOrDefault(false)) return@LaunchedEffect
+        }
     }
 
     val onChanFocus = remember(ui) { { i: Int -> ui.browseIndex = i; col = BrowseCol.Channels } }
@@ -211,35 +211,23 @@ internal fun BrowsePanel(ui: PlayerUi, d: OverlayData, modifier: Modifier = Modi
     val onCatClick = remember { { id: String -> catClick.value(id) } }
 
     Column(
-        modifier.width(PanelWidth).fillMaxHeight().stagePlate()
-            .padding(start = 48.dp, end = 16.dp, top = 27.dp, bottom = 27.dp),
+        modifier.width(PanelWidth).fillMaxHeight().background(PanelGround)
+            .padding(start = 36.dp, end = 12.dp, top = 27.dp, bottom = 27.dp),
     ) {
-        // ── Header: category + count, and what the dot means ──
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            JText(groupLabel(bGroup), 24.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
-            Spacer(Modifier.width(10.dp))
-            Text(
-                list.size.toString(), style = textStyle(14.sp).copy(fontFeatureSettings = "tnum"), color = c.t2, maxLines = 1,
-                modifier = Modifier.padding(bottom = 4.dp),
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.Bottom) {
+            JText(if (col == BrowseCol.Categories) stringResource(R.string.settings_categories) else groupLabel(bGroup), 24.sp, weight = FontWeight.Bold,
+                modifier = Modifier.weight(1f, fill = false))
+            if (col == BrowseCol.Channels) Text(
+                list.size.toString(), style = textStyle(14.sp).copy(fontFeatureSettings = "tnum"), color = c.tx.copy(alpha = 0.8f), maxLines = 1,
+                modifier = Modifier.padding(start = 10.dp, bottom = 4.dp),
             )
-            Spacer(Modifier.weight(1f))
-            if (positional) {
-                JText(stringResource(R.string.player_panel_fav_note), 14.sp, color = c.t2, modifier = Modifier.padding(bottom = 4.dp))
-            } else {
-                Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PlayingDot()
-                    Spacer(Modifier.width(8.dp))
-                    JText(stringResource(R.string.player_playing), 14.sp, color = c.t2)
-                }
-            }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // ── Two columns ──
-        Row(Modifier.fillMaxWidth().weight(1f)) {
-            LazyColumn(
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (col == BrowseCol.Categories) LazyColumn(
                 state = catState,
-                modifier = Modifier.width(CatWidth).fillMaxHeight().onPreviewKeyEvent { ev ->
+                modifier = Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (ev.key) {
                         // Native focus moves between rows; the ends are swallowed so focus can't escape sideways.
@@ -260,10 +248,9 @@ internal fun BrowsePanel(ui: PlayerUi, d: OverlayData, modifier: Modifier = Modi
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            LazyColumn(
+            else LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxHeight().onPreviewKeyEvent { ev ->
+                modifier = Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
                     if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (ev.key) {
                         Key.DirectionUp, Key.DirectionDown -> {
@@ -284,43 +271,31 @@ internal fun BrowsePanel(ui: PlayerUi, d: OverlayData, modifier: Modifier = Modi
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(list, key = { _, ch -> ch.id }, contentType = { _, _ -> "row" }) { i, ch ->
-                    com.fenyx.jtv.ui.stage.StageRow(
+                    com.fenyx.jtv.ui.stage.StageListRow(
                         channel = ch, number = if (positional) i + 1 else ch.shownNo, program = rememberNowNext(d.epg, ch.id)?.now, now = LocalNow.current,
                         isFavorite = false, isMoving = false, onClick = { onChanClick(i) }, onLongClick = onChanHold,
                         modifier = Modifier.focusRequester(chanReq.focusFor(i)).onFocusChanged { if (it.hasFocus) onChanFocus(i) },
-                        playing = ch.id == playingId, compact = true,
+                        playing = ch.id == playingId, narrow = true,
                     )
                 }
             }
         }
 
-        // ── Key hints for the column that has focus ──
-        Spacer(Modifier.height(14.dp))
-        PanelHint(col, positional)
+        Spacer(Modifier.height(10.dp))
+        PanelHint(col)
     }
 }
 
 // ───────────────────────── Pieces ─────────────────────────
 
 @Composable
-private fun PlayingDot() {
-    Box(Modifier.size(7.dp).clip(CircleShape).background(Jtv.colors.tx))
-}
-
-@Composable
-private fun PanelHint(col: BrowseCol, favourites: Boolean) {
+private fun PanelHint(col: BrowseCol) {
     val c = Jtv.colors
-    val items: List<Pair<String, String>> = if (col == BrowseCol.Categories) listOf(
-        stringResource(R.string.player_key_up_down) to stringResource(R.string.player_hint_category),
-        stringResource(R.string.player_key_ok_right) to stringResource(R.string.player_hint_channels),
-        stringResource(R.string.player_key_back) to stringResource(R.string.player_hint_close),
-    ) else listOf(
+    val items = if (col == BrowseCol.Categories) listOf(stringResource(R.string.player_key_ok_right) to stringResource(R.string.player_hint_channels))
+    else listOf(
         stringResource(R.string.player_key_left) to stringResource(R.string.player_hint_categories),
-        stringResource(R.string.player_key_up_down) to stringResource(R.string.player_hint_channel),
         stringResource(R.string.player_key_ok) to stringResource(R.string.player_hint_watch),
-        if (favourites) stringResource(R.string.player_key_hold_ok) to stringResource(R.string.player_hint_options)
-        else stringResource(R.string.player_key_digits) to stringResource(R.string.player_hint_channel_number),
-        stringResource(R.string.player_key_back) to stringResource(R.string.player_hint_close),
+        stringResource(R.string.player_key_hold_ok) to stringResource(R.string.player_hint_options),
     )
-    KeyHint(items, keyColor = c.t2, color = c.t3)
+    KeyHint(items, Modifier.padding(start = 12.dp), keyColor = c.tx, color = c.tx.copy(alpha = 0.8f))
 }

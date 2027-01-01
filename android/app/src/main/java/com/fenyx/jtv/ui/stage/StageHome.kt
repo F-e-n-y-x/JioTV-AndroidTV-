@@ -126,6 +126,33 @@ internal fun StageHome(
     }
 }
 
+/** TV and wide tablets, "Simple list" (#82): the sections, the categories and one channel per line. No pictures. */
+@Composable
+internal fun StageListHome(
+    tabs: @Composable (Modifier, PaddingValues) -> Unit, moving: String?, hints: List<Pair<String, String>>,
+    onTab: (PhoneTab) -> Unit, list: @Composable (Modifier) -> Unit,
+) {
+    val c = Jtv.colors
+    val tv = Jtv.isTv
+    val side = pageGutter
+    Column(Modifier.fillMaxSize().stageGround().padding(top = if (tv) 27.dp else 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
+            if (tv) TvTabs(PhoneTab.Live, onTab)
+            Spacer(Modifier.weight(1f))
+            StageClock(LocalNow.current, onArt = false)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().padding(end = side), verticalAlignment = Alignment.CenterVertically) {
+            if (moving != null) Text(moving, style = textStyle(18.sp, FontWeight.Bold), color = c.tx, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = side, top = 5.dp, bottom = 5.dp))
+            else tabs(Modifier.weight(1f), PaddingValues(start = side - TabInset, end = 24.dp))
+            if (tv) KeyHint(hints, Modifier.padding(start = 16.dp), keyColor = c.tx.copy(alpha = 0.8f), color = c.tx.copy(alpha = 0.6f))
+        }
+        Spacer(Modifier.height(6.dp))
+        list(Modifier.weight(1f).fillMaxWidth().padding(horizontal = side - 12.dp))
+    }
+}
+
 @Composable
 private fun FeaturedArt(featured: State<Featured?>, modifier: Modifier) {
     featured.value?.let { StageArt(it.nowNext?.now?.posterUrl, it.channel.logoUrl, modifier) }

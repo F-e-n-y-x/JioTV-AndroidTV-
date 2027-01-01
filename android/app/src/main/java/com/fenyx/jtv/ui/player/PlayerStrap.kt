@@ -66,7 +66,7 @@ import kotlinx.coroutines.delay
 // ───────────────────────── Sizes per form factor ─────────────────────────
 
 /** Channel cards over the picture, card width per screen. */
-internal val TvTiles = 172.dp
+internal val TvTiles = 144.dp
 internal val TabletTiles = 172.dp
 internal val PhoneLandTiles = 140.dp
 
@@ -153,6 +153,23 @@ internal fun StageStrap(channel: Channel, epg: EpgSource, modifier: Modifier = M
                     JText("${formatTimeShort(n.startMs)}  ${n.title}", 15.sp, color = c.tx.copy(alpha = 0.76f), modifier = Modifier.padding(start = 28.dp))
                 }
             }
+        }
+    }
+}
+
+/** [StageStrap] on one line, over the channel cards: the smaller the strip, the more of the picture stays (#82). */
+@Composable
+internal fun SlimStrap(channel: Channel, epg: EpgSource, modifier: Modifier = Modifier, timeshift: Timeshift? = null) {
+    val c = Jtv.colors
+    val cur = rememberNowNext(epg, channel.id, always = true)?.now
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        JText(channel.name, 20.sp, weight = FontWeight.Bold)
+        JText(cur?.title ?: channelSubtitle(channel), 18.sp, color = c.tx.copy(alpha = 0.84f), modifier = Modifier.weight(1f, fill = false).padding(start = 16.dp))
+        if (timeshift != null) BehindLiveTag(timeshift, 15.sp, Modifier.padding(start = 14.dp))
+        when {
+            cur == null -> {}
+            isReplaying(cur) -> JText(replayStatus(cur), 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp))
+            else -> com.fenyx.jtv.ui.stage.ShowTime(cur, LocalNow.current, Modifier.padding(start = 20.dp).width(320.dp), size = 15.sp)
         }
     }
 }

@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Which second-level picker / dialog is open. */
-private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, BetaUpdates, NumberWait, EpgUrl, PlaylistReload, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
+private enum class Sheet { None, Theme, DeviceType, AppLanguage, Accent, ChannelView, HomeStyle, BrowserStyle, StartWith, OpenOnStart, AutoStartPermission, AutoStartNoScreen, Quality, Language, PictureSize, Buffer, FastZap, BetaUpdates, NumberWait, EpgUrl, PlaylistReload, PlaylistAdd, PlaylistWeb, Update, ConfirmSignOut, ConfirmChangeMethod }
 
 /**
  * Settings, v2 "Everyday": a plain two-level list. Section labels, then rows of *label + current
@@ -112,6 +112,8 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val simple = settingsManager.uiModeFlow.collectAsState(initial = null).value == SettingsManager.UI_SIMPLE
     // Each mode keeps its own list/grid choice (Advanced also has the switch on the home screen).
     val channelGrid = if (simple) simpleGrid else advancedGrid
+    val homeList by settingsManager.homeListFlow.collectAsState(initial = false)
+    val wideHome = isTv || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 920
     val serverRefreshing by mainViewModel.serverRefreshing.collectAsState()
     val serverRefreshMsg by mainViewModel.serverRefreshMsg.collectAsState()
 
@@ -267,6 +269,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         val hiddenCats = mainViewModel.categoryPrefs.collectAsState().value.hidden.count { it in categoryGroups || it.startsWith("__") }
         add(SRow.Item("categories", stringResource(R.string.settings_categories),
             value = if (hiddenCats == 0) stringResource(R.string.categories_all_shown) else stringResource(R.string.categories_n_hidden, hiddenCats)) { categoriesScreen = true })
+        if (wideHome) add(SRow.Item("homeStyle", stringResource(R.string.settings_home_style),
+            value = stringResource(if (homeList) R.string.settings_home_list else R.string.settings_home_pictures),
+            description = stringResource(R.string.settings_home_style_desc)) { sheet = Sheet.HomeStyle })
         if (!isTv) add(SRow.Item("channelView", stringResource(R.string.settings_channel_view),
             value = stringResource(if (channelGrid) R.string.home_view_grid else R.string.home_view_list)) { sheet = Sheet.ChannelView })
         val hiddenLangsCount = mainViewModel.hiddenLanguages.collectAsState().value.size
@@ -610,6 +615,10 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
                 listOf("list" to stringResource(R.string.home_view_list), "grid" to stringResource(R.string.home_view_grid)), if (channelGrid) "grid" else "list",
                 onSelect = { v -> scope.launch { if (simple) settingsManager.setSimpleGrid(v == "grid") else settingsManager.setChannelGrid(v == "grid") }; sheet = Sheet.None },
                 onDismiss = { sheet = Sheet.None })
+            Sheet.HomeStyle -> PickerDialog(stringResource(R.string.settings_home_style),
+                listOf("pictures" to stringResource(R.string.settings_home_pictures), "list" to stringResource(R.string.settings_home_list)), if (homeList) "list" else "pictures",
+                onSelect = { v -> scope.launch { settingsManager.setHomeList(v == "list") }; sheet = Sheet.None },
+                onDismiss = { sheet = Sheet.None })
             Sheet.BrowserStyle -> PickerDialog(stringResource(R.string.settings_browser_style),
                 listOf("panel" to stringResource(R.string.settings_browser_panel), "strip" to stringResource(R.string.settings_browser_strip)),
                 if (browserPanel) "panel" else "strip",
@@ -736,7 +745,7 @@ internal fun maskMobile(m: String): String = if (m.length < 8) m else m.take(2) 
 
 /** Rows Simple mode keeps: looks, language, picture, backup, account and updates. */
 private val SIMPLE_ROWS = setOf(
-    "uiMode", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
+    "uiMode", "homeStyle", "theme", "appLanguage", "channelView", "start", "quality", "language", "resize",
     "favSave", "favRestore", "number", "method", "refresh", "signout", "version", "update", "betaUpdates", "autoUpdate",
     "jiotv", "ott", "ottServices", "ottLogin", "ottClear", "plReload", "plAdd", "plWeb", // + every playlist row ("pl_<id>")
 )
@@ -765,7 +774,7 @@ private class SettingsSection(val key: String, @param:androidx.annotation.String
 
 /** The settings, by what people come to do; "x*" = every row whose key starts so. */
 private val SECTIONS = listOf(
-    SettingsSection("general", R.string.settings_section_general, StageIcons.Tune, "uiMode", "theme", "accent", "appLanguage", "start", "openOnStart", "deviceType"),
+    SettingsSection("general", R.string.settings_section_general, StageIcons.Tune, "uiMode", "homeStyle", "theme", "accent", "appLanguage", "start", "openOnStart", "deviceType"),
     SettingsSection("channels", R.string.settings_section_channels, StageIcons.LiveTv, "categories", "channelLanguages", "channelView", "variants", "notInPlan", "epg"),
     SettingsSection("watching", R.string.settings_section_watching, StageIcons.HighQuality, "quality", "language", "resize", "browser", "remote", "pip"),
     SettingsSection("playlists", R.string.playlists_section, StageIcons.PlaylistPlay, "jiotv", "cncverse", "pl_*", "plAdd", "plWeb"),
@@ -779,7 +788,7 @@ private val SECTIONS = listOf(
 private val ROW_ICONS = with(StageIcons) {
     mapOf(
         "uiMode" to ViewList, "theme" to DarkMode, "accent" to Palette, "appLanguage" to Language, "start" to Home, "openOnStart" to PowerSettingsNew, "deviceType" to Devices,
-        "categories" to Category, "channelLanguages" to Translate, "channelView" to GridView, "variants" to Layers, "notInPlan" to VisibilityOff, "epg" to CalendarToday,
+        "categories" to Category, "channelLanguages" to Translate, "homeStyle" to GridView, "channelView" to GridView, "variants" to Layers, "notInPlan" to VisibilityOff, "epg" to CalendarToday,
         "quality" to HighQuality, "language" to RecordVoiceOver, "resize" to AspectRatio, "browser" to ViewSidebar, "remote" to SettingsRemote, "pip" to PictureInPictureAlt,
         "jiotv" to LiveTv, "ott" to PlayCircle, "ottServices" to Category, "ottLogin" to Key, "ottClear" to Replay, "cncverse" to PlaylistPlay, "plAdd" to PlaylistAdd, "plWeb" to PhoneAndroid,
         "devPair" to Devices, "devAuto" to Autorenew, "devNow" to CloudSync, "devName" to Badge, "favSave" to Save, "favRestore" to Restore,

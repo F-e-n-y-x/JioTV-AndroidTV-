@@ -133,18 +133,21 @@ fun MainScreen(
     val epgMode by settingsManager.epgModeFlow.collectAsState(initial = false)
     val epgData by viewModel.epgData.collectAsState()
     // List or grid (null until the saved choice has loaded, so nothing flashes in the wrong view).
-    val gridPref by settingsManager.channelGridFlow.collectAsState(initial = null)
+    val savedGrid by settingsManager.channelGridFlow.collectAsState(initial = null)
+    val homeList by settingsManager.homeListFlow.collectAsState(initial = null)
+    val gridPref = savedGrid.takeIf { homeList != null }
     // Simple mode: no categories, just Favourites | All channels (All alone until there are favourites),
     // and its own list/grid choice in Settings (grid unless changed; no switch on the home screen).
     val simple = settingsManager.uiModeFlow.collectAsState(initial = null).value == SettingsManager.UI_SIMPLE
     val simpleGrid by settingsManager.simpleGridFlow.collectAsState(initial = true)
-    // TV and wide tablets have one view (Stage); phones and small tablets keep the list / grid choice.
+    // TV and wide tablets choose pictures or a plain list (Home style); phones and small tablets keep the list / grid choice.
     val screen = androidx.compose.ui.platform.LocalConfiguration.current
     val rail = Jtv.form == FormFactor.Tablet || Jtv.isPhoneLandscape
     val wide = Jtv.isTv || screen.screenWidthDp - (if (rail) TabletRailWidth.value.toInt() else 0) >= 840 ||
         // A screen this low (phone held sideways) has no room for a picture above the list.
         (rail && screen.screenHeightDp < 480)
-    val grid = wide || if (simple) simpleGrid else gridPref == true
+    val listHome = wide && homeList == true
+    val grid = if (wide) !listHome else if (simple) simpleGrid else gridPref == true
     val scope = rememberCoroutineScope()
     com.fenyx.jtv.ui.settings.UpdatePrompt(viewModel)
     val lastChannelId by settingsManager.lastChannelIdFlow.collectAsState(initial = null)
@@ -339,7 +342,7 @@ fun MainScreen(
     LaunchedEffect(group) {
         if (shownGroup[0] == group) return@LaunchedEffect
         shownGroup[0] = group
-        if (wide && !gridFocused) { focusedId = null; inGrid = false; lastRow[0] = -1; gridState.scrollToItem(0) }
+        if (wide && !gridFocused) { focusedId = null; inGrid = false; lastRow[0] = -1; if (listHome) listState.scrollToItem(0) else gridState.scrollToItem(0) }
     }
     // Stage grid: Up/Down are worked out here instead of by focus search, which picks the wrong column when the
     // next row isn't laid out yet. The row you are on sits second, with the row above and the rows below in view.
@@ -370,7 +373,7 @@ fun MainScreen(
     androidx.activity.compose.BackHandler(enabled = wide && Jtv.isTv && belowTop && gridFocused && movingId == null) {
         stepJob[0]?.cancel(); stepGoal[0] = -1
         stepJob[0] = scope.launch {
-            gridState.scrollToItem(0)
+            if (listHome) listState.scrollToItem(0) else gridState.scrollToItem(0)
             androidx.compose.runtime.withFrameNanos { }
             shown.firstOrNull()?.let { cardFocus[it.id] }?.let { f -> runCatching { f.requestFocus() } }
         }
@@ -394,7 +397,7 @@ fun MainScreen(
         if (!requestInitialFocus || initialFocusDone || focusTargetId == null || movingId != null || gridPref == null) return@LaunchedEffect
         if (grid && gridCols == 0) return@LaunchedEffect // wait for the grid's first measure
         val idx = shown.indexOfFirst { it.id == focusTargetId }
-        if (wide) gridState.scrollToItem(idx.coerceAtLeast(0) / gridCols * gridCols)
+        if (wide && grid) gridState.scrollToItem(idx.coerceAtLeast(0) / gridCols * gridCols)
         else if (grid) gridState.scrollToItem(gridScrollTarget(idx.coerceAtLeast(0), gridCols))
         else if (idx > 2) listState.scrollToItem(idx - 2)
         androidx.compose.runtime.withFrameNanos { }
@@ -549,7 +552,7 @@ fun MainScreen(
             }
             else -> LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().focusRestorer { if (restoreId != null && targetAttached[0]) targetFocus else FocusRequester.Default }.focusGroup(),
+                modifier = Modifier.fillMaxSize().onFocusChanged { gridFocused = it.hasFocus }.focusRestorer { if (restoreId != null && targetAttached[0]) targetFocus else FocusRequester.Default }.focusGroup(),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
@@ -557,7 +560,25 @@ fun MainScreen(
                     LaunchedEffect(ch.id, epgMode) { if (epgMode) { delay(200); viewModel.fetchNativeEpgIfMissing(ch.id) } }
                     val nowProg by remember(ch.id, now) { androidx.compose.runtime.derivedStateOf { epgData[ch.id]?.firstOrNull { it.startMs <= now && now < it.stopMs } } }
                     if (ch.id == focusTargetId) TrackAttached(targetAttached)
-                    StageRow(
+                    if (listHome) {
+                        val own = remember(ch.id) { FocusRequester() }
+                        androidx.compose.runtime.DisposableEffect(ch.id) {
+                            cardFocus[ch.id] = own
+                            onDispose { if (cardFocus[ch.id] === own) cardFocus.remove(ch.id) }
+                        }
+                        com.fenyx.jtv.ui.stage.StageListRow(
+                            channel = ch, program = nowProg, now = now,
+                            isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
+                            isMoving = ch.id == movingId,
+                            number = if (isFavoritesGroup) i + 1 else ch.shownNo,
+                            onClick = { play(ch) },
+                            onLongClick = { if (movingId == null) menuChannel = ch },
+                            modifier = Modifier.focusRequester(own)
+                                .then(if (ch.id == focusTargetId) Modifier.focusRequester(targetFocus) else Modifier)
+                                .onFocusChanged { if (it.isFocused) { onCardFocus(i); focusedId = ch.id; restoreId = null; viewModel.prefetchSoon(ch.id) } }
+                                .then(if (movingId != null) Modifier.animateItem() else Modifier),
+                        )
+                    } else StageRow(
                         channel = ch, program = nowProg, now = now,
                         isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
                         isMoving = ch.id == movingId,
@@ -614,16 +635,19 @@ fun MainScreen(
                 onJio = { scope.launch { settingsManager.setSetupMode(null); settingsManager.setJioEnabled(true) } },
             ) else if (wide) {
                 val movingIndex = movingId?.let { id -> shown.indexOfFirst { it.id == id } } ?: -1
-                StageHome(
+                val moving = if (movingIndex >= 0) stringResource(R.string.home_moving, shown[movingIndex].name, movingIndex + 1, shown.size) else null
+                val hints = if (movingId != null) listOf(
+                    stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_save),
+                    stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_cancel),
+                ) else listOf(stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options))
+                if (listHome) com.fenyx.jtv.ui.stage.StageListHome(tabRow, moving, hints, goTo) { m -> Box(m) { listContent() } }
+                else StageHome(
                     featured = featured,
                     expanded = screen.screenHeightDp >= 480 && (isLoading || shown.isNotEmpty()) && movingId == null && !(if (Jtv.isTv) inGrid else folded),
                     animate = !lowRam,
                     tabs = tabRow,
-                    moving = if (movingIndex >= 0) stringResource(R.string.home_moving, shown[movingIndex].name, movingIndex + 1, shown.size) else null,
-                    hints = if (movingId != null) listOf(
-                        stringResource(R.string.nav_key_ok) to stringResource(R.string.nav_hint_save),
-                        stringResource(R.string.nav_key_back) to stringResource(R.string.nav_hint_cancel),
-                    ) else listOf(stringResource(R.string.nav_key_hold_ok) to stringResource(R.string.nav_hint_options)),
+                    moving = moving,
+                    hints = hints,
                     onTab = goTo,
                     grid = { m -> Box(m) { NoFocusScroll { listContent() } } },
                 )

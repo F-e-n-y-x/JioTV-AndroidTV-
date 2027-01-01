@@ -91,11 +91,6 @@ private val OttControlsHint = listOf(
     R.string.player_key_left_right to R.string.player_hint_rewind_forward, R.string.player_key_hold to R.string.player_hint_faster,
     R.string.player_key_ok to R.string.player_hint_play_pause, R.string.player_key_back to R.string.player_hint_hide,
 )
-private val BrowseHint = listOf(
-    R.string.player_key_left_right to R.string.player_hint_browse, R.string.player_key_ok to R.string.player_hint_watch,
-    R.string.player_key_up_down to R.string.player_hint_category, R.string.player_key_digits to R.string.player_hint_channel_number,
-    R.string.player_key_back to R.string.player_hint_hide,
-)
 
 /** A key-hint list from (key, action) string resources, in the app language. */
 @Composable
@@ -201,7 +196,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                 visible = ov == PlayerOverlay.Banner || strip, enter = fadeInFast, exit = fadeOutFast,
                 modifier = Modifier.align(Alignment.BottomStart),
             ) {
-                Column(Modifier.fillMaxWidth().background(OverlayFoot).padding(top = 72.dp)) {
+                Column(Modifier.fillMaxWidth().background(OverlayFoot).padding(top = if (strip) 40.dp else 72.dp, bottom = if (strip) 20.dp else 0.dp)) {
                     val strapCh = if (browsing) browseList.getOrNull(ui.browseIndex) ?: d.playing else d.playing
                     if (strapCh != null) {
                         val isPlaying = strapCh.id == d.playing?.id
@@ -211,11 +206,13 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                             else -> emptyMap()
                         }
                         CompositionLocalProvider(LocalFavNumbers provides nums) {
-                            StageStrap(strapCh, d.epg, Modifier.padding(horizontal = 48.dp), timeshift = if (isPlaying) d.timeshift else null)
+                            val shift = if (isPlaying) d.timeshift else null
+                            if (strip) SlimStrap(strapCh, d.epg, Modifier.padding(horizontal = 48.dp), timeshift = shift)
+                            else StageStrap(strapCh, d.epg, Modifier.padding(horizontal = 48.dp), timeshift = shift)
                         }
                     }
                     if (strip && browseList.isNotEmpty()) {
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(6.dp))
                         ChannelRail(
                             channels = browseList,
                             playingId = d.playing?.id,
@@ -230,7 +227,7 @@ internal fun TvOverlays(ui: PlayerUi, d: OverlayData) {
                             art = d.epg,
                         )
                     }
-                    if (!d.isOtt) BottomHint(hints(if (browsing) BrowseHint else BannerHint))
+                    if (!d.isOtt && !strip) BottomHint(hints(BannerHint))
                 }
             }
 

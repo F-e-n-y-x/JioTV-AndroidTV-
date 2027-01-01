@@ -1,9 +1,15 @@
-# JTV 3.0 beta 1
+# JTV 3.0 beta 2
 
 ## 🎉 Happy New Year 2027!
 JTV starts the year with a new look and OTT. Thank you for every test, report and idea that got it here.
 
-> **This is a beta.** It is new and can have bugs. Install `JTV-v3.0-beta.1.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (**Settings → Back up settings and favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+> **This is a beta.** It is new and can have bugs. Install `JTV-v3.0-beta.2.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (**Settings → Back up settings and favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+
+## New in beta 2
+- **A simple home, if you prefer one (#82).** **Settings → General → Home style → Simple list**: no big picture, one channel per line with a large number, name and what is on. It works in Simple mode too. Pictures stays the usual look.
+- **A smaller strip (#82).** The channels along the bottom while you watch take up much less of the picture.
+- **A slim, see-through channel list (#82).** **Settings → Watching → Channel list style → List at the side** is now one narrow column, and you can see the show behind it. Press **Left** again for the categories.
+- **Fixed:** the "This channel didn't load" message covered part of the Options menu.
 
 ## New in 3.0
 - **A new look.** A plain black page, or a light one, where the show's own picture leads. Live TV, Guide, Search, Settings and the player now share one design on TV, phone and tablet.

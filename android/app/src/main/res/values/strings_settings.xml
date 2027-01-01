@@ -336,6 +336,10 @@
     <string name="device_tv">TV</string>
     <string name="device_phone">Phone</string>
     <string name="device_tablet">Tablet</string>
+    <string name="settings_home_style">Home style</string>
+    <string name="settings_home_style_desc">Pictures, or a plain list with large names</string>
+    <string name="settings_home_pictures">Pictures</string>
+    <string name="settings_home_list">Simple list</string>
     <string name="settings_channel_view">Channel view</string>
     <string name="settings_categories">Categories</string>
     <string name="categories_intro">Press OK on a category to show or hide it, or move it. All channels always stays.</string>
