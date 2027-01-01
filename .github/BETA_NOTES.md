@@ -1,18 +1,23 @@
-# JTV 2.0 beta 46
+# JTV 2.0 beta 47
 
-> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.46.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
+**Happy New Year 2027! 🎉** Thank you for using JTV, and for every report and idea that made it better.
 
-## New in beta 46
-- **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
-- **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it already did for Jio channels. In our test History TV18 HD opened in about half a second. Links that carry a login are never opened early, because many providers allow only one viewer.
-- **More kinds of playlist links play.** SmoothStreaming (`.ism`) and RTSP links now work. If a link turns out to be a different format than its name says, JTV opens it again the right way.
-- **Less loading on screen.** The loading circle appears only when a channel needs longer than 0.7 seconds.
+> **Latest release.** The 1.5.x app offers this as an update. Install `JTV-v2.0-beta.47.apk` over your current version, and your login and favourites are kept. Notes for earlier betas are in [BETA_NOTES.md](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/blob/main/.github/BETA_NOTES.md#earlier-betas).
 
-These were tested on an Android TV emulator with a real playlist of about 1,500 channels. Some channels in public playlists have dead links or wrong keys, and those can't play.
+## New in beta 47
+- **Simple mode: one list of favourites (#120).** In Simple mode, Favourites again shows your favourites from JioTV and every playlist together, also when you change channels while watching. Outside Simple mode, each playlist keeps its own favourites.
+
+Want to try the new look and OTT in JTV? [3.0 beta 1](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/tag/beta-v3.0-beta.1) is out too. It is a beta; this version is the stable one.
 
 ---
 
 ## Earlier betas
+
+### Beta 46
+- **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
+- **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it already did for Jio channels. In our test History TV18 HD opened in about half a second. Links that carry a login are never opened early, because many providers allow only one viewer.
+- **More kinds of playlist links play.** SmoothStreaming (`.ism`) and RTSP links now work. If a link turns out to be a different format than its name says, JTV opens it again the right way.
+- **Less loading on screen.** The loading circle appears only when a channel needs longer than 0.7 seconds.
 
 ### Beta 45
 - **Playlist channels come back (#97).** When a playlist's server cuts the stream, JTV keeps trying for about 90 seconds with the last picture on screen. Before, it gave up after about 13 seconds.
