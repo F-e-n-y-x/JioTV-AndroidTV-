@@ -166,10 +166,10 @@ fun MainScreen(
     // null = there is only one, nothing to keep apart.
     val only = source.takeIf { sourceIds.size > 1 }
     val displayChannels = remember(everyChannel, only) { everyChannel.ofSource(only) }
-    val filteredChannels = remember(groupChannels, only) { groupChannels.ofSource(only) }
+    val filteredChannels = remember(groupChannels, only, group, simple) { groupChannels.ofSource(sourceIn(group, only, simple)) }
     val recentCount = remember(recentIds, displayChannels) { val ids = displayChannels.mapTo(HashSet()) { it.id }; recentIds.count { it in ids } }
-    val favoritesList = remember(allChannels, everyChannel, favoriteOrder, only) {
-        FavoriteOrder.sortedFavorites(allChannels.ifEmpty { everyChannel }.ofSource(only), favoriteOrder) { it.id }
+    val favoritesList = remember(allChannels, everyChannel, favoriteOrder, only, simple) {
+        FavoriteOrder.sortedFavorites(allChannels.ifEmpty { everyChannel }.ofSource(sourceIn(MainViewModel.GROUP_FAVORITES, only, simple)), favoriteOrder) { it.id }
     }
     val sourceCounts = remember(everyChannel) { everyChannel.groupingBy { it.source }.eachCount() }
     // A playlist with nothing on Home yet says why: still loading, or it couldn't be loaded.

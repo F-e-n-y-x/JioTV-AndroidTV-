@@ -29,6 +29,12 @@ class HomeSourcesTest {
         assertEquals(groups, groupsOf(null, groups))
     }
 
+    @Test fun simpleModeHasOneListOfFavouritesForEverySource() {
+        assertEquals(null, sourceIn(MainViewModel.GROUP_FAVORITES, "aaaa", simple = true))
+        assertEquals("aaaa", sourceIn(MainViewModel.GROUP_ALL, "aaaa", simple = true))
+        assertEquals("aaaa", sourceIn(MainViewModel.GROUP_FAVORITES, "aaaa", simple = false))
+    }
+
     @Test fun theHighlightedSourceIsAlwaysOneThatIsListed() {
         val sources = listOf("", "aaaa", "bbbb")
         assertEquals("bbbb", shownSource("bbbb", "pl:aaaa:Cricket", sources))

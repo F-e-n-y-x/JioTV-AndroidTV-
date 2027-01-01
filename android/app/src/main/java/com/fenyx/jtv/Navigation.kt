@@ -48,6 +48,7 @@ import com.fenyx.jtv.ui.main.MainViewModel
 import com.fenyx.jtv.ui.main.PhoneTab
 import com.fenyx.jtv.ui.main.groupsOf
 import com.fenyx.jtv.ui.main.ofSource
+import com.fenyx.jtv.ui.main.sourceIn
 import com.fenyx.jtv.ui.settings.SettingsScreen
 import com.fenyx.jtv.ui.player.TvPlayerScreen
 import kotlinx.coroutines.flow.collectLatest
@@ -580,15 +581,17 @@ private fun PlayerForChannel(
     val target = (if (group == MainViewModel.GROUP_FAVORITES || group == MainViewModel.GROUP_ALL_GLOBAL) whole else allChannels).getOrNull(channelIndex)
     if (opened[0] == null) opened[0] = target
     val source = opened[0]?.source
-    val channels = remember(whole, source) { whole.ofSource(source) }
+    val settings = androidx.compose.ui.platform.LocalContext.current.let { c -> remember(c) { com.fenyx.jtv.data.SettingsManager(c.applicationContext) } }
+    val simple = settings.uiModeFlow.collectAsState(initial = null).value == com.fenyx.jtv.data.SettingsManager.UI_SIMPLE
+    val channels = remember(whole, source, simple) { whole.ofSource(sourceIn(group, source, simple)) }
     val catPrefs by mainViewModel.categoryPrefs.collectAsState()
     val playerGroups = remember(groups, allChannels, catPrefs, source) {
         val own = groupsOf(source, groups)
         val base = if (mainViewModel.favoriteOrder.value.isEmpty()) own else listOf(MainViewModel.GROUP_FAVORITES) + own
         catPrefs.arrange(base, MainViewModel.GROUP_ALL)
     }
-    val allChannelsByGroup = remember(playerGroups, allChannels, source) {
-        playerGroups.associateWith { g -> mainViewModel.getChannelsByGroup(g).ofSource(source) }
+    val allChannelsByGroup = remember(playerGroups, allChannels, source, simple) {
+        playerGroups.associateWith { g -> mainViewModel.getChannelsByGroup(g).ofSource(sourceIn(g, source, simple)) }
     }
     val openedId = opened[0]?.id
     val filteredIndex = remember(channels, openedId) {
