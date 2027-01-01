@@ -119,6 +119,12 @@ class SettingsManager(private val context: Context) {
         /** The stored wait, or the default when absent or not one of the choices. */
         fun numberWaitMs(stored: Int?): Int = stored?.takeIf { it in NUMBER_WAIT_CHOICES_MS } ?: NUMBER_WAIT_DEFAULT_MS
 
+        internal fun browserPanelFlow(store: DataStore<Preferences>): Flow<Boolean> =
+            store.data.map { it[PLAYER_BROWSER_STYLE] != "strip" }.distinctUntilChanged()
+
+        internal fun gridPickedFlow(store: DataStore<Preferences>): Flow<Boolean> =
+            store.data.map { it[CHANNEL_GRID] != null }.distinctUntilChanged()
+
         internal fun ottEnabledFlow(store: DataStore<Preferences>): Flow<Boolean> =
             store.data.map { it[OTT_ENABLED] ?: false }.distinctUntilChanged()
 
@@ -298,16 +304,18 @@ class SettingsManager(private val context: Context) {
         preferences[CHANNEL_GRID] ?: false
     }.distinctUntilChanged()
 
-    /** TV and wide tablets: Live TV as a plain list instead of pictures (#82). */
+    /** False until List or Grid was picked: a wide touch screen then shows pictures, a phone its list. */
+    val channelGridPickedFlow: Flow<Boolean> = gridPickedFlow(context.dataStore)
+
+    /** TV: Live TV as a plain list instead of pictures (#82). */
     val homeListFlow: Flow<Boolean> = context.dataStore.data.map { it[HOME_LIST] ?: false }.distinctUntilChanged()
 
     suspend fun setHomeList(list: Boolean) {
         context.dataStore.edit { it[HOME_LIST] = list }
     }
 
-    val playerBrowserPanelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PLAYER_BROWSER_STYLE] == "panel"
-    }.distinctUntilChanged()
+    /** TV player, Left: the list at the side unless the picture strip was picked. */
+    val playerBrowserPanelFlow: Flow<Boolean> = browserPanelFlow(context.dataStore)
 
     suspend fun setPlayerBrowserPanel(panel: Boolean) {
         context.dataStore.edit { preferences -> preferences[PLAYER_BROWSER_STYLE] = if (panel) "panel" else "strip" }

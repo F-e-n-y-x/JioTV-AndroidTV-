@@ -102,7 +102,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     }
     val advancedGrid by settingsManager.channelGridFlow.collectAsState(initial = false)
     val simpleGrid by settingsManager.simpleGridFlow.collectAsState(initial = true)
-    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = false)
+    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = true)
     val groupLanguageVariants by settingsManager.groupLanguageVariantsFlow.collectAsState(initial = true)
     val hideNotInPlan by settingsManager.hideNotInPlanFlow.collectAsState(initial = false)
     val setupMode by settingsManager.setupModeFlow.collectAsState(initial = null)
@@ -111,9 +111,9 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
     val themeMode by settingsManager.themeModeFlow.collectAsState(initial = null)
     val simple = settingsManager.uiModeFlow.collectAsState(initial = null).value == SettingsManager.UI_SIMPLE
     // Each mode keeps its own list/grid choice (Advanced also has the switch on the home screen).
-    val channelGrid = if (simple) simpleGrid else advancedGrid
     val homeList by settingsManager.homeListFlow.collectAsState(initial = false)
-    val wideHome = isTv || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 920
+    val gridPicked by settingsManager.channelGridPickedFlow.collectAsState(initial = true)
+    val channelGrid = com.fenyx.jtv.ui.main.showsGrid(false, com.fenyx.jtv.ui.main.isWideHome(), false, simple, simpleGrid, advancedGrid.takeIf { gridPicked })
     val serverRefreshing by mainViewModel.serverRefreshing.collectAsState()
     val serverRefreshMsg by mainViewModel.serverRefreshMsg.collectAsState()
 
@@ -269,7 +269,7 @@ fun SettingsScreen(modifier: Modifier = Modifier, mainViewModel: MainViewModel, 
         val hiddenCats = mainViewModel.categoryPrefs.collectAsState().value.hidden.count { it in categoryGroups || it.startsWith("__") }
         add(SRow.Item("categories", stringResource(R.string.settings_categories),
             value = if (hiddenCats == 0) stringResource(R.string.categories_all_shown) else stringResource(R.string.categories_n_hidden, hiddenCats)) { categoriesScreen = true })
-        if (wideHome) add(SRow.Item("homeStyle", stringResource(R.string.settings_home_style),
+        if (isTv) add(SRow.Item("homeStyle", stringResource(R.string.settings_home_style),
             value = stringResource(if (homeList) R.string.settings_home_list else R.string.settings_home_pictures),
             description = stringResource(R.string.settings_home_style_desc)) { sheet = Sheet.HomeStyle })
         if (!isTv) add(SRow.Item("channelView", stringResource(R.string.settings_channel_view),

@@ -135,19 +135,17 @@ fun MainScreen(
     // List or grid (null until the saved choice has loaded, so nothing flashes in the wrong view).
     val savedGrid by settingsManager.channelGridFlow.collectAsState(initial = null)
     val homeList by settingsManager.homeListFlow.collectAsState(initial = null)
-    val gridPref = savedGrid.takeIf { homeList != null }
+    val gridPicked by settingsManager.channelGridPickedFlow.collectAsState(initial = null)
+    val gridPref = savedGrid.takeIf { homeList != null && gridPicked != null }
     // Simple mode: no categories, just Favourites | All channels (All alone until there are favourites),
     // and its own list/grid choice in Settings (grid unless changed; no switch on the home screen).
     val simple = settingsManager.uiModeFlow.collectAsState(initial = null).value == SettingsManager.UI_SIMPLE
     val simpleGrid by settingsManager.simpleGridFlow.collectAsState(initial = true)
-    // TV and wide tablets choose pictures or a plain list (Home style); phones and small tablets keep the list / grid choice.
+    // TVs choose with Home style, phones and tablets with Channel view.
     val screen = androidx.compose.ui.platform.LocalConfiguration.current
-    val rail = Jtv.form == FormFactor.Tablet || Jtv.isPhoneLandscape
-    val wide = Jtv.isTv || screen.screenWidthDp - (if (rail) TabletRailWidth.value.toInt() else 0) >= 840 ||
-        // A screen this low (phone held sideways) has no room for a picture above the list.
-        (rail && screen.screenHeightDp < 480)
-    val listHome = wide && homeList == true
-    val grid = if (wide) !listHome else if (simple) simpleGrid else gridPref == true
+    val wide = isWideHome()
+    val grid = showsGrid(Jtv.isTv, wide, homeList == true, simple, simpleGrid, gridPref.takeIf { gridPicked == true })
+    val listHome = wide && !grid
     val scope = rememberCoroutineScope()
     com.fenyx.jtv.ui.settings.UpdatePrompt(viewModel)
     val lastChannelId by settingsManager.lastChannelIdFlow.collectAsState(initial = null)
@@ -571,6 +569,8 @@ fun MainScreen(
                             isFavorite = !isFavoritesGroup && favoriteChannels.contains(ch.id),
                             isMoving = ch.id == movingId,
                             number = if (isFavoritesGroup) i + 1 else ch.shownNo,
+                            // A phone held sideways: the show under the name, or names are cut short.
+                            narrow = !Jtv.isTv && screen.screenWidthDp < 840,
                             onClick = { play(ch) },
                             onLongClick = { if (movingId == null) menuChannel = ch },
                             modifier = Modifier.focusRequester(own)
@@ -668,6 +668,16 @@ fun MainScreen(
             }
         }
     }
+}
+
+/** TV, large tablet or a phone held sideways: the wide Live TV page. */
+@Composable
+internal fun isWideHome(): Boolean {
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val rail = Jtv.form == FormFactor.Tablet || Jtv.isPhoneLandscape
+    return Jtv.isTv || screen.screenWidthDp - (if (rail) TabletRailWidth.value.toInt() else 0) >= 840 ||
+        // A screen this low (phone held sideways) has no room for a picture above the list.
+        (rail && screen.screenHeightDp < 480)
 }
 
 /** Marks that the composable it sits in is on screen (see targetAttached in MainScreen). */

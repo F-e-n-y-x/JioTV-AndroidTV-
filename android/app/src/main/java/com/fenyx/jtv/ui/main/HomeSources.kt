@@ -49,3 +49,13 @@ fun shownSource(picked: String?, group: String, sources: List<String>): String =
     picked?.takeIf { it in sources }
         ?: CustomPlaylist.playlistOfGroup(group)?.takeIf { it in sources }
         ?: sources.firstOrNull() ?: ""
+
+/**
+ * Pictures (true) or a list on Live TV. A TV goes by Home style; phones and tablets by Channel view, which has its
+ * own value in Simple mode. [picked] = null while nobody chose: pictures on a wide screen, the list on a phone.
+ */
+internal fun showsGrid(tv: Boolean, wide: Boolean, homeList: Boolean, simple: Boolean, simpleGrid: Boolean, picked: Boolean?): Boolean = when {
+    tv -> !homeList
+    simple -> simpleGrid
+    else -> picked ?: wide
+}
