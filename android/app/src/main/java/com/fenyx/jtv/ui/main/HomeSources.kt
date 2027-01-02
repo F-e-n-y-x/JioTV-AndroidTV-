@@ -21,6 +21,13 @@ fun sourceOfGroup(group: String): String = CustomPlaylist.playlistOfGroup(group)
 fun List<Channel>.ofSource(source: String?): List<Channel> =
     if (source == null || all { it.source == source }) this else filter { it.source == source }
 
+/**
+ * The source [group] is limited to. Simple mode has one list of favourites, of JioTV and every playlist (#120);
+ * otherwise each source has its own.
+ */
+fun sourceIn(group: String?, source: String?, simple: Boolean): String? =
+    if (simple && group == MainViewModel.GROUP_FAVORITES) null else source
+
 /** The categories of [source] (null = all): its own and the made-up ones, which then hold its channels only. */
 fun groupsOf(source: String?, groups: List<String>): List<String> =
     if (source == null) groups else groups.filter { isSharedCategory(it) || sourceOfGroup(it) == source }
@@ -42,3 +49,13 @@ fun shownSource(picked: String?, group: String, sources: List<String>): String =
     picked?.takeIf { it in sources }
         ?: CustomPlaylist.playlistOfGroup(group)?.takeIf { it in sources }
         ?: sources.firstOrNull() ?: ""
+
+/**
+ * Pictures (true) or a list on Live TV. A TV goes by Home style; phones and tablets by Channel view, which has its
+ * own value in Simple mode. [picked] = null while nobody chose: pictures on a wide screen, the list on a phone.
+ */
+internal fun showsGrid(tv: Boolean, wide: Boolean, homeList: Boolean, simple: Boolean, simpleGrid: Boolean, picked: Boolean?): Boolean = when {
+    tv -> !homeList
+    simple -> simpleGrid
+    else -> picked ?: wide
+}

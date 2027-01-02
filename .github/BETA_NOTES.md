@@ -1,10 +1,21 @@
-# JTV 3.0 beta 1
+# JTV 3.0 beta 2
 
-> **This is a beta.** It is new and can have bugs. Install `JTV-v3.0-beta.1.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (**Settings → Back up settings and favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+## 🎉 Happy New Year 2027!
+JTV starts the year with a new look and OTT. Thank you for every test, report and idea that got it here.
+
+> **This is a beta.** It is new and can have bugs. Install `JTV-v3.0-beta.2.apk` over your current version: your login, favourites and playlists are kept. Going back to 2.0 means uninstalling JTV first, so save your favourites before that (**Settings → Back up settings and favourites**). Prefer to wait? Stay on [the latest stable version](https://github.com/F-e-n-y-x/JioTV-AndroidTV-/releases/latest).
+
+## New in beta 2
+- **A simple home, if you prefer one (#82).** On a TV, **Settings → General → Home style → Simple list**: no big picture, one channel per line with a large number, name and what is on. It works in Simple mode too. Pictures stays the usual look.
+- **A slim, see-through channel list (#82).** On a TV, **Left** while watching now opens one narrow list at the side, and you can see the show behind it. Press **Left** again for the categories.
+- **A smaller picture strip (#82).** Prefer the pictures along the bottom? Choose them in **Settings → Watching → Channel list style**. They now take up much less of the picture.
+- **Fixed:** the "This channel didn't load" message covered part of the Options menu.
+- **Fixed:** Settings → Channels → **Channel view** did nothing on large tablets and on phones held sideways. List and Grid now work there too.
 
 ## New in 3.0
 - **A new look.** A plain black page, or a light one, where the show's own picture leads. Live TV, Guide, Search, Settings and the player now share one design on TV, phone and tablet.
 - **OTT in JTV (#44).** Watch the OTT services in your Jio plan that play through JioTV, with search and Continue watching. Turn it on in **Settings → OTT**. Services that only open in their own app can't play here. Thanks to kartikpro9599-hash for building the first version.
+- **OTT search finds far more (#121).** Search → **OTT** now also asks Jio's own search, so films and shows JTV has not listed yet turn up too, with suggestions while you type. Press Search on the keyboard to get all results. Thanks to kartikpro9599-hash for building it.
 - **Free videos.** The OTT page also has free videos from Jio, sorted by language.
 - **A different Jio number for OTT (#108).** **Settings → OTT → OTT logins** adds more Jio numbers, and you can pick one for each service. Live TV stays on your main number.
 - **Playlists have their own page.** **Settings → Playlists**, then pick one:
@@ -14,6 +25,7 @@
   - **Reload by itself:** a different time for each playlist, or never.
   - If a playlist doesn't load, the page says why. For an Xtream login it also shows until when it is valid and how many connections are in use.
 - **Playlists stay separate.** When you choose one of your playlists, All channels, Favourites, Recent, the player's list and the guide show only that playlist. Jio channels stay under JioTV.
+- **Simple mode: one list of favourites (#120).** In Simple mode, Favourites again shows your favourites from JioTV and every playlist together.
 - **Guides inside playlists are found more often.** If your playlist names its guide, what's on now appears on Live TV by itself.
 - **Voice search inside JTV.** Press **Speak** and your words appear in the search field. Android asks for the microphone the first time.
 - **Settings are easier to find.** They are grouped by what you want to do, each with an icon.
@@ -21,12 +33,10 @@
 
 It also has everything in 2.0 beta 46, and more:
 - **Choose Stable or Beta.** **Settings → About → Stable or beta.** On a 3.0 beta it starts on Beta, so you get the next betas. Choose Stable to stay on this one until a newer stable version is out.
-- **9XM and the other 9X channels should stop buffering (#84).** Jio sends these from a slower place, so in high quality the video sometimes arrived too late. JTV now keeps more video ready for them, so they play about 36 seconds behind live, and it reconnects much sooner if the video runs out.
+- **9XM and the other 9X channels buffer less (#84).** Jio sends these from a slower place. JTV now keeps more video ready for them, so they play about 36 seconds behind live, and it reconnects sooner if the video runs out. **Not solved yet:** some people still see 9XM pause. Medium quality helps until we find the rest.
 - **Picture size per channel (#82).** Change it while watching (Options → **Picture size**) and it is kept for that channel only. Settings → **Picture size** is the usual size for all other channels.
 - **Channels start again when the internet is back.** If the internet drops while you watch, JTV says so and plays on by itself once it returns.
 - **Playlist channels come back (#97).** When a playlist's server cuts the stream, JTV keeps trying for about 90 seconds with the last picture on screen. It also never opens a second stream with your playlist login, which some providers don't allow.
-- **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
-- **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it does for Jio channels. Links that carry a login are never opened early.
 - **Black channels in your own playlists play.** Some Jio links in playlists, such as History TV18 HD, Nat Geo and Star Movies, stayed black because JTV sent extra details that Jio's server refuses. It no longer sends them.
 - **Playlist channels open faster.** While you rest on a channel, JTV gets it ready, as it does for Jio channels. Links that carry a login are never opened early.
 - **More kinds of playlist links play.** SmoothStreaming (`.ism`) and RTSP links now work. If a link turns out to be a different format than its name says, JTV opens it again the right way.

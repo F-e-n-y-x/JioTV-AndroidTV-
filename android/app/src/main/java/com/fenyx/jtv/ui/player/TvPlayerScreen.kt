@@ -248,7 +248,7 @@ fun TvPlayerScreen(
     // Programme guide: the channel being watched always gets its guide; other rows follow the setting.
     val epgModeState = settingsManager.epgModeFlow.collectAsState(initial = false)
     // TV channel browser: two-pane panel (default) or the old tile strip.
-    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = false)
+    val browserPanel by settingsManager.playerBrowserPanelFlow.collectAsState(initial = true)
     val epg = remember(vm, ottItem) { EpgSource(if (ottItem != null) null else vm, epgModeState) }
 
     var quality by remember { mutableStateOf("auto") }
@@ -2788,7 +2788,9 @@ fun TvPlayerScreen(
             }
 
             val err = shownError
-            if (err != null && !isBuffering && !mini && !inPip) {
+            // Full screen: the list and the options open over the middle too, so the message waits until they close.
+            val covered = !pagePlayer && (ui.overlay == PlayerOverlay.Options || ui.overlay == PlayerOverlay.Browse)
+            if (err != null && !isBuffering && !mini && !inPip && !covered) {
                 if (err.message == R.string.player_err_ott_partner_app && ottItem != null &&
                     (zee5NativeDeepLink != null || zee5DeepLink != null)
                 ) {

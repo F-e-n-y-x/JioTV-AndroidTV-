@@ -46,6 +46,7 @@ class SettingsManager(private val context: Context) {
         private val EPG_MODE = booleanPreferencesKey("epg_mode")
         // Live TV page: false = list (default), true = grid.
         private val CHANNEL_GRID = booleanPreferencesKey("channel_grid_view")
+        private val HOME_LIST = booleanPreferencesKey("home_simple_list")
         // TV player channel browser: "panel" (two-pane, default) or "strip" (the old tile strip).
         private val PLAYER_BROWSER_STYLE = stringPreferencesKey("player_browser_style")
         private val EPG_URL = stringPreferencesKey("epg_url")
@@ -118,6 +119,12 @@ class SettingsManager(private val context: Context) {
         /** The stored wait, or the default when absent or not one of the choices. */
         fun numberWaitMs(stored: Int?): Int = stored?.takeIf { it in NUMBER_WAIT_CHOICES_MS } ?: NUMBER_WAIT_DEFAULT_MS
 
+        internal fun browserPanelFlow(store: DataStore<Preferences>): Flow<Boolean> =
+            store.data.map { it[PLAYER_BROWSER_STYLE] != "strip" }.distinctUntilChanged()
+
+        internal fun gridPickedFlow(store: DataStore<Preferences>): Flow<Boolean> =
+            store.data.map { it[CHANNEL_GRID] != null }.distinctUntilChanged()
+
         internal fun ottEnabledFlow(store: DataStore<Preferences>): Flow<Boolean> =
             store.data.map { it[OTT_ENABLED] ?: false }.distinctUntilChanged()
 
@@ -134,7 +141,7 @@ class SettingsManager(private val context: Context) {
         )
         private val backupBooleans = listOf(
             HARDWARE_DECODER, TUNNELING, AUDIO_NORMALIZE, GROUP_LANGUAGE_VARIANTS, HIDE_NOT_IN_PLAN, EPG_MODE,
-            CHANNEL_GRID, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey, OTT_ENABLED,
+            CHANNEL_GRID, HOME_LIST, SIMPLE_GRID, AUTOPLAY_LAST_CHANNEL, UP_IS_NEXT_CHANNEL, pipKey, OTT_ENABLED,
         )
         private val backupInts = listOf(PLAYBACK_BUFFER_SEC, VOICE_BOOST, PLAYER_RESIZE_MODE, NUMBER_WAIT_MS, PLAYLIST_RELOAD_MIN)
 
@@ -297,9 +304,18 @@ class SettingsManager(private val context: Context) {
         preferences[CHANNEL_GRID] ?: false
     }.distinctUntilChanged()
 
-    val playerBrowserPanelFlow: Flow<Boolean> = context.dataStore.data.map { preferences ->
-        preferences[PLAYER_BROWSER_STYLE] == "panel"
-    }.distinctUntilChanged()
+    /** False until List or Grid was picked: a wide touch screen then shows pictures, a phone its list. */
+    val channelGridPickedFlow: Flow<Boolean> = gridPickedFlow(context.dataStore)
+
+    /** TV: Live TV as a plain list instead of pictures (#82). */
+    val homeListFlow: Flow<Boolean> = context.dataStore.data.map { it[HOME_LIST] ?: false }.distinctUntilChanged()
+
+    suspend fun setHomeList(list: Boolean) {
+        context.dataStore.edit { it[HOME_LIST] = list }
+    }
+
+    /** TV player, Left: the list at the side unless the picture strip was picked. */
+    val playerBrowserPanelFlow: Flow<Boolean> = browserPanelFlow(context.dataStore)
 
     suspend fun setPlayerBrowserPanel(panel: Boolean) {
         context.dataStore.edit { preferences -> preferences[PLAYER_BROWSER_STYLE] = if (panel) "panel" else "strip" }
