@@ -158,8 +158,8 @@ internal fun OptionsPanel(
                 airing?.takeIf { channel != null && com.fenyx.jtv.data.Catchup.startOver(channel, it, com.fenyx.jtv.data.JioClock.nowMs()) != null }?.let { p ->
                     OptionLine(R.string.guide_watch_from_start, StageIcons.Replay, stringResource(R.string.player_started_at, formatTime(p.startMs))) { actions.watchFromStart(p); onClose() }
                 }
-                // One language only is no choice: no row.
-                if (model.langChoices.size > 1) OptionLine(R.string.player_language, StageIcons.Translate, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language)), more = true) { open(OptionsPage.Language) }
+                // Live TV hides a single language; OTT still shows the standard selectable row.
+                if (model.langChoices.size > 1 || (isOtt && model.langChoices.size == 1)) OptionLine(R.string.player_language, StageIcons.Translate, model.langLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Language)), more = true) { open(OptionsPage.Language) }
                 OptionLine(R.string.player_quality, StageIcons.HighQuality, qualityLabel(model.quality), (if (isOtt) Modifier.focusRequester(first) else Modifier).focusRequester(subFocus.getValue(OptionsPage.Quality)), more = true) { open(OptionsPage.Quality) }
                 if (!isOtt && model.serverChoices.size > 1) OptionLine(R.string.player_server, StageIcons.SwapHoriz, model.serverLabel, Modifier.focusRequester(subFocus.getValue(OptionsPage.Server)), more = true) { open(OptionsPage.Server) }
                 OptionLine(R.string.player_aspect, StageIcons.AspectRatio, aspectLabel(model.aspect), Modifier.focusRequester(subFocus.getValue(OptionsPage.Aspect)), more = true) { open(OptionsPage.Aspect) }
